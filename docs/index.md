@@ -4,8 +4,9 @@
 resell electronics, PC parts, and other secondhand things. It answers five questions: what you own,
 what you paid, what it is worth, what to list it for, and what you really earned.
 
-Everything is kept in one database on your own computer. No marketplace account is needed, and
-Flipper never publishes, buys, or writes to anybody.
+Everything is kept on your own computer, in one database and a folder for photos and receipts. No
+marketplace account is needed, and Flipper never publishes a listing, buys anything, or contacts a
+buyer or a seller.
 
 ## From the find to the result
 
