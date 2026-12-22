@@ -195,7 +195,8 @@ class ValuationAccuracyReport:
     aggregate_currency: str | None
 
 
-def _utc_date(value: str) -> date:
+def utc_date(value: str) -> date:
+    """The UTC calendar day of a stored timestamp. Every report groups and filters by it."""
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).date()
 
 
@@ -240,7 +241,7 @@ def inventory_report(
     rows: list[InventoryReportRow] = []
     for record in selected:
         acquired = date.fromisoformat(record.acquired_at) if record.acquired_at else None
-        held_end = _utc_date(record.sold_at) if record.sold_at else today
+        held_end = utc_date(record.sold_at) if record.sold_at else today
         days_held = (
             _days_between(acquired, held_end)
             if acquired is not None
@@ -248,7 +249,7 @@ def inventory_report(
             else None
         )
         listed_age = (
-            _days_between(_utc_date(record.listed_at), today)
+            _days_between(utc_date(record.listed_at), today)
             if record.status == "listed" and record.listed_at
             else None
         )
@@ -342,7 +343,7 @@ def sales_report(
     costs_by_sale: dict[int, list[SaleCostRecord]] = defaultdict(list)
     for cost in costs:
         costs_by_sale[cost.sale_internal_id].append(cost)
-    selected = [sale for sale in sales if _in_date_range(_utc_date(sale.sold_at), start, end)]
+    selected = [sale for sale in sales if _in_date_range(utc_date(sale.sold_at), start, end)]
 
     rows: list[SaleReportRow] = []
     gross: dict[str, Decimal] = defaultdict(Decimal)
@@ -386,7 +387,7 @@ def sales_report(
             if sale.gross_amount > 0:
                 margin = economics.recorded_profit / sale.gross_amount
         days_held = (
-            _days_between(date.fromisoformat(item.acquired_at), _utc_date(sale.sold_at))
+            _days_between(date.fromisoformat(item.acquired_at), utc_date(sale.sold_at))
             if item.acquired_at is not None and not sale.returned
             else None
         )

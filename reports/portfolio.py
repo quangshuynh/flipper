@@ -1,0 +1,260 @@
+"""What the stock has cost, what it is worth, and what was really earned, month by month.
+
+Three kinds of figures are kept apart everywhere:
+
+- **Realized** results come from recorded sales whose every cost is known.
+- **Provisional** results come from recorded sales with something still unknown.
+- **Unrealized** results compare a recorded value, which is a dated estimate, with what an item in
+  stock has cost. They are before selling costs and are never added to a realized figure.
+
+An amount that is unknown is counted and named, never treated as zero.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, fields
+from datetime import date
+from decimal import Decimal
+from typing import Protocol
+
+from inventory.archive import WRITE_OFF_REASONS
+from inventory.store import InventoryRecord, InventoryStore
+from reports.service import (
+    ACTIVE_INVENTORY_STATUSES,
+    ProfitState,
+    SaleReportRow,
+    SalesReport,
+    load_sales_report,
+    utc_date,
+)
+
+# A value older than this is still shown, and is called out as old.
+STALE_VALUE_DAYS = 90
+DEFAULT_MONTHS = 12
+
+
+class RecordedValue(Protocol):
+    """The two facts needed from a value recorded for an item."""
+
+    @property
+    def value_cents(self) -> int: ...
+
+    @property
+    def valued_on(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class StockValue:
+    """Everything in stock today. Each total says how many items it does not cover."""
+
+    item_count: int
+    listed_count: int
+    cost_usd: Decimal
+    without_price: int
+    with_unknown_costs: int
+    value_usd: Decimal | None
+    valued_count: int
+    stale_count: int
+    unrealized_usd: Decimal | None
+    compared_count: int
+    average_days_held: Decimal | None
+
+    @property
+    def unvalued_count(self) -> int:
+        return self.item_count - self.valued_count
+
+
+@dataclass(frozen=True)
+class MonthResult:
+    """What one calendar month brought in.
+
+    A sale belongs to the month it was sold in. If it is returned later, that month's result
+    changes, because the sale it counted did not last. A written-off item belongs to the month it
+    was archived in.
+    """
+
+    month: str
+    sold_count: int = 0
+    revenue_usd: Decimal = Decimal(0)
+    realized_usd: Decimal = Decimal(0)
+    realized_count: int = 0
+    provisional_usd: Decimal = Decimal(0)
+    provisional_count: int = 0
+    unavailable_count: int = 0
+    returned_count: int = 0
+    written_off_usd: Decimal = Decimal(0)
+    written_off_count: int = 0
+    written_off_unknown: int = 0
+
+    @property
+    def result_usd(self) -> Decimal | None:
+        """Realized profit minus write-offs, or ``None`` when nothing final happened."""
+        if not self.realized_count and self.written_off_count == self.written_off_unknown:
+            return None
+        return self.realized_usd - self.written_off_usd
+
+    @property
+    def is_final(self) -> bool:
+        """Whether nothing in this month is still waiting for an unknown amount."""
+        return not (self.provisional_count or self.unavailable_count or self.written_off_unknown)
+
+
+@dataclass(frozen=True)
+class Portfolio:
+    as_of: date
+    stock: StockValue
+    months: tuple[MonthResult, ...]  # oldest first, without gaps
+    total: MonthResult  # every month ever, not only the ones listed
+    average_days_to_sell: Decimal | None
+    median_days_to_sell: Decimal | None
+    timed_sales: int  # how many sales those two figures rest on
+
+
+def _month(day: date) -> str:
+    return f"{day:%Y-%m}"
+
+
+def _month_range(first: str, last: str) -> list[str]:
+    year, month = map(int, first.split("-"))
+    months = []
+    while (label := f"{year:04d}-{month:02d}") <= last:
+        months.append(label)
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return months
+
+
+def _months_back(day: date, count: int) -> str:
+    index = day.year * 12 + day.month - 1 - (count - 1)
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def stock_value(
+    inventory: Iterable[InventoryRecord], values: Mapping[int, RecordedValue], *, today: date
+) -> StockValue:
+    """Add up what is in stock. ``values`` maps an item's internal ID to its latest value."""
+    items = [item for item in inventory if item.status in ACTIVE_INVENTORY_STATUSES]
+    costs = {item.internal_id: item.cost_basis for item in items}
+    valued = {
+        item.internal_id: Decimal(values[item.internal_id].value_cents).scaleb(-2)
+        for item in items
+        if item.internal_id in values
+    }
+    compared = [
+        value - recorded
+        for key, value in valued.items()
+        if (recorded := costs[key].recorded) is not None
+    ]
+    ages = [
+        (today - date.fromisoformat(item.acquired_at)).days
+        for item in items
+        if item.acquired_at is not None and item.acquired_at <= today.isoformat()
+    ]
+    return StockValue(
+        item_count=len(items),
+        listed_count=sum(item.status == "listed" for item in items),
+        cost_usd=sum((basis.recorded or Decimal(0) for basis in costs.values()), Decimal(0)),
+        without_price=sum(basis.recorded is None for basis in costs.values()),
+        with_unknown_costs=sum(
+            basis.recorded is not None and not basis.complete for basis in costs.values()
+        ),
+        value_usd=sum(valued.values(), Decimal(0)) if valued else None,
+        valued_count=len(valued),
+        stale_count=sum(
+            (today - date.fromisoformat(values[key].valued_on)).days > STALE_VALUE_DAYS
+            for key in valued
+        ),
+        unrealized_usd=sum(compared, Decimal(0)) if compared else None,
+        compared_count=len(compared),
+        average_days_held=Decimal(sum(ages)) / len(ages) if ages else None,
+    )
+
+
+def month_results(
+    sales: Iterable[SaleReportRow], inventory: Iterable[InventoryRecord]
+) -> dict[str, MonthResult]:
+    """Group every sale and write-off by calendar month (UTC), without filling gaps."""
+    totals: dict[str, dict[str, Decimal | int]] = {}
+
+    def add(month: str, **amounts: Decimal | int) -> None:
+        bucket = totals.setdefault(month, {})
+        for name, amount in amounts.items():
+            bucket[name] = bucket.get(name, 0) + amount
+
+    for row in sales:
+        month = _month(utc_date(row.sale.sold_at))
+        if row.sale.returned:
+            add(month, returned_count=1)
+        else:
+            revenue = row.sale.gross_amount if row.sale.currency == "USD" else Decimal(0)
+            add(month, sold_count=1, revenue_usd=revenue)
+        if row.economics is None:
+            add(month, unavailable_count=1)
+        elif row.profit_state is ProfitState.REALIZED:
+            add(month, realized_count=1, realized_usd=row.economics.recorded_profit)
+        else:
+            add(month, provisional_count=1, provisional_usd=row.economics.recorded_profit)
+    for item in inventory:
+        if item.status != "archived" or item.archive_reason not in WRITE_OFF_REASONS:
+            continue
+        assert item.archived_at is not None  # stored together with the reason
+        cost = item.cost_basis.recorded
+        add(
+            _month(utc_date(item.archived_at)),
+            written_off_count=1,
+            written_off_usd=cost or Decimal(0),
+            written_off_unknown=int(cost is None),
+        )
+    return {
+        month: MonthResult(month, **amounts)  # type: ignore[arg-type]
+        for month, amounts in totals.items()
+    }
+
+
+def _add_up(label: str, months: Iterable[MonthResult]) -> MonthResult:
+    listed = list(months)
+    amounts = [entry for entry in fields(MonthResult) if entry.name != "month"]
+    return MonthResult(
+        label,
+        **{
+            entry.name: sum((getattr(month, entry.name) for month in listed), entry.default)
+            for entry in amounts
+        },
+    )
+
+
+def build_portfolio(
+    inventory: list[InventoryRecord],
+    sales: SalesReport,
+    values: Mapping[int, RecordedValue],
+    *,
+    today: date,
+    months: int = DEFAULT_MONTHS,
+) -> Portfolio:
+    results = month_results(sales.rows, inventory)
+    listed: list[MonthResult] = []
+    if results:
+        last = max(_month(today), max(results))
+        first = max(min(results), _months_back(today, months))
+        listed = [results.get(label, MonthResult(label)) for label in _month_range(first, last)]
+    return Portfolio(
+        as_of=today,
+        stock=stock_value(inventory, values, today=today),
+        months=tuple(listed),
+        total=_add_up("all", results.values()),
+        average_days_to_sell=sales.average_days_held,
+        median_days_to_sell=sales.median_days_held,
+        timed_sales=sum(row.days_held is not None for row in sales.rows),
+    )
+
+
+def load_portfolio(
+    store: InventoryStore,
+    values: Mapping[int, RecordedValue],
+    *,
+    today: date,
+    months: int = DEFAULT_MONTHS,
+) -> Portfolio:
+    return build_portfolio(
+        store.list(), load_sales_report(store), values, today=today, months=months
+    )
