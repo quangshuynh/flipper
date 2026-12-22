@@ -1,0 +1,232 @@
+import shutil
+import sqlite3
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from inventory.archive import archive_item
+from inventory.costs import CostLedger, PurchaseCosts
+from inventory.store import InventoryStore
+from reports import service
+from reports.records_check import RecordsBusyError, Severity, check_records
+from sales.corrections import ReturnFacts, SaleCorrections
+from sales.recording import ManualSales, SaleFacts, SellingCosts
+
+KNOWN = SellingCosts(1500, 895, True)
+
+
+@pytest.fixture
+def store(books, tmp_path):
+    return InventoryStore(shutil.copy(books, tmp_path / "inventory.db"))
+
+
+@pytest.fixture(scope="module")
+def books(tmp_path_factory):
+    """Books with one record of every kind that changes a profit."""
+    store = InventoryStore(tmp_path_factory.mktemp("books") / "inventory.db")
+    ledger, manual = CostLedger(store), ManualSales(store)
+    corrections = SaleCorrections(store)
+    for number in range(1, 9):
+        store.add(
+            title=f"Example part {number}",
+            source="Example seller",
+            acquired_at="2026-10-01",
+            acquisition_cost=f"{number * 10}.01",
+        )
+    # Q0001: final, with tax, shipping, a repair, a partial refund from the seller, and travel.
+    ledger.set_purchase_costs("Q0001", PurchaseCosts(1001, True, 83, 499))
+    ledger.add_expense("Q0001", category="repair", amount="3.33", incurred_on="2026-10-02")
+    ledger.add_expense("Q0001", category="rebate", amount="1.11", incurred_on="2026-10-03")
+    store.set_sourcing_travel("Q0001", fuel_cost="6.25", additional_expense="0.5")
+    manual.record("Q0001", SaleFacts("eBay", "2026-10-31", 9999, 1200), KNOWN)
+    # Q0002: provisional, because tax is unknown and fees are not reviewed.
+    ledger.set_purchase_costs("Q0002", PurchaseCosts(2002, True, None, 0))
+    manual.record("Q0002", SaleFacts("Mercari", "2026-11-01", 5000, 0), SellingCosts(None, 500))
+    # Q0003: no purchase price, so its profit is unavailable.
+    ledger.set_purchase_costs("Q0003", PurchaseCosts(None))
+    manual.record("Q0003", SaleFacts("Local sale", "2026-11-02", 5000, 0), KNOWN)
+    # Q0004: returned, and sold again.
+    first = manual.record("Q0004", SaleFacts("eBay", "2026-11-03", 7000, 0), KNOWN)
+    corrections.record_return(first.sale_id, ReturnFacts("2026-11-10", 7000, 1400, 995))
+    manual.record("Q0004", SaleFacts("Local sale", "2026-12-01", 6000, 0), SellingCosts(0, 0, True))
+    # Q0005: a voided sale. Q0006: another currency. Q0007: lost. Q0008: still in stock.
+    voided = manual.record("Q0005", SaleFacts("Local sale", "2026-11-05", 7000, 0), KNOWN)
+    corrections.void(voided.sale_id)
+    store.import_sale(
+        inventory_id="Q0006",
+        marketplace="eBay",
+        external_order_id="1",
+        external_line_item_id="1",
+        marketplace_sku="Q0006",
+        quantity=1,
+        gross_amount=Decimal("90.125"),
+        currency="EUR",
+        sold_at=datetime(2026, 11, 6, tzinfo=timezone.utc),
+    )
+    archive_item(store, "Q0007", reason="lost")
+    return store.path
+
+
+def tamper(store, *statements):
+    connection = sqlite3.connect(store.path)
+    try:
+        for statement in statements:
+            connection.execute(statement)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def found(store):
+    return {(item.severity, item.subject): item.text for item in check_records(store).findings}
+
+
+def test_books_with_every_kind_of_record_agree_with_the_second_calculation(store):
+    result = check_records(store)
+    assert result.findings == ()
+    assert result.ok
+    assert (result.items, result.sales) == (8, 7)
+
+
+def test_an_empty_database_is_fine(tmp_path):
+    result = check_records(InventoryStore(tmp_path / "empty.db"))
+    assert (result.ok, result.items, result.sales, result.costs) == (True, 0, 0, 0)
+
+
+def test_a_mistake_in_the_shared_calculation_is_caught(store, monkeypatch):
+    real = service.calculate_sale_economics
+
+    def one_cent_off(**inputs):
+        return real(**{**inputs, "additional_cost": inputs["additional_cost"] + Decimal("0.01")})
+
+    monkeypatch.setattr(service, "calculate_sale_economics", one_cent_off)
+    problems = check_records(store).problems
+
+    assert {"S000001", "S000002", "Totals"} <= {item.subject for item in problems}
+    assert any("realized profit of 2026-10" in item.text for item in problems)
+
+
+def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
+    real = InventoryStore.list_sales
+    monkeypatch.setattr(InventoryStore, "list_sales", lambda self, **kw: real(self, **kw)[1:])
+    problems = check_records(store).problems
+    assert ("S000001", "is missing from the sales report.") in {
+        (item.subject, item.text) for item in problems
+    }
+
+
+@pytest.mark.parametrize(
+    ("statement", "severity", "subject", "words"),
+    [
+        (
+            "UPDATE inventory_items SET status = 'listed' WHERE inventory_id = 'Q0001'",
+            Severity.PROBLEM,
+            "Q0001",
+            "is listed, but sale S000001 still counts",
+        ),
+        (
+            "DELETE FROM sale_voids",
+            Severity.PROBLEM,
+            "Q0005",
+            "is acquired, but sale S000006 still counts",
+        ),
+        (
+            "UPDATE sale_returns SET cancelled_at = '2026-12-02T00:00:00Z'",
+            Severity.PROBLEM,
+            "Q0004",
+            "has 2 sales that count",
+        ),
+        (
+            "UPDATE inventory_items SET acquired_at = '2026-11-30' WHERE inventory_id = 'Q0001'",
+            Severity.PROBLEM,
+            "S000001",
+            "was sold on 2026-10-31, before the item was bought on 2026-11-30",
+        ),
+        (
+            "UPDATE sale_returns SET returned_on = '2026-11-01'",
+            Severity.PROBLEM,
+            "R000001",
+            "is dated 2026-11-01, before sale S000004 on 2026-11-03",
+        ),
+        (
+            "UPDATE sales SET buyer_shipping_minor = 11 WHERE sale_id = 'S000001'",
+            Severity.PROBLEM,
+            "S000001",
+            "does not add up",
+        ),
+        (
+            "UPDATE sale_costs SET currency = 'EUR' WHERE cost_id = 'C000001'",
+            Severity.PROBLEM,
+            "C000001",
+            "is in EUR, but sale S000001 is in USD",
+        ),
+        (
+            "UPDATE inventory_items SET status = 'acquired' WHERE inventory_id = 'Q0007'",
+            Severity.PROBLEM,
+            "Q0007",
+            "still has a reason for being archived",
+        ),
+        (
+            "UPDATE sale_id_sequence SET last_value = 3",
+            Severity.PROBLEM,
+            "Database",
+            "The counter for sale ids is at 3, below the highest number in use, 7",
+        ),
+        (
+            "UPDATE inventory_items SET status = 'sold' WHERE inventory_id = 'Q0008'",
+            Severity.NOTICE,
+            "Q0008",
+            "marked as sold, but no sale is recorded",
+        ),
+        (
+            "UPDATE inventory_items SET quantity = 3 WHERE inventory_id = 'Q0008'",
+            Severity.NOTICE,
+            "Q0008",
+            "stands for 3 units",
+        ),
+        (
+            "UPDATE sale_costs SET amount_minor = amount_minor + 100, "
+            "category = category WHERE category = 'refund'",
+            Severity.NOTICE,
+            "S000004",
+            "more refunded than the buyer paid",
+        ),
+    ],
+)
+def test_contradicting_records_are_named(store, statement, severity, subject, words):
+    tamper(store, statement)
+    assert words in found(store)[severity, subject]
+
+
+def test_books_that_cannot_be_calculated_are_reported_instead_of_failing(store):
+    tamper(store, "UPDATE sale_costs SET currency = 'EUR' WHERE cost_id = 'C000001'")
+    assert "No profit can be calculated" in found(store)[Severity.PROBLEM, "Reports"]
+
+
+def test_problems_come_before_notices(store):
+    tamper(
+        store,
+        "UPDATE inventory_items SET quantity = 3, status = 'listed' WHERE inventory_id = 'Q0001'",
+    )
+    severities = [item.severity for item in check_records(store).findings]
+    assert severities[0] is Severity.PROBLEM
+    assert severities[-1] is Severity.NOTICE
+
+
+def test_checking_changes_nothing(store):
+    before = store.path.read_bytes()
+    check_records(store)
+    assert store.path.read_bytes() == before
+
+
+def test_records_that_keep_changing_are_not_judged(store, monkeypatch):
+    real = InventoryStore.list_sales
+
+    def change_during_the_check(self, **options):
+        tamper(self, "UPDATE inventory_items SET notes = notes || '.' WHERE inventory_id = 'Q0008'")
+        return real(self, **options)
+
+    monkeypatch.setattr(InventoryStore, "list_sales", change_during_the_check)
+    with pytest.raises(RecordsBusyError):
+        check_records(store)

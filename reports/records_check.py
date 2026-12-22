@@ -1,0 +1,430 @@
+"""An independent check of the books.
+
+Every profit in Flipper comes from one shared calculation. That keeps all pages in agreement, and
+it also means that one mistake there would be repeated everywhere. This check therefore works out
+each sale again from the raw stored rows, with whole-number arithmetic and without using any report
+code, and compares the two answers. It also looks for records that contradict each other.
+
+It only reads. Nothing is ever corrected automatically, because only the owner knows which of two
+contradicting records is the right one.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from fractions import Fraction
+
+from inventory.store import InventoryStore
+from reports.portfolio import month_results, stock_value
+from reports.service import ProfitState, SalesReport, load_sales_report, utc_date
+
+_ATTEMPTS = 3
+_RECONCILED = {"fees", "shipping", "refunds", "adjustments"}
+
+
+class RecordsBusyError(RuntimeError):
+    """The records kept changing while they were being checked."""
+
+
+class Severity(StrEnum):
+    PROBLEM = "problem"  # two records contradict each other, or a figure is wrong
+    NOTICE = "notice"  # possible, but worth a look
+
+
+@dataclass(frozen=True)
+class Finding:
+    severity: Severity
+    subject: str
+    text: str
+
+
+@dataclass(frozen=True)
+class RecordsCheck:
+    findings: tuple[Finding, ...]
+    items: int
+    sales: int
+    costs: int
+
+    @property
+    def problems(self) -> tuple[Finding, ...]:
+        return tuple(found for found in self.findings if found.severity is Severity.PROBLEM)
+
+    @property
+    def notices(self) -> tuple[Finding, ...]:
+        return tuple(found for found in self.findings if found.severity is Severity.NOTICE)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+@dataclass(frozen=True)
+class _Expected:
+    """One sale worked out from raw rows. ``profit`` is ``None`` when it cannot be known."""
+
+    sale_id: str
+    month: str
+    state: ProfitState
+    profit: Fraction | None
+
+
+# Each query returns one row per contradiction. ``subject`` names the record to look at, and the
+# other columns fill the sentence.
+_CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
+    (
+        Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, item.status, sales.sale_id
+        FROM sales JOIN inventory_items AS item ON item.internal_id = sales.inventory_internal_id
+        WHERE item.status <> 'sold' AND {open_sale}""",
+        "is {status}, but sale {sale_id} still counts. Void that sale, or record a return.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, count(*) AS total
+        FROM sales JOIN inventory_items AS item ON item.internal_id = sales.inventory_internal_id
+        WHERE {open_sale} GROUP BY item.internal_id HAVING count(*) > 1""",
+        "has {total} sales that count, but it can only be sold once at a time.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT sales.sale_id AS subject, item.acquired_at, substr(sales.sold_at, 1, 10) AS sold
+        FROM sales JOIN inventory_items AS item ON item.internal_id = sales.inventory_internal_id
+        WHERE item.acquired_at > substr(sales.sold_at, 1, 10) AND {not_voided}""",
+        "was sold on {sold}, before the item was bought on {acquired_at}.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT returned.return_id AS subject, returned.returned_on, sales.sale_id,
+            substr(sales.sold_at, 1, 10) AS sold
+        FROM sale_returns AS returned
+        JOIN sales ON sales.internal_id = returned.sale_internal_id
+        WHERE returned.cancelled_at IS NULL
+          AND returned.returned_on < substr(sales.sold_at, 1, 10)""",
+        "is dated {returned_on}, before sale {sale_id} on {sold}.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT cost.cost_id AS subject, cost.currency, sales.sale_id,
+            sales.currency AS sale_currency
+        FROM sale_costs AS cost JOIN sales ON sales.internal_id = cost.sale_internal_id
+        WHERE cost.currency <> sales.currency""",
+        "is in {currency}, but sale {sale_id} is in {sale_currency}.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, item.status
+        FROM item_archives JOIN inventory_items AS item
+          ON item.internal_id = item_archives.inventory_internal_id
+        WHERE item.status <> 'archived'""",
+        "is {status}, but still has a reason for being archived.",
+    ),
+    (
+        Severity.NOTICE,
+        """SELECT item.inventory_id AS subject FROM inventory_items AS item
+        WHERE item.status = 'sold' AND NOT EXISTS (
+            SELECT 1 FROM sales WHERE sales.inventory_internal_id = item.internal_id
+              AND {open_sale})""",
+        "is marked as sold, but no sale is recorded, so its profit is missing from every total.",
+    ),
+    (
+        Severity.NOTICE,
+        """SELECT item.inventory_id AS subject, item.quantity FROM inventory_items AS item
+        WHERE item.quantity > 1 AND item.status IN ('acquired', 'listed')""",
+        "stands for {quantity} units. A sale can only be recorded for a single item.",
+    ),
+)
+_NOT_VOIDED = "sales.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)"
+_OPEN_SALE = (
+    f"{_NOT_VOIDED} AND sales.internal_id NOT IN "
+    "(SELECT sale_internal_id FROM sale_returns WHERE cancelled_at IS NULL)"
+)
+
+# Table and column of every human-facing number, with the counter that hands it out.
+_NUMBERED = (
+    ("inventory_items", "inventory_id", "inventory_id_sequence"),
+    ("sales", "sale_id", "sale_id_sequence"),
+    ("sale_costs", "cost_id", "sale_cost_id_sequence"),
+    ("item_expenses", "expense_id", "expense_id_sequence"),
+    ("sale_returns", "return_id", "return_id_sequence"),
+)
+
+
+def check_records(store: InventoryStore) -> RecordsCheck:
+    """Check everything, on one unchanging state of the records."""
+    with store.reading() as connection:
+        for _attempt in range(_ATTEMPTS):
+            before = connection.execute("PRAGMA data_version").fetchone()[0]
+            result = _check(connection, store)
+            if connection.execute("PRAGMA data_version").fetchone()[0] == before:
+                return result
+    raise RecordsBusyError("your records kept changing during the check; try again in a moment")
+
+
+def _check(connection: sqlite3.Connection, store: InventoryStore) -> RecordsCheck:
+    findings = [
+        *_damage(connection),
+        *_contradictions(connection),
+        *_amounts(connection),
+        *_counters(connection),
+        *_recalculate(connection, store),
+    ]
+    items, sales, costs = (
+        connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+        for table in ("inventory_items", "sales", "sale_costs")
+    )
+    return RecordsCheck(
+        tuple(sorted(findings, key=lambda found: found.severity is Severity.NOTICE)),
+        items,
+        sales,
+        costs,
+    )
+
+
+def _damage(connection: sqlite3.Connection) -> list[Finding]:
+    """Let SQLite check the file itself. Links between records are checked on every start."""
+    report = [row[0] for row in connection.execute("PRAGMA integrity_check(5)")]
+    return [
+        Finding(Severity.PROBLEM, "Database", f"SQLite reports damage: {line}")
+        for line in report
+        if line != "ok"
+    ]
+
+
+def _contradictions(connection: sqlite3.Connection) -> list[Finding]:
+    found = []
+    for severity, query, sentence in _CONTRADICTIONS:
+        sql = query.format(open_sale=_OPEN_SALE, not_voided=_NOT_VOIDED)
+        found += [
+            Finding(severity, row["subject"], sentence.format(**dict(row)))
+            for row in connection.execute(sql)
+        ]
+    return found
+
+
+def _exact(minor: int, scale: int) -> Fraction:
+    return Fraction(minor, 10**scale)
+
+
+def _amounts(connection: sqlite3.Connection) -> list[Finding]:
+    """Compare amounts that must agree, whatever precision each one is stored in."""
+    found = []
+    for row in connection.execute(
+        """SELECT * FROM sales
+        WHERE item_revenue_minor IS NOT NULL AND buyer_shipping_minor IS NOT NULL"""
+    ):
+        parts = _exact(row["item_revenue_minor"], row["item_revenue_scale"]) + _exact(
+            row["buyer_shipping_minor"], row["buyer_shipping_scale"]
+        )
+        if parts != _exact(row["gross_amount_minor"], row["gross_amount_scale"]):
+            found.append(
+                Finding(
+                    Severity.PROBLEM,
+                    row["sale_id"],
+                    "does not add up: price and shipping differ from what the buyer paid in total.",
+                )
+            )
+    refunds: dict[int, Fraction] = defaultdict(Fraction)
+    for row in connection.execute("SELECT * FROM sale_costs WHERE category = 'refund'"):
+        sign = 1 if row["effect"] == "reduce" else -1
+        refunds[row["sale_internal_id"]] += sign * _exact(row["amount_minor"], row["amount_scale"])
+    for row in connection.execute(f"SELECT * FROM sales WHERE {_NOT_VOIDED}"):
+        if refunds[row["internal_id"]] > _exact(
+            row["gross_amount_minor"], row["gross_amount_scale"]
+        ):
+            found.append(
+                Finding(
+                    Severity.NOTICE,
+                    row["sale_id"],
+                    "has more refunded than the buyer paid. Check the refund entries.",
+                )
+            )
+    return found
+
+
+def _counters(connection: sqlite3.Connection) -> list[Finding]:
+    """A counter behind its own numbers would hand out a number that was already used."""
+    found = []
+    for table, column, sequence in _NUMBERED:
+        highest = connection.execute(
+            f"SELECT max(CAST(substr({column}, 2) AS INTEGER)) FROM {table}"
+        ).fetchone()[0]
+        counter = connection.execute(f"SELECT last_value FROM {sequence}").fetchone()[0]
+        if highest is not None and highest > counter:
+            found.append(
+                Finding(
+                    Severity.PROBLEM,
+                    "Database",
+                    f"The counter for {column.replace('_', ' ')}s is at {counter}, below the "
+                    f"highest number in use, {highest}.",
+                )
+            )
+    return found
+
+
+def _expected_sales(connection: sqlite3.Connection) -> dict[str, _Expected]:
+    """Work out every sale from raw rows. Shares no code with the reports on purpose."""
+    selling: dict[int, Fraction] = defaultdict(Fraction)
+    for row in connection.execute("SELECT * FROM sale_costs"):
+        sign = 1 if row["effect"] == "reduce" else -1
+        selling[row["sale_internal_id"]] += sign * _exact(row["amount_minor"], row["amount_scale"])
+    reviewed: dict[int, set[str]] = defaultdict(set)
+    for row in connection.execute("SELECT * FROM sale_reconciliation_confirmations"):
+        reviewed[row["sale_internal_id"]].add(row["category"])
+    owned = _item_costs(connection)
+    returned = {
+        row[0]
+        for row in connection.execute(
+            "SELECT sale_internal_id FROM sale_returns WHERE cancelled_at IS NULL"
+        )
+    }
+    expected = {}
+    for row in connection.execute(f"SELECT * FROM sales WHERE {_NOT_VOIDED}"):
+        key = row["internal_id"]
+        cost, known = (
+            (Fraction(0), True) if key in returned else owned[row["inventory_internal_id"]]
+        )
+        if cost is None or row["currency"] != "USD":
+            state, profit = ProfitState.UNAVAILABLE, None
+        else:
+            final = known and reviewed[key] == _RECONCILED
+            state = ProfitState.REALIZED if final else ProfitState.PROVISIONAL
+            revenue = _exact(row["gross_amount_minor"], row["gross_amount_scale"])
+            profit = revenue - selling[key] - cost
+        expected[row["sale_id"]] = _Expected(
+            row["sale_id"], f"{utc_date(row['sold_at']):%Y-%m}", state, profit
+        )
+    return expected
+
+
+def _item_costs(connection: sqlite3.Connection) -> dict[int, tuple[Fraction | None, bool]]:
+    """Cost of every item, and whether every part of it is known."""
+    extra: dict[int, Fraction] = defaultdict(Fraction)
+    for row in connection.execute("SELECT * FROM item_expenses WHERE voided_at IS NULL"):
+        sign = 1 if row["effect"] == "cost" else -1
+        extra[row["inventory_internal_id"]] += sign * Fraction(row["amount_cents"], 100)
+    for row in connection.execute("SELECT * FROM sourcing_travel"):
+        for name in ("fuel_cost", "additional_expense"):
+            if row[f"{name}_minor"] is not None:
+                extra[row["inventory_internal_id"]] += _exact(
+                    row[f"{name}_minor"], row[f"{name}_scale"]
+                )
+    itemized = {
+        row["inventory_internal_id"]: row
+        for row in connection.execute("SELECT * FROM purchase_costs WHERE cost_scope = 'itemized'")
+    }
+    costs: dict[int, tuple[Fraction | None, bool]] = {}
+    for row in connection.execute("SELECT * FROM inventory_items"):
+        key = row["internal_id"]
+        if row["acquisition_cost_cents"] is None:
+            costs[key] = (None, False)
+            continue
+        cost, known = Fraction(row["acquisition_cost_cents"], 100) + extra[key], True
+        if key in itemized:
+            for name in ("purchase_tax_cents", "inbound_shipping_cents"):
+                part = itemized[key][name]
+                known = known and part is not None
+                cost += Fraction(part or 0, 100)
+        costs[key] = (cost, known)
+    return costs
+
+
+def _recalculate(connection: sqlite3.Connection, store: InventoryStore) -> list[Finding]:
+    expected = _expected_sales(connection)
+    remaining = dict(expected)
+    try:
+        report = load_sales_report(store)
+    except ValueError as exc:
+        return [Finding(Severity.PROBLEM, "Reports", f"No profit can be calculated: {exc}.")]
+    found = []
+    for row in report.rows:
+        ours = remaining.pop(row.sale.sale_id, None)
+        profit = row.economics.recorded_profit if row.economics is not None else None
+        if ours is None or ours.state is not row.profit_state or not _equal(ours.profit, profit):
+            found.append(
+                Finding(
+                    Severity.PROBLEM,
+                    row.sale.sale_id,
+                    f"is reported with a {_state(row.profit_state, profit)}, but its records add "
+                    f"up to a {_state(ours.state, ours.profit) if ours else 'different sale'}.",
+                )
+            )
+    found += [
+        Finding(Severity.PROBLEM, sale_id, "is missing from the sales report.")
+        for sale_id in remaining
+    ]
+    return found + _check_totals(connection, store, expected, report)
+
+
+def _check_totals(
+    connection: sqlite3.Connection,
+    store: InventoryStore,
+    expected: dict[str, _Expected],
+    report: SalesReport,
+) -> list[Finding]:
+    """Every total must equal the sum of the sales behind it, however it is grouped."""
+    by_state: dict[ProfitState, Fraction] = defaultdict(Fraction)
+    by_month: dict[tuple[str, ProfitState], Fraction] = defaultdict(Fraction)
+    for sale in expected.values():
+        by_state[sale.state] += sale.profit or 0
+        by_month[sale.month, sale.state] += sale.profit or 0
+    inventory = store.list()
+    months = month_results(report.rows, inventory)
+    costs = _item_costs(connection)
+    in_stock = sum(
+        (costs[item.internal_id][0] or Fraction(0))
+        for item in inventory
+        if item.status in {"acquired", "listed"}
+    )
+    zero = Decimal(0)
+    stock = stock_value(inventory, {}, today=utc_date(store.now()))
+    pairs = [
+        (
+            "Total realized profit",
+            by_state[ProfitState.REALIZED],
+            report.fully_reconciled_profit_by_currency.get("USD", zero),
+        ),
+        (
+            "Total provisional profit",
+            by_state[ProfitState.PROVISIONAL],
+            report.incomplete_recorded_profit_by_currency.get("USD", zero),
+        ),
+        ("Money in current stock", in_stock, stock.cost_usd),
+    ]
+    for month in sorted({month for month, _state in by_month} | set(months)):
+        result = months.get(month)
+        for state, name in (
+            (ProfitState.REALIZED, "realized"),
+            (ProfitState.PROVISIONAL, "provisional"),
+        ):
+            shown = getattr(result, f"{name}_usd") if result is not None else zero
+            pairs.append((f"The {name} profit of {month}", by_month[month, state], shown))
+    return [
+        Finding(
+            Severity.PROBLEM,
+            "Totals",
+            f"{name} is reported as {_dollars(shown)}, but the records add up to {_dollars(ours)}.",
+        )
+        for name, ours, shown in pairs
+        if not _equal(Fraction(ours), shown)
+    ]
+
+
+def _equal(ours: Fraction | None, shown: Decimal | None) -> bool:
+    if ours is None or shown is None:
+        return ours is None and shown is None
+    return ours == Fraction(shown)
+
+
+def _dollars(amount: Fraction | Decimal) -> str:
+    """Two decimals, or every stored one when the difference is smaller than a cent."""
+    exact = Fraction(amount)
+    value = Decimal(exact.numerator) / exact.denominator
+    return f"USD {value:,.2f}" if value == round(value, 2) else f"USD {value:,f}"
+
+
+def _state(state: ProfitState, profit: Fraction | Decimal | None) -> str:
+    return f"{state} profit" + ("" if profit is None else f" of {_dollars(profit)}")
