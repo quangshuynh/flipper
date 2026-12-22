@@ -189,6 +189,24 @@ class InventoryRecord:
         )
 
 
+def _require_bought_before_sold(
+    connection: sqlite3.Connection, item: sqlite3.Row, acquired_at: str | None
+) -> None:
+    """Refuse a purchase date that is after a sale of the item, also after one it came back from."""
+    sale = connection.execute(
+        """SELECT sale_id, substr(sold_at, 1, 10) AS sold_on FROM sales
+        WHERE inventory_internal_id = ? AND substr(sold_at, 1, 10) < ?
+          AND internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
+        ORDER BY sold_at LIMIT 1""",
+        (item["internal_id"], acquired_at),
+    ).fetchone()
+    if sale is not None:
+        raise InventoryValidationError(
+            f"{item['inventory_id']} was sold on {sale['sold_on']} as {sale['sale_id']}, so it "
+            f"cannot have been bought on {acquired_at}; correct one of the two dates"
+        )
+
+
 def _first_active_listing(connection: sqlite3.Connection, internal_id: int) -> sqlite3.Row | None:
     return connection.execute(
         """SELECT listing_id, listed_on FROM marketplace_listings
@@ -1571,6 +1589,8 @@ class InventoryStore:
         checked = self._validate_values(
             **(current | dict(values)), status=row["status"], allow_unknown_acquisition=True
         )
+        if checked["acquired_at"] != row["acquired_at"]:
+            _require_bought_before_sold(connection, row, checked["acquired_at"])
         connection.execute(
             """UPDATE inventory_items SET
                 title = ?, source = ?, acquired_at = ?, acquisition_cost_cents = ?,

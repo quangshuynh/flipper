@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 from inventory.amounts import clean_text, format_money, parse_day, parse_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import record_event
+from sales.recording import check_order
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore, SaleRecord
@@ -155,6 +156,7 @@ class SaleCorrections:
                 raise InventoryValidationError(f"{sale.sale_id} is not voided")
             item = self._item(connection, sale)
             self._require_in_stock(connection, item, f"restoring {sale.sale_id}")
+            check_order(item, sale.sold_on)
             at = store.now()
             connection.execute(
                 "DELETE FROM sale_voids WHERE sale_internal_id = ?", (sale.internal_id,)

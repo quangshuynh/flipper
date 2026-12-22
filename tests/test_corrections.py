@@ -11,6 +11,7 @@ from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemEventNotFoundError, ItemHistory
 from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
+from sales.recording import ManualSales, SaleFacts
 
 CPU = ItemDetails(category="cpu", brand="AMD", attributes={"cores": 8}, included=("Box", "Cooler"))
 
@@ -145,6 +146,15 @@ def test_an_undo_that_would_leave_impossible_costs_is_refused(store, corrections
     with pytest.raises(InventoryValidationError, match="tax and shipping cannot"):
         corrections.undo("Q0001", itemized)
     assert store.get("Q0001").cost_basis.purchase_tax == Decimal("9.00")
+
+
+def test_an_undo_that_would_date_the_purchase_after_the_sale_is_refused(store, corrections):
+    store.update("Q0001", acquired_at="2026-10-02")
+    edit = newest(store)
+    ManualSales(store).record("Q0001", SaleFacts("Local sale", "2026-10-15", 21000, 0))
+    with pytest.raises(InventoryValidationError, match="sold on 2026-10-15 as S000001"):
+        corrections.undo("Q0001", edit.event_id)
+    assert store.get("Q0001").acquired_at == "2026-10-02"
 
 
 def test_only_edits_can_be_undone(store, corrections):

@@ -101,7 +101,7 @@ def _sold_at(day: str) -> str:
     return f"{day}T12:00:00Z"
 
 
-def _check_order(item: sqlite3.Row, sold_on: str) -> None:
+def check_order(item: sqlite3.Row, sold_on: str) -> None:
     acquired = item["acquired_at"]
     if acquired is not None and sold_on < acquired:
         raise InventoryValidationError(
@@ -194,7 +194,7 @@ class ManualSales:
                     f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
                     "single items before recording a sale"
                 )
-            _check_order(item, facts.sold_on)
+            check_order(item, facts.sold_on)
             at = store.now()
             sale_id = store.next_identifier(connection, "sale_id_sequence", "S")
             self._insert(connection, item, sale_id, facts, at)
@@ -290,7 +290,7 @@ class ManualSales:
                 "SELECT * FROM inventory_items WHERE internal_id = ?",
                 (sale.inventory_internal_id,),
             ).fetchone()
-            _check_order(item, facts.sold_on)
+            check_order(item, facts.sold_on)
             if sale.returned_on is not None and facts.sold_on > sale.returned_on:
                 raise InventoryValidationError(
                     f"sale date {facts.sold_on} is after the return on {sale.returned_on}"

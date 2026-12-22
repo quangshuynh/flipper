@@ -122,6 +122,36 @@ def test_a_sale_that_cannot_be_right_changes_nothing(store, facts, message):
     assert store.list_sales(include_voided=True) == []
 
 
+def test_an_item_cannot_have_been_bought_after_it_was_sold(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    message = "Q0001 was sold on 2026-11-20 as S000001, so it cannot have been bought on 2026-11-21"
+    with pytest.raises(InventoryValidationError, match=message):
+        store.update("Q0001", acquired_at="2026-11-21")
+    assert store.get("Q0001").acquired_at == "2026-11-01"
+    assert store.update("Q0001", acquired_at="2026-11-20").acquired_at == "2026-11-20"
+
+    SaleCorrections(store).void(sale.sale_id)
+    assert store.update("Q0001", acquired_at="2026-11-21").acquired_at == "2026-11-21"
+    with pytest.raises(InventoryValidationError, match="before Q0001 was bought on 2026-11-21"):
+        SaleCorrections(store).restore(sale.sale_id)
+    assert store.get_sale(sale.sale_id).voided
+
+
+def test_a_sale_that_was_returned_still_happened_after_the_purchase(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000))
+    with pytest.raises(InventoryValidationError, match="sold on 2026-11-20 as S000001"):
+        store.update("Q0001", acquired_at="2026-11-25")
+
+
+def test_an_item_whose_dates_already_disagree_can_still_be_edited(store):
+    ManualSales(store).record("Q0001", LOCAL)
+    with store.transaction() as connection:  # as older versions allowed
+        connection.execute("UPDATE inventory_items SET acquired_at = '2026-12-01'")
+    assert store.update("Q0001", title="RTX 4080").title == "RTX 4080"
+    assert store.update("Q0001", acquired_at="2026-11-02").acquired_at == "2026-11-02"
+
+
 def test_one_item_has_one_open_sale(store):
     ManualSales(store).record("Q0001", LOCAL)
     with pytest.raises(InventoryValidationError, match="already has sale S000001"):
