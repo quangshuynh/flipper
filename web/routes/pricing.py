@@ -13,23 +13,11 @@ from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing, parse_pricing, pricing_fields
 from research.values import ItemValues
 from web.context import open_store, post_fields, redirect
+from web.fee_choices import fee_choices, own_fees
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
 from web.price_ladder import price_ladder
 
 router = APIRouter()
-
-PUBLISHED = "published:"  # marks a choice that becomes one of the owner's profiles when saved
-
-
-def fee_choices(profiles: FeeProfiles) -> list[tuple[str, str]]:
-    """The owner's profiles first, then published fees that are copied once they are chosen."""
-    return [
-        *((str(profile.internal_id), profile.name) for profile in profiles.list()),
-        *(
-            (f"{PUBLISHED}{preset.key}", f"{preset.name} (published fees)")
-            for preset in profiles.unused_presets()
-        ),
-    ]
 
 
 def _show(
@@ -83,22 +71,13 @@ async def save_pricing(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    page = f"/inventory/{record.inventory_id}/pricing"
-    chosen = fields.get("fee_profile", "")
-    message = "Pricing saved."
     try:
-        if chosen.startswith(PUBLISHED):
-            # Everything else is checked first, so that a mistake leaves no unused profile behind.
-            fields["fee_profile"] = ""
-            parse_pricing(fields)
-            if record.status in IN_STOCK:
-                profile = FeeProfiles(store).from_preset(chosen.removeprefix(PUBLISHED))
-                fields["fee_profile"] = str(profile.internal_id)
-                message += f" {profile.name} is now one of your fee profiles."
-        ItemPricing(store).save(record.inventory_id, parse_pricing(fields))
+        form, copied = own_fees(
+            FeeProfiles(store), fields, parse_pricing, can_change=record.status in IN_STOCK
+        )
+        ItemPricing(store).save(record.inventory_id, parse_pricing(form))
     except CORRECTABLE as exc:
-        fields["fee_profile"] = chosen
         return _show(
             request, store, record, fields=fields, error_message=explain(exc), status_code=400
         )
-    return redirect(page, message=message)
+    return redirect(f"/inventory/{record.inventory_id}/pricing", message=f"Pricing saved.{copied}")
