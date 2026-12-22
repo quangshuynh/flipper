@@ -140,8 +140,6 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .economics-grid strong{margin-top:.2rem;font-size:1.08rem}
 
 /* Sales and reconciliation */
-.metrics.metrics-3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.metrics small .badge{margin-left:.2rem;vertical-align:middle}
 .recon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
 .recon-card{display:grid;gap:.35rem;min-width:0;padding:.95rem 1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius-sm);background:var(--paper-2)}
 .recon-card header{display:flex;justify-content:space-between;align-items:start;gap:.5rem}
@@ -161,7 +159,6 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .cost-entry>p{margin:0;max-width:62ch}
 .facts>div:first-child{border-top:0}
 @media(max-width:1100px){.recon-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:650px){.metrics.metrics-3{grid-template-columns:1fr}}
 @media(max-width:560px){.recon-grid,.stack .recon-grid{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:901px) and (pointer:fine){.button.small{min-height:34px;padding:.3rem .8rem;font-size:.82rem}}
 
