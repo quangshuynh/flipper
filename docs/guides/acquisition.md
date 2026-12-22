@@ -1,26 +1,102 @@
-# Record an acquisition
+# Add what you bought
 
-Acquisition joins one selected feed analysis to a new inventory item and baseline valuation in one
-transaction. Provide the amount actually paid in USD and the actual acquisition date.
+Everything you own gets a number, such as **Q0001**. The number is never used again, not even after
+the item is sold or archived, so you can write it on the box.
+
+## Add an item
+
+Choose **Inventory**, then **Add item**. Only the title is required. The rest can wait, and Flipper
+shows what is still missing.
+
+| Field | What to enter |
+| --- | --- |
+| **Title** | What it is, for example "Ryzen 7 7700X". Listings can use another title later |
+| **Category** | Decides which [details](hardware-details.md) Flipper asks for. Blank means a general item |
+| **Condition** | Blank means that you have not recorded it yet |
+| **Bought from**, **Bought on** | Where and when. The date starts the time you have held it |
+| **Price**, **Tax**, **Shipping to you** | See [what it cost you](#what-it-cost-you) below |
+| **Notes** | For yourself. They never appear in a listing |
+
+Each unit gets an item of its own, because each one is sold for its own price. **Add another like
+it** on the page of an item copies the title, the source, the date, the category, and the
+specifications, so the second memory kit takes a few seconds.
+
+There are more ways to get an item into the inventory:
+
+- **I bought it** on a [possible purchase](possible-purchases.md#decide) fills in the form and moves
+  the prices you found, and your plan for selling it, to the new item.
+- **I bought this** on the page of an [eBay listing](ebay-discovery.md) asks for what you paid in
+  total, the date, and the source.
+- An active eBay listing of your own can be [imported](ebay.md). Flipper then does not know what you
+  paid, and says so.
+- The [command line](../reference/cli.md) can add an item as well.
+
+An item remembers where it came from in its
+[history](inventory-attachments.md#history-and-mistakes). The marketplace fields of an item are for
+**your own** listing, so buying something on eBay leaves them empty.
+
+## What it cost you
+
+What you paid is more than the price. Enter **Price**, **Tax**, and **Shipping to you** on their
+own, or tick **The price is everything I paid** when tax and shipping are included or there were
+none.
+
+!!! important "Blank is unknown, 0 is zero"
+    A blank field means that you do not know the amount. Flipper never counts it as zero. The total
+    then says **Known so far**, and the profit of a sale stays provisional until the amount is
+    there. Enter 0 where there really was no cost.
+
+The **Costs** tab of the item adds everything up like a receipt. You can correct what you paid at
+any time, also after the sale. The profit of the sale follows.
+
+### Costs that came later
+
+**Added since** is for everything you spend on the item afterwards. Choose what it was for:
+
+| It raises the cost | It lowers the cost |
+| --- | --- |
+| Repair or service | Partial refund from the seller |
+| Replacement parts | Rebate or cashback |
+| Accessories bought for it | |
+| Cleaning and packing supplies | |
+| Testing | |
+| Other cost | |
+
+**Void** takes a cost out of the total when it was entered by mistake. It stays in the list of
+voided costs, and **Restore** brings it back.
+
+What selling the item costs you, such as fees and the shipping label, belongs to the
+[sale](sales-accounting.md) and not here.
+
+## Record actual sourcing travel
+
+If you drove to fetch the item, enter the trip under **Actual sourcing travel**: the miles, the
+minutes, the fuel, and other expenses such as tolls. Fuel and other expenses are costs of the item.
+Miles and minutes are only for you, because Flipper does not put a price on your time.
+
+A trip whose fuel or other expense is blank has an unknown cost, so a sale stays provisional until
+both are entered. Enter 0 where there was none. An item without a recorded trip has no trip cost,
+and nothing is missing.
+
+You enter what really happened. Flipper takes nothing over from an estimate you made before buying,
+and it uses no map, no GPS, and no gas prices. **Clear actual travel** removes the trip. It is not a
+mileage log for your taxes.
+
+!!! note "Different from earlier versions"
+    Earlier versions counted a trip as complete when only one of the two amounts was known. A sale
+    with such a trip now goes back to provisional until you enter the other amount. No recorded
+    amount changes.
+
+## From an exported feed
+
+If you use the [feed analysis](analysis.md), `acquire` turns one of its listings into an item and
+keeps the value it had estimated:
 
 ```bash
 python main.py acquire --feed data/listings.json --listing-id LISTING_ID \
   --cost 241.37 --acquired-at 2026-09-16
 ```
 
-Success allocates one non-reused Q-number. A failure rolls back both inventory and allocation. Feed
-asking price, ideal-buy estimate, and estimated resale never substitute for acquisition cost.
-Exported listing IDs are not assumed globally durable, so retry only when the first attempt failed.
-
-## Record actual sourcing travel
-
-Open the acquired Q-number in **Inventory** and use **Actual sourcing travel** after the trip. You
-may record actual round-trip miles, fuel expense, additional travel expense, travel minutes, and a
-note independently. These are authoritative user-entered facts; Flipper does not copy modeled
-research values, infer fuel from MPG or gas prices, or use GPS, geocoding, routing, traffic, or gas
-APIs. The feature offers no tax-deduction interpretation.
-
-Blank means unknown and zero means a known zero. Total actual travel expense is shown only when
-both fuel and additional expense are known, and equals their exact sum. Each recorded expense fact
-is nevertheless included once in USD realized accounting. Editing replaces the authoritative
-record and recalculates reports; clearing removes only the travel record.
+The cost is what you paid in total. The asking price and the estimates of the feed never take its
+place. The item and its first valuation are saved together or not at all. The listing IDs of a feed
+are not unique for ever, so repeat the command only when the first attempt failed.
