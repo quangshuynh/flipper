@@ -192,6 +192,24 @@ def print_still_online(store: InventoryStore, record: InventoryRecord) -> None:
         print(f"  Take it down on {listing.label}, then: listings end {listing.listing_id}")
 
 
+def _listed_nowhere(store: InventoryStore, inventory_id: str | None = None) -> list[str]:
+    """The items that are marked as listed while no listing says where."""
+    noted = {listing.inventory_id for listing in MarketplaceListings(store).list(active_only=True)}
+    items = [store.get(inventory_id)] if inventory_id else store.list()
+    return [
+        item.inventory_id
+        for item in items
+        if item.status == "listed" and item.inventory_id not in noted
+    ]
+
+
+def print_listed_nowhere(store: InventoryStore, inventory_id: str | None = None) -> None:
+    if names := _listed_nowhere(store, inventory_id):
+        print_wrapped(
+            f"Marked as listed, but it is not recorded where: {', '.join(names)} (listings add)"
+        )
+
+
 def add_listing_commands(listings) -> None:
     add = add_command(
         listings, "add", _add_listing, "note that an item is listed", more="Nothing is published."
@@ -252,11 +270,13 @@ def _list_listings(store: InventoryStore, args: argparse.Namespace) -> None:
     listings = MarketplaceListings(store)
     records = listings.list(args.inventory_id, active_only=not args.all)
     if not records:
-        print("No listings found." if args.all else "Nothing is listed.")
+        nowhere = _listed_nowhere(store, args.inventory_id)
+        print("No listings found." if args.all or nowhere else "Nothing is listed.")
     gone = {listing.listing_id for listing in listings.still_online()}
     for listing in records:
         late = "the item is gone, take it down" if listing.listing_id in gone else ""
         print(line(listing_line(listing), late))
+    print_listed_nowhere(store, args.inventory_id)
 
 
 def _show_listing(store: InventoryStore, args: argparse.Namespace) -> None:

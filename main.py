@@ -38,6 +38,7 @@ from cli.common import (
     typed,
     whole_number,
 )
+from cli.selling import print_listed_nowhere
 from collectors.json_feed_collector import DEFAULT_JSON_PATH, fetch_listings
 from deals.categories import DealCategory, normalize_category
 from deals.comparables import Comparable, ComparableCondition, ComparableEvidenceSet, ComparableType
@@ -902,6 +903,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         if args.inventory_command == "status":
             record = store.transition_status(args.inventory_id, args.status)
             print(f"Inventory item {record.inventory_id}: {record.status}")
+            print_listed_nowhere(store, record.inventory_id)
             return 0
 
         if args.inventory_command == "attach":

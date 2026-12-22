@@ -311,6 +311,20 @@ def test_ending_one_of_two_listings_leaves_the_item_listed(listed):
     assert listed("listings list").count("\n") == 1
 
 
+def test_an_item_that_was_only_marked_as_listed_asks_where(item):
+    where = "Marked as listed, but it is not recorded where: Q0001 (listings add)\n"
+    assert item("inventory status Q0001 listed") == f"Inventory item Q0001: listed\n{where}"
+    assert item("listings list") == f"No listings found.\n{where}"
+    assert item("listings list q0001 --all") == f"No listings found.\n{where}"
+
+    item("listings add Q0001 --marketplace ebay --asking-price 249")
+    assert "not recorded where" not in item("listings list")
+    item('inventory add --title "Case fan"')
+    item("inventory status Q0002 listed")
+    assert item("listings list").endswith(where.replace("Q0001", "Q0002"))
+    assert "not recorded where" not in item("listings list Q0001")
+
+
 def test_a_listing_that_outlives_its_item_is_pointed_out(listed):
     output = listed("sales record Q0001 --marketplace ebay --price 230 --buyer-shipping 12")
     facebook = "L000002 | Q0001 | Facebook Marketplace | USD 240.00 | since 2026-12-10 (5 days)"
