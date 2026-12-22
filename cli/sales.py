@@ -198,9 +198,9 @@ def profit_text(state: ProfitState, profit: Decimal) -> str:
     return f"{state} {name}: {amount}"
 
 
-def margin_text(state: ProfitState, margin: Decimal) -> str:
-    """What was left of the payment. A cost that is still unknown can only take more of it."""
-    return f"{'' if state is ProfitState.REALIZED else 'at most '}{percent(margin)}"
+def share_text(state: ProfitState, share: Decimal) -> str:
+    """A margin or a return. A cost that is still unknown can only take more of it."""
+    return f"{'' if state is ProfitState.REALIZED else 'at most '}{percent(share)}"
 
 
 def _print_result(row: SaleReportRow) -> None:
@@ -233,9 +233,9 @@ def _print_receipt(store: InventoryStore, sale: SaleRecord) -> SaleReportRow:
     _print_result(row)
     final = row.profit_state is ProfitState.REALIZED
     if row.margin is not None:
-        print(f"Margin: {margin_text(row.profit_state, row.margin)}")
+        print(f"Margin: {share_text(row.profit_state, row.margin)}")
     if row.roi is not None:
-        print(f"Return on its cost{'' if final else ' so far'}: {percent(row.roi)}")
+        print(f"Return on its cost: {share_text(row.profit_state, row.roi)}")
     if sale.returned:
         print_wrapped(
             "The item came back, so what it cost you is not counted here. It counts when you sell "

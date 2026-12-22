@@ -400,6 +400,7 @@ def test_a_final_sale_says_so_and_an_open_one_names_what_is_missing(browser, sto
     assert "until these are known: shipping you paid, refunds, other costs" in unfinished
     assert "Shipping you paid Unknown Refunds Unknown" in unfinished
     assert "Left after known selling costs USD 174.70" in unfinished
+    assert "Return on its cost (provisional) 32.3%" in unfinished
     assert "Recorded profit (provisional) USD 42.70" in unfinished
     assert "USD 0.00" not in unfinished
 

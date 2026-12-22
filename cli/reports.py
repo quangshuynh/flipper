@@ -30,7 +30,7 @@ from cli.common import (
     so_far,
     whole_number,
 )
-from cli.sales import margin_text, profit_text, result_text
+from cli.sales import profit_text, result_text, share_text
 from inventory.amounts import parse_day
 from inventory.archive import WRITE_OFF_REASONS
 from inventory.errors import InventoryValidationError
@@ -205,7 +205,7 @@ def _print_total(totals: SalesTotals) -> None:
     if totals.profit is not None:
         name, amount = gain(totals.profit, complete=state is ProfitState.REALIZED)
         margin = totals.margin
-        share = "" if margin is None else f", a margin of {margin_text(state, margin)}"
+        share = "" if margin is None else f", a margin of {share_text(state, margin)}"
         print(f"    {capital(name)}: {amount}{share}")
 
 
@@ -288,7 +288,7 @@ def _sales(store: InventoryStore, args: argparse.Namespace) -> None:
         )
         margin = ""
         if row.margin is not None:
-            margin = f"margin: {margin_text(row.profit_state, row.margin)}"
+            margin = f"margin: {share_text(row.profit_state, row.margin)}"
         print(f"  {line(f'selling costs: {selling}', result_text(row), margin)}")
         if row.unknown_costs:
             print_wrapped(f"still unknown: {', '.join(row.unknown_costs)}", indent="  ")

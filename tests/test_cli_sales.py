@@ -158,7 +158,7 @@ def test_what_is_left_out_stays_unknown_and_a_zero_is_known(sold):
     assert "  Refunds: USD 0.00\n  Other costs and credits: unknown\n" in output
     assert "  Left after known selling costs: USD 200.00\n" in output
     assert "Provisional profit: at most USD 50.00\n" in output
-    assert "Margin: at most 25.0%\nReturn on its cost so far: 33.3%\n" in output
+    assert "Margin: at most 25.0%\nReturn on its cost: at most 33.3%\n" in output
     assert sold.store.list_sale_costs("S000001") == []
 
     assert "Realized profit: USD 36.00\n" in sold(
