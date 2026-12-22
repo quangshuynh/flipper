@@ -248,6 +248,12 @@ class AttachmentRecord:
     category: str
     created_at: str
 
+    @property
+    def is_photo(self) -> bool:
+        """Whether it shows the item. A photographed receipt or document does not."""
+        documents = ("receipt", "supporting_document")
+        return self.media_type.startswith("image/") and self.category not in documents
+
 
 @dataclass(frozen=True)
 class SaleRecord:

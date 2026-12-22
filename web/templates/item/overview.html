@@ -11,7 +11,7 @@
 <div class="detail-grid is-uneven">
 <section class="panel" aria-labelledby="what-title">
 <div class="panel-head"><h2 id="what-title">What it is</h2><a class="button secondary small" href="{{ page }}/details">{{ 'Edit details' if details else 'Describe it' }}</a></div>
-{% for attachment in attachments if attachment.media_type.startswith('image/') %}{% if loop.first %}<a class="inventory-photo-lead" href="{{ page }}/attachments/{{ attachment.attachment_id }}"><img src="{{ page }}/attachments/{{ attachment.attachment_id }}" alt="{{ attachment.original_filename }}" width="480" height="240"></a>{% endif %}{% endfor %}
+{% for attachment in attachments if attachment.is_photo %}{% if loop.first %}<a class="inventory-photo-lead" href="{{ page }}/attachments/{{ attachment.attachment_id }}"><img src="{{ page }}/attachments/{{ attachment.attachment_id }}" alt="{{ attachment.original_filename }}" width="480" height="240"></a>{% endif %}{% endfor %}
 {% if details %}<dl class="detail-list">
 <div><dt>Category</dt><dd>{{ kind }}</dd></div>
 {% if details.brand or details.model %}<div><dt>Brand and model</dt><dd>{{ [details.brand, details.model]|select|join(' ') }}</dd></div>{% endif %}

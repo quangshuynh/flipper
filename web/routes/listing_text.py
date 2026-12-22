@@ -172,7 +172,7 @@ def _photos(store: InventoryStore, record: InventoryRecord) -> list:
     return [
         attachment
         for attachment in open_attachments(store).list(record.inventory_id)
-        if attachment.media_type.startswith("image/")
+        if attachment.is_photo
     ]
 
 

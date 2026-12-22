@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from inventory.archive import archive_item
+from inventory.attachments import AttachmentService
 from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
@@ -367,3 +368,24 @@ def test_a_saved_moment_is_shown_with_its_time_zone(browser, store, card):
     page = _follow(browser, _save(browser, title="My title", description=""))
     today = datetime.now(timezone.utc).date().isoformat()
     assert re.search(rf"Your own version, saved {today} \d\d:\d\d UTC\.", _text(page))
+
+
+def test_a_photographed_receipt_is_no_photo_of_the_item(browser, store, card, tmp_path):
+    attachments = AttachmentService(store)
+    for name, category in (("receipt.jpg", "receipt"), ("invoice.jpg", "supporting_document")):
+        (tmp_path / name).write_bytes(b"\xff\xd8\xff\xe0 a document")
+        attachments.add("Q0001", tmp_path / name, category=category)
+
+    page, overview = browser.get(LISTING), browser.get("/inventory/Q0001")
+    assert "receipt.jpg" not in page.text and "invoice.jpg" not in page.text
+    assert "Stored with this item" not in page.text
+    assert "inventory-photo-lead" not in overview.text
+    assert "receipt.jpg" in overview.text  # it stays among the files
+
+    # A picture that nobody sorted into a category is taken for one of the item.
+    (tmp_path / "front.jpg").write_bytes(b"\xff\xd8\xff\xe0 a photo")
+    attachments.add("Q0001", tmp_path / "front.jpg")
+    page, overview = browser.get(LISTING), browser.get("/inventory/Q0001")
+    assert "Stored with this item" in page.text and 'alt="front.jpg"' in page.text
+    lead = re.search(r'class="inventory-photo-lead".*?alt="([^"]+)"', overview.text)
+    assert lead[1] == "front.jpg"
