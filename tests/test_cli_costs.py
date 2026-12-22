@@ -146,7 +146,7 @@ def test_a_number_that_no_trip_can_have_is_refused_with_a_sentence(fan):
         ),
         ("expense void E000009", "expense E000009 was not found"),
         ("travel Q0001 --miles lots", "--miles must be a number such as 249.99"),
-        ("travel Q0001 --fuel -4", "fuel expense must be nonnegative"),
+        ("travel Q0001 --fuel -4", "fuel expense must be a number of 0 or more"),
         ("travel Q0001 --clear --miles 4", "use --clear without other options"),
     ],
 )

@@ -54,6 +54,16 @@ def test_actual_travel_exact_partial_zero_update_and_clear(tmp_path):
         ("additional_expense", "-0.01"),
         ("travel_minutes", "1.5"),
         ("travel_minutes", "-1"),
+        # More than a database can hold, or than any other amount in Flipper may have.
+        ("round_trip_miles", "9" * 20),
+        ("fuel_cost", "100000000"),
+        ("additional_expense", "9" * 20),
+        ("travel_minutes", "100000000"),
+        ("travel_minutes", "9" * 5000),
+        # Not clear enough to be stored as an exact amount.
+        ("fuel_cost", "1e5"),
+        ("fuel_cost", "12,5"),
+        ("fuel_cost", f"1.{'0' * 30}1"),
     ],
 )
 def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
@@ -62,6 +72,24 @@ def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
     with pytest.raises(SourcingTravelValidationError):
         store.set_sourcing_travel(item.inventory_id, **{field: value})
     assert store.get_sourcing_travel(item.inventory_id) is None
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("$15.60", "15.60"),
+        ("1,200.50", "1200.50"),
+        ("99999999.99", "99999999.99"),
+        ("0.123456789", "0.123456789"),
+        (".5", "0.5"),
+        ("3.000", "3"),
+        (Decimal("8.125"), "8.125"),
+    ],
+)
+def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, stored):
+    store = InventoryStore(tmp_path / "inventory.db")
+    record = store.set_sourcing_travel(_item(store).inventory_id, fuel_cost=typed)
+    assert record.fuel_cost == Decimal(stored)
 
 
 def test_actual_travel_requires_explicit_q_link_and_schema_migrates(tmp_path):

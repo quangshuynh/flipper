@@ -479,7 +479,7 @@ def test_inventory_actual_sourcing_travel_web_flow_and_origin(monkeypatch, tmp_p
         data={"fuel_cost": "-1"},
         follow_redirects=False,
     )
-    assert "error_message=" in invalid.headers["location"]
+    assert invalid.status_code == 400
     assert store.get_sourcing_travel(item.inventory_id).fuel_cost == Decimal("3.25")
     assert client.get(f"/inventory/{item.inventory_id}/sourcing-travel").status_code == 405
     cleared = client.post(

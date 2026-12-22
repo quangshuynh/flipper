@@ -526,6 +526,24 @@ def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
     assert CostLedger(store).list_expenses("Q0001") == []
 
 
+def test_a_mistake_about_the_trip_keeps_what_was_typed(browser, store):
+    _add(store, "Case", paid="30")
+    trip = {"round_trip_miles": "14.5", "additional_expense": "2", "travel_minutes": "25"}
+    page = _press(
+        browser,
+        "/inventory/Q0001/sourcing-travel",
+        **trip,
+        fuel_cost="9" * 20,
+        note="Toll receipt is in the box",
+    )
+    assert page.status_code == 400
+    assert "Fuel expense must be at most 99,999,999.99." in _text(page)
+    for value in (*trip.values(), "9" * 20):
+        assert f'value="{value}"' in page.text
+    assert ">Toll receipt is in the box</textarea>" in page.text
+    assert store.get_sourcing_travel("Q0001") is None
+
+
 @pytest.mark.parametrize(
     ("path", "fields"),
     [
@@ -533,7 +551,6 @@ def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
         ("expenses/E000001/void", {}),
         ("expenses/E000001/restore", {}),
         ("sourcing-travel", {"fuel_cost": "4"}),
-        ("sourcing-travel", {"fuel_cost": "a lot"}),
         ("sourcing-travel/clear", {"confirm": "1"}),
         ("serials", {"serial_number": SERIAL}),
         ("serials", {"serial_number": ""}),

@@ -18,21 +18,28 @@ _PLAIN_AMOUNT = re.compile(r"\d+(\.\d*)?|\.\d+")
 _GROUPED_AMOUNT = re.compile(r"\d{1,3}(,\d{3})+(\.\d*)?")
 
 
-def parse_usd(value: str | Decimal | int | None, label: str) -> int | None:
-    """Return exact nonnegative cents, or ``None`` when the amount was left blank.
+def plain_number(value: str | Decimal | int) -> str | None:
+    """Return the digits of a nonnegative number, or ``None`` if it is not clearly one.
 
     A leading dollar sign and correct thousands separators are accepted. Anything ambiguous, such
-    as a decimal comma or a third decimal place, is rejected instead of guessed.
+    as a decimal comma, is not.
     """
-    if value is None:
-        return None
     text = format(value, "f") if isinstance(value, Decimal) else str(value).strip()
-    if not text:
-        return None
     text = text.removeprefix("$").strip()
     if _GROUPED_AMOUNT.fullmatch(text):
         text = text.replace(",", "")
-    if not _PLAIN_AMOUNT.fullmatch(text):
+    return text if _PLAIN_AMOUNT.fullmatch(text) else None
+
+
+def parse_usd(value: str | Decimal | int | None, label: str) -> int | None:
+    """Return exact nonnegative cents, or ``None`` when the amount was left blank.
+
+    Anything ambiguous, such as a third decimal place, is rejected instead of guessed.
+    """
+    if value is None or not str(value).strip():
+        return None
+    text = plain_number(value)
+    if text is None:
         raise InventoryValidationError(f"{label} must be a dollar amount such as 249.99")
     try:
         cents = Decimal(text) * 100

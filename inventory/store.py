@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
+from inventory.amounts import MAX_USD_CENTS, plain_number
 from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
@@ -3122,19 +3123,21 @@ class InventoryStore:
 
     @staticmethod
     def _travel_decimal(value: str | Decimal | None, name: str) -> tuple[int, int] | None:
-        if value is None or (isinstance(value, str) and not value.strip()):
+        if value is None or not str(value).strip():
             return None
-        try:
-            amount = Decimal(value)
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise SourcingTravelValidationError(f"{name} must be a valid number") from exc
-        if not amount.is_finite() or amount < 0:
-            raise SourcingTravelValidationError(f"{name} must be nonnegative")
-        normalized = amount.normalize()
-        scale = max(0, -normalized.as_tuple().exponent)
-        if scale > 9:
-            raise SourcingTravelValidationError(f"{name} has unsupported precision")
-        return int(normalized.scaleb(scale)), scale
+        text = plain_number(value)
+        if text is None:
+            raise SourcingTravelValidationError(
+                f"{name} must be a number of 0 or more, such as 12.50"
+            )
+        highest = Decimal(MAX_USD_CENTS).scaleb(-2)
+        if Decimal(text) > highest:
+            raise SourcingTravelValidationError(f"{name} must be at most {highest:,}")
+        whole, _, decimals = text.partition(".")
+        decimals = decimals.rstrip("0")
+        if len(decimals) > 9:
+            raise SourcingTravelValidationError(f"{name} must have at most nine decimal places")
+        return int(whole + decimals or "0"), len(decimals)
 
     def set_sourcing_travel(
         self,
@@ -3162,6 +3165,10 @@ class InventoryStore:
             if minutes < 0 or str(minutes) != str(travel_minutes).strip():
                 raise SourcingTravelValidationError(
                     "travel minutes must be a nonnegative whole number"
+                )
+            if minutes > MAX_USD_CENTS // 100:
+                raise SourcingTravelValidationError(
+                    f"travel minutes must be at most {MAX_USD_CENTS // 100:,}"
                 )
         cleaned_note = note.strip()
         if len(cleaned_note) > 2000:

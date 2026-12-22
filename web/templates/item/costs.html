@@ -41,11 +41,11 @@
 <p class="muted">The trip to fetch it. Fuel and other expenses count as cost; miles and minutes are only for you. A sale stays provisional while one of the two amounts is unknown, so enter 0 where there was none.</p>
 {% if linked_snapshots %}<p>Expected / modeled travel: {% for snapshot in linked_snapshots %}<a href="/deals/history/{{ snapshot.snapshot_id }}">{{ snapshot.saved_at[:10] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 <form class="form" method="post" action="{{ page }}/sourcing-travel">
-<div class="field-row"><div class="field"><label for="travel-miles">Round-trip miles</label><input id="travel-miles" name="round_trip_miles" inputmode="decimal" value="{{ travel.round_trip_miles if travel and travel.round_trip_miles is not none else '' }}"></div>
-<div class="field"><label for="travel-minutes">Travel minutes</label><input id="travel-minutes" name="travel_minutes" inputmode="numeric" value="{{ travel.travel_minutes if travel and travel.travel_minutes is not none else '' }}"></div>
-<div class="field"><label for="travel-fuel">Fuel (USD)</label><input id="travel-fuel" name="fuel_cost" inputmode="decimal" value="{{ travel.fuel_cost if travel and travel.fuel_cost is not none else '' }}"></div>
-<div class="field"><label for="travel-other">Other travel expense (USD)</label><input id="travel-other" name="additional_expense" inputmode="decimal" value="{{ travel.additional_expense if travel and travel.additional_expense is not none else '' }}"></div></div>
-{{ f.area('travel', 'note', 'Note', travel.note if travel else '', maxlength=2000, rows=2) }}
+<div class="field-row"><div class="field"><label for="travel-miles">Round-trip miles</label><input id="travel-miles" name="round_trip_miles" inputmode="decimal" value="{{ trip.get('round_trip_miles', '') }}"></div>
+<div class="field"><label for="travel-minutes">Travel minutes</label><input id="travel-minutes" name="travel_minutes" inputmode="numeric" value="{{ trip.get('travel_minutes', '') }}"></div>
+<div class="field"><label for="travel-fuel">Fuel (USD)</label><input id="travel-fuel" name="fuel_cost" inputmode="decimal" value="{{ trip.get('fuel_cost', '') }}"></div>
+<div class="field"><label for="travel-other">Other travel expense (USD)</label><input id="travel-other" name="additional_expense" inputmode="decimal" value="{{ trip.get('additional_expense', '') }}"></div></div>
+{{ f.area('travel', 'note', 'Note', trip.get('note', ''), maxlength=2000, rows=2) }}
 <div class="form-actions"><button class="button secondary" type="submit">Save actual travel</button></div></form>
 {% if travel %}<p><strong>Total actual travel expense:</strong> {% if travel.total_expense is not none %}{{ travel.total_expense|money }}{% else %}Unknown until both expense fields are recorded{% endif %}</p>
 <form class="separated-action" method="post" action="{{ page }}/sourcing-travel/clear"><input type="hidden" name="confirm" value="1"><button class="button secondary" type="submit">Clear actual travel</button></form>{% else %}<p class="muted">No actual sourcing travel recorded.</p>{% endif %}</section>

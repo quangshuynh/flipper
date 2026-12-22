@@ -14,7 +14,12 @@ from inventory.costs import (
     parse_purchase_costs,
 )
 from inventory.errors import InventoryValidationError, RecordNotFoundError
-from inventory.store import InventoryRecord, InventoryStore, SourcingTravelValidationError
+from inventory.store import (
+    InventoryRecord,
+    InventoryStore,
+    SourcingTravelRecord,
+    SourcingTravelValidationError,
+)
 from web.context import (
     cents_input,
     local_today,
@@ -42,6 +47,14 @@ def _purchase_values(record: InventoryRecord) -> dict[str, str]:
     }
 
 
+def _trip_values(travel: SourcingTravelRecord | None) -> dict[str, object]:
+    if travel is None:
+        return {}
+    names = ("round_trip_miles", "travel_minutes", "fuel_cost", "additional_expense", "note")
+    known = {name: getattr(travel, name) for name in names}
+    return {name: value for name, value in known.items() if value is not None}
+
+
 def _render(
     request: Request,
     store: InventoryStore,
@@ -49,9 +62,11 @@ def _render(
     *,
     purchase: dict[str, str] | None = None,
     expense: dict[str, str] | None = None,
+    trip: dict[str, str] | None = None,
     **context,
 ):
     expenses = CostLedger(store).list_expenses(record.inventory_id)
+    travel = store.get_sourcing_travel(record.inventory_id)
     return item_page(
         request,
         record,
@@ -64,7 +79,8 @@ def _render(
         credits=[label for label, effect in EXPENSE_CATEGORIES.values() if effect == CREDIT],
         expenses=[row for row in expenses if row.voided_at is None],
         voided=[row for row in expenses if row.voided_at is not None],
-        travel=store.get_sourcing_travel(record.inventory_id),
+        travel=travel,
+        trip=trip or _trip_values(travel),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         **context,
     )
@@ -165,7 +181,6 @@ async def save_sourcing_travel(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/costs"
     try:
         store.set_sourcing_travel(
             record.inventory_id,
@@ -176,8 +191,11 @@ async def save_sourcing_travel(request: Request, inventory_id: str):
             note=fields.get("note", ""),
         )
     except (InventoryValidationError, SourcingTravelValidationError) as exc:
-        return redirect(f"{path}#content", error_message=explain(exc))
-    return redirect(f"{path}#content", message="Actual sourcing travel saved.")
+        return _render(
+            request, store, record, trip=fields, error_message=explain(exc), status_code=400
+        )
+    path = f"/inventory/{record.inventory_id}/costs#content"
+    return redirect(path, message="Actual sourcing travel saved.")
 
 
 @router.post("/inventory/{inventory_id}/sourcing-travel/clear")
