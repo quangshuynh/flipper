@@ -176,10 +176,55 @@ def _sale_corrections(connection: sqlite3.Connection) -> None:
     )
 
 
+def _item_details(connection: sqlite3.Connection) -> None:
+    """v19: what an item is, its condition, accessories, and warranty, with serials kept apart."""
+    connection.execute(
+        f"""CREATE TABLE item_details (
+            inventory_internal_id INTEGER PRIMARY KEY,
+            category TEXT NOT NULL CHECK (length(category) BETWEEN 1 AND 40),
+            brand TEXT NOT NULL DEFAULT '' CHECK (length(brand) <= 60),
+            model TEXT NOT NULL DEFAULT '' CHECK (length(model) <= 120),
+            part_number TEXT NOT NULL DEFAULT '' CHECK (length(part_number) <= 60),
+            attributes_json TEXT NOT NULL DEFAULT '{{}}' CHECK (json_valid(attributes_json)),
+            condition TEXT CHECK (condition IS NULL OR condition IN (
+                'new', 'open_box', 'used_tested', 'used_untested', 'for_parts')),
+            cosmetic_grade TEXT CHECK (cosmetic_grade IS NULL OR cosmetic_grade IN (
+                'like_new', 'good', 'fair', 'poor')),
+            condition_notes TEXT NOT NULL DEFAULT '' CHECK (length(condition_notes) <= 2000),
+            included_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(included_json)),
+            missing_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(missing_json)),
+            warranty_status TEXT CHECK (warranty_status IS NULL OR warranty_status IN (
+                'active', 'expired', 'none')),
+            warranty_expires_on TEXT CHECK (
+                {_optional("warranty_expires_on", _date_check("warranty_expires_on"))}),
+            warranty_transferable INTEGER CHECK (
+                warranty_transferable IS NULL OR warranty_transferable IN (0, 1)),
+            warranty_note TEXT NOT NULL DEFAULT '' CHECK (length(warranty_note) <= 500),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            {_item_link()}
+        )"""
+    )
+    # Serial numbers have their own table so no query for listing, export, or history text can
+    # pick one up by accident. Their keys are never used again after a removal, so an old page
+    # cannot reveal or remove another number.
+    connection.execute(
+        f"""CREATE TABLE item_serials (
+            internal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inventory_internal_id INTEGER NOT NULL,
+            label TEXT NOT NULL DEFAULT '' CHECK (length(label) <= 60),
+            serial_number TEXT NOT NULL CHECK (length(serial_number) BETWEEN 1 AND 100),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            UNIQUE (inventory_internal_id, serial_number),
+            {_item_link()}
+        )"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
     (18, _sale_corrections),
+    (19, _item_details),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

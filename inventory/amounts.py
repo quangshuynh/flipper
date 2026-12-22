@@ -80,7 +80,8 @@ def clean_text(value: str | None, label: str, limit: int, *, multiline: bool = F
     text = (value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not multiline:
         text = " ".join(text.split())
-    if any(ord(char) < 32 and char != "\n" and char != "\t" for char in text):
+    # Control characters, and halves of a character that UTF-8 cannot store.
+    if any((char < " " and char not in "\n\t") or "\ud800" <= char <= "\udfff" for char in text):
         raise InventoryValidationError(f"{label} contains characters that cannot be stored")
     if len(text) > limit:
         raise InventoryValidationError(f"{label} must be at most {limit} characters")
