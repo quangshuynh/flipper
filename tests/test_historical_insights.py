@@ -1,9 +1,13 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
 
+from inventory.costs import CostLedger, PurchaseCosts
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from reports.service import historical_insights
+from sales.corrections import ReturnFacts, SaleCorrections
 import web.app as web_app
 from web.app import app
 from tests.web_client import local_client
@@ -168,6 +172,90 @@ def test_sale_date_filter_is_inclusive_and_grouping_uses_facts_only(tmp_path):
         ("Electronics", 1),
         ("Unknown", 1),
     ]
+
+
+@pytest.mark.parametrize(
+    ("own", "researched", "expected"),
+    [
+        ("gpu", (), "Graphics card (GPU)"),
+        ("gpu", ("electronics",), "Graphics card (GPU)"),
+        # A general item is one that nobody has filed yet. Research may know better.
+        ("general", ("electronics",), "Electronics"),
+        ("general", ("electronics", "electronics"), "Electronics"),
+        ("general", ("electronics", "toys-hobbies"), "General item (not PC hardware)"),
+        ("general", ("no such category",), "General item (not PC hardware)"),
+        ("general", (), "General item (not PC hardware)"),
+        (None, ("electronics",), "Electronics"),
+        (None, ("electronics", "toys-hobbies"), "Unknown"),
+        (None, (), "Unknown"),
+    ],
+)
+def test_the_category_chosen_for_an_item_comes_before_that_of_its_research(
+    tmp_path, own, researched, expected
+):
+    store = InventoryStore(tmp_path / "inventory.db")
+    item, _ = _sell(store, 1)
+    if own:
+        ItemDetailsRepository(store).save(item.inventory_id, parse_details({"category": own}))
+    for token, category in zip("ab", researched):
+        _link_category(store, item.inventory_id, category, token)
+
+    (group,) = historical_insights(store).by_category
+
+    assert (group.name, group.completed_count) == (expected, 1)
+
+
+def test_holding_time_has_a_median_and_an_average(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    for number, day in enumerate(("2026-08-02", "2026-08-03", "2026-09-10")):
+        _sell(store, number, sold_at=f"{day}T12:00:00Z")
+    result = historical_insights(store).overall
+    # 1, 2, and 40 days
+    assert result.median_holding_days == 2
+    assert result.average_holding_days == Decimal(43) / 3
+
+
+def test_sales_are_added_up_per_currency_and_state_of_their_profit(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    _, final = _sell(store, 1, gross="100")
+    store.add_sale_cost(final.sale_id, category="marketplace_fee", amount=Decimal("10"))
+    store.add_sale_cost(
+        final.sale_id, category="other_adjustment", amount=Decimal("2"), effect="increase"
+    )
+    _, returned = _sell(store, 2, gross="150")
+    SaleCorrections(store).record_return(
+        returned.sale_id, ReturnFacts("2026-09-05", 15000, 0, 1200)
+    )
+    for sale in (final, returned):
+        _complete(store, sale.sale_id)
+    _, open_costs = _sell(store, 3, gross="70")
+    store.add_sale_cost(open_costs.sale_id, category="shipping_cost", amount=Decimal("5"))
+    unpriced, _ = _sell(store, 4, gross="40")
+    CostLedger(store).set_purchase_costs(unpriced.inventory_id, PurchaseCosts(None))
+    _, foreign = _sell(store, 5, gross="60", currency="EUR")
+    _complete(store, foreign.sale_id)
+
+    realized, provisional, unavailable, euros = historical_insights(store).by_currency
+
+    assert (realized.currency, realized.state, realized.sale_count) == ("USD", "realized", 2)
+    # The sale that came back brought in 150 and paid it back. Its item is in stock again.
+    assert (realized.gross, realized.item_costs_usd) == (Decimal("250"), Decimal("20"))
+    assert (realized.selling_costs, realized.credits) == (Decimal("172"), Decimal("2"))
+    assert realized.profit == Decimal("60")
+    assert realized.margin == Decimal("60") / Decimal("250")
+    assert realized.item_costs_known and realized.selling_costs_known
+
+    assert (provisional.currency, provisional.state) == ("USD", "provisional")
+    assert (provisional.gross, provisional.profit) == (Decimal("70"), Decimal("45"))
+    assert provisional.item_costs_known and not provisional.selling_costs_known
+
+    assert (unavailable.currency, unavailable.state) == ("USD", "unavailable")
+    assert unavailable.item_costs_usd is unavailable.profit is unavailable.margin is None
+    assert not unavailable.item_costs_known
+
+    assert (euros.currency, euros.gross, euros.profit) == ("EUR", Decimal("60"), None)
+    assert euros.item_costs_usd == Decimal("20")
+    assert euros.selling_costs_known
 
 
 def test_insights_web_empty_partial_complete_and_safe_ranges(monkeypatch, tmp_path):

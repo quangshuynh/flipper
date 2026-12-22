@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -10,7 +11,9 @@ from enum import StrEnum
 from statistics import median
 
 from deals.categories import normalize_category
+from hardware.catalog import UnknownCategoryError, category
 from inventory.costs import CostBasis
+from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.store import (
     RECONCILIATION_CATEGORIES,
     InventoryRecord,
@@ -25,6 +28,9 @@ from valuations import ValuationComparison, compare_valuation_to_sale
 ACTIVE_INVENTORY_STATUSES = frozenset({"acquired", "listed"})
 # A returned item is back in stock at its full cost, so none of that cost belongs to the sale.
 _NOT_CHARGED = CostBasis(Decimal(0))
+UNKNOWN_CATEGORY = "Unknown"
+# What an item is filed under while nobody has chosen a category for it.
+_UNSPECIFIC_CATEGORY = ItemDetails().category
 # What an unconfirmed reconciliation category means to the person reading a profit figure.
 SELLING_COST_NAMES = {
     "fees": "marketplace fees",
@@ -135,6 +141,31 @@ class SalesReport:
 
 
 @dataclass(frozen=True)
+class SalesTotals:
+    """What the sales of one currency and one profit state add up to.
+
+    Every state is a line of its own, because realized and provisional amounts must not be added
+    up, and neither must two currencies. A sale that came back counts with what its buyer paid, and
+    the money returned is part of its selling costs.
+    """
+
+    currency: str
+    state: ProfitState
+    sale_count: int
+    gross: Decimal
+    item_costs_usd: Decimal | None  # None when an item has no purchase price
+    item_costs_known: bool
+    selling_costs: Decimal
+    selling_costs_known: bool
+    credits: Decimal
+    profit: Decimal | None  # None when a cost is missing altogether or in another currency
+
+    @property
+    def margin(self) -> Decimal | None:
+        return self.profit / self.gross if self.profit is not None and self.gross > 0 else None
+
+
+@dataclass(frozen=True)
 class SummaryReport:
     inventory: InventoryReport
     sales: SalesReport
@@ -147,6 +178,8 @@ class HistoricalInsightGroup:
     A sale whose item came back is not a completed sale: it has no part in the counts, revenue,
     medians, or holding time. What it cost is real money, so it is part of the total profit and is
     also shown on its own.
+
+    Medians and averages are exact here. Whoever shows one decides how to round it.
     """
 
     name: str
@@ -163,6 +196,7 @@ class HistoricalInsightGroup:
     holding_days_count: int
     returned_count: int = 0
     returned_result_usd: Decimal | None = None
+    average_holding_days: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +208,7 @@ class HistoricalInsights:
     overall: HistoricalInsightGroup
     by_source: tuple[HistoricalInsightGroup, ...]
     by_category: tuple[HistoricalInsightGroup, ...]
+    by_currency: tuple[SalesTotals, ...]
 
 
 @dataclass(frozen=True)
@@ -435,6 +470,33 @@ def sales_report(
     )
 
 
+def sales_totals(rows: Iterable[SaleReportRow]) -> tuple[SalesTotals, ...]:
+    """Add up what buyers paid, what it cost, and what was left. US dollars come first."""
+    groups: dict[tuple[str, ProfitState], list[SaleReportRow]] = defaultdict(list)
+    for row in rows:
+        groups[row.sale.currency, row.profit_state].append(row)
+    states = list(ProfitState)
+    order = sorted(groups, key=lambda key: (key[0] != "USD", key[0], states.index(key[1])))
+    return tuple(_totals(currency, state, groups[currency, state]) for currency, state in order)
+
+
+def _totals(currency: str, state: ProfitState, rows: list[SaleReportRow]) -> SalesTotals:
+    item_costs = [row.cost_basis.recorded for row in rows]
+    profits = [row.economics.recorded_profit for row in rows if row.economics is not None]
+    return SalesTotals(
+        currency=currency,
+        state=state,
+        sale_count=len(rows),
+        gross=sum((row.sale.gross_amount for row in rows), Decimal(0)),
+        item_costs_usd=None if None in item_costs else sum(item_costs, Decimal(0)),
+        item_costs_known=all(row.cost_basis.complete for row in rows),
+        selling_costs=sum((row.reducing_costs for row in rows), Decimal(0)),
+        selling_costs_known=not any(row.missing_categories for row in rows),
+        credits=sum((row.increasing_credits for row in rows), Decimal(0)),
+        profit=sum(profits, Decimal(0)) if profits else None,
+    )
+
+
 def load_sales_report(
     store: InventoryStore, *, start: date | None = None, end: date | None = None
 ) -> SalesReport:
@@ -522,7 +584,44 @@ def _insight_group(name: str, all_rows: list[SaleReportRow]) -> HistoricalInsigh
         holding_days_count=len(holding_days),
         returned_count=len(returned),
         returned_result_usd=sum(returned_results, Decimal(0)) if returned_results else None,
+        average_holding_days=_mean(holding_days),
     )
+
+
+def _item_categories(store: InventoryStore, inventory: list[InventoryRecord]) -> dict[int, str]:
+    """Name the category of every item where one is recorded, keyed by its internal ID.
+
+    What the owner recorded for the item comes first. Only an item that is still filed as a general
+    item, which is what a choice left open means, takes the category of research linked to it, and
+    only when all of that research agrees.
+    """
+    researched: dict[str, set[str]] = defaultdict(set)
+    for snapshot in store.list_research_snapshots():
+        if snapshot.inventory_id:
+            try:
+                researched[snapshot.inventory_id].add(normalize_category(snapshot.category).label)
+            except ValueError:
+                # Old or otherwise unrecognized research remains explicitly unknown.
+                pass
+    described = ItemDetailsRepository(store).by_item()
+    names: dict[int, str] = {}
+    for item in inventory:
+        details = described.get(item.internal_id)
+        found = researched.get(item.inventory_id, set())
+        if details is not None and details.category != _UNSPECIFIC_CATEGORY:
+            names[item.internal_id] = _category_label(details.category)
+        elif len(found) == 1:
+            names[item.internal_id] = next(iter(found))
+        elif details is not None:
+            names[item.internal_id] = _category_label(details.category)
+    return names
+
+
+def _category_label(key: str) -> str:
+    try:
+        return category(key).label
+    except UnknownCategoryError:  # recorded with a catalog that knew it
+        return key
 
 
 def historical_insights(
@@ -534,6 +633,7 @@ def historical_insights(
     """Aggregate completed outcomes, filtering inclusively by the UTC sale date."""
     inventory = store.list()
     inventory_by_id = {item.internal_id: item for item in inventory}
+    categories = _item_categories(store, inventory)
     report = sales_report(
         inventory,
         store.list_sales(),
@@ -543,25 +643,12 @@ def historical_insights(
         end=end,
     )
 
-    category_values: dict[str, set[str]] = defaultdict(set)
-    for snapshot in store.list_research_snapshots():
-        if snapshot.inventory_id:
-            try:
-                category_values[snapshot.inventory_id].add(
-                    normalize_category(snapshot.category).label
-                )
-            except ValueError:
-                # Old or otherwise unrecognized research remains explicitly unknown.
-                pass
-
     source_rows: dict[str, list[SaleReportRow]] = defaultdict(list)
     category_rows: dict[str, list[SaleReportRow]] = defaultdict(list)
     for row in report.rows:
         item = inventory_by_id[row.sale.inventory_internal_id]
         source_rows[item.source or "Unknown"].append(row)
-        categories = category_values.get(item.inventory_id, set())
-        category = next(iter(categories)) if len(categories) == 1 else "Unknown"
-        category_rows[category].append(row)
+        category_rows[categories.get(item.internal_id, UNKNOWN_CATEGORY)].append(row)
 
     def grouped(values: dict[str, list[SaleReportRow]]) -> tuple[HistoricalInsightGroup, ...]:
         groups = (_insight_group(name, rows) for name, rows in values.items())
@@ -575,6 +662,7 @@ def historical_insights(
         overall=_insight_group("All completed sales", list(report.rows)),
         by_source=grouped(source_rows),
         by_category=grouped(category_rows),
+        by_currency=sales_totals(report.rows),
     )
 
 

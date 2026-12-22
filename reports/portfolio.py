@@ -12,7 +12,7 @@ An amount that is unknown is counted and named, never treated as zero.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
@@ -44,9 +44,18 @@ class RecordedValue(Protocol):
     def valued_on(self) -> date: ...
 
 
+def is_stale(value: RecordedValue, today: date) -> bool:
+    """Whether a value is so old that it should be looked up again."""
+    return (today - value.valued_on).days > STALE_VALUE_DAYS
+
+
 @dataclass(frozen=True)
 class StockValue:
-    """Everything in stock today. Each total says how many items it does not cover."""
+    """Everything in stock today. Each total says how many items it does not cover.
+
+    ``unrealized_usd`` compares only items that have both a price and a value, so it is usually not
+    ``value_usd`` minus ``cost_usd``. The ``compared_`` figures are its two sides.
+    """
 
     item_count: int
     listed_count: int
@@ -58,7 +67,12 @@ class StockValue:
     stale_count: int
     unrealized_usd: Decimal | None
     compared_count: int
+    compared_value_usd: Decimal | None
+    compared_cost_usd: Decimal | None
+    compared_with_unknown_costs: int  # their cost is at least, so the result is at most
     average_days_held: Decimal | None
+    average_days_unlisted: Decimal | None  # of the items that are not listed yet
+    without_date: int  # items that both averages leave out, because nobody knows when they came
 
     @property
     def unvalued_count(self) -> int:
@@ -140,15 +154,18 @@ def stock_value(
         for item in items
         if item.internal_id in values
     }
-    compared = [
-        value - recorded
-        for key, value in valued.items()
-        if (recorded := costs[key].recorded) is not None
-    ]
-    ages = [
-        (today - date.fromisoformat(item.acquired_at)).days
+    compared = {key: value for key, value in valued.items() if costs[key].recorded is not None}
+    compared_value = sum(compared.values(), Decimal(0)) if compared else None
+    compared_cost = sum((costs[key].recorded for key in compared), Decimal(0)) if compared else None
+    ages = {
+        item.internal_id: (today - date.fromisoformat(item.acquired_at)).days
         for item in items
         if item.acquired_at is not None and item.acquired_at <= today.isoformat()
+    }
+    unlisted = [
+        ages[item.internal_id]
+        for item in items
+        if item.status == "acquired" and item.internal_id in ages
     ]
     return StockValue(
         item_count=len(items),
@@ -160,11 +177,20 @@ def stock_value(
         ),
         value_usd=sum(valued.values(), Decimal(0)) if valued else None,
         valued_count=len(valued),
-        stale_count=sum((today - values[key].valued_on).days > STALE_VALUE_DAYS for key in valued),
-        unrealized_usd=sum(compared, Decimal(0)) if compared else None,
+        stale_count=sum(is_stale(values[key], today) for key in valued),
+        unrealized_usd=compared_value - compared_cost if compared else None,
         compared_count=len(compared),
-        average_days_held=Decimal(sum(ages)) / len(ages) if ages else None,
+        compared_value_usd=compared_value,
+        compared_cost_usd=compared_cost,
+        compared_with_unknown_costs=sum(not costs[key].complete for key in compared),
+        average_days_held=_average(ages.values()),
+        average_days_unlisted=_average(unlisted),
+        without_date=len(items) - len(ages),
     )
+
+
+def _average(days: Collection[int]) -> Decimal | None:
+    return Decimal(sum(days)) / len(days) if days else None
 
 
 def month_results(
@@ -226,13 +252,16 @@ def build_portfolio(
     values: Mapping[int, RecordedValue],
     *,
     today: date,
-    months: int = DEFAULT_MONTHS,
+    months: int | None = DEFAULT_MONTHS,
 ) -> Portfolio:
+    """Work out every figure. ``months`` limits the list of months, and ``None`` lists them all."""
     results = month_results(sales.rows, inventory)
     listed: list[MonthResult] = []
     if results:
         last = max(_month(today), max(results))
-        first = max(min(results), _months_back(today, months))
+        first = min(results)
+        if months is not None:
+            first = max(first, _months_back(today, months))
         listed = [results.get(label, MonthResult(label)) for label in _month_range(first, last)]
     return Portfolio(
         as_of=today,
@@ -250,7 +279,7 @@ def load_portfolio(
     values: Mapping[int, RecordedValue],
     *,
     today: date,
-    months: int = DEFAULT_MONTHS,
+    months: int | None = DEFAULT_MONTHS,
 ) -> Portfolio:
     return build_portfolio(
         store.list(), load_sales_report(store), values, today=today, months=months

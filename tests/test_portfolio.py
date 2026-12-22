@@ -5,8 +5,9 @@ import pytest
 
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
+from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
-from reports.portfolio import load_portfolio
+from reports.portfolio import is_stale, load_portfolio
 from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, SaleFacts, SellingCosts
@@ -74,6 +75,49 @@ def test_a_cost_with_unknown_parts_is_counted_as_incomplete(store):
     CostLedger(store).set_purchase_costs(item, PurchaseCosts(50000, True, None, 0))
     stock = load_portfolio(store, {}, today=TODAY).stock
     assert (stock.cost_usd, stock.with_unknown_costs) == (Decimal("500"), 1)
+
+
+def test_the_unrealized_result_names_both_of_its_sides(store):
+    known, untaxed = add(store, "RTX 4080", "500"), add(store, "SSD", "0")
+    CostLedger(store).set_purchase_costs(untaxed, PurchaseCosts(10000, True, None, 0))
+    values = ItemValues(store)
+    values.set_own(known, value="600", valued_on="2026-12-01")
+    assert values.current_by_item().keys() == {store.get(known).internal_id}
+    stock = load_portfolio(store, values.current_by_item(), today=TODAY).stock
+    assert (stock.compared_value_usd, stock.compared_cost_usd) == (Decimal("600"), Decimal("500"))
+    assert stock.compared_with_unknown_costs == 0
+
+    values.set_own(untaxed, value="90", valued_on="2026-12-01")
+    stock = load_portfolio(store, values.current_by_item(), today=TODAY).stock
+    assert (stock.compared_value_usd, stock.compared_cost_usd) == (Decimal("690"), Decimal("600"))
+    assert (stock.unrealized_usd, stock.compared_with_unknown_costs) == (Decimal("90"), 1)
+
+
+def test_nothing_to_compare_has_no_sides_either(store):
+    add(store, "RTX 4080", "500")
+    stock = load_portfolio(store, {}, today=TODAY).stock
+    assert stock.compared_value_usd is stock.compared_cost_usd is stock.unrealized_usd is None
+
+
+@pytest.mark.parametrize(("valued_on", "old"), [("2026-09-23", 0), ("2026-09-22", 1)])
+def test_a_value_is_old_after_ninety_days(store, valued_on, old):
+    values = ItemValues(store)
+    values.set_own(add(store, "SSD", "10", "2026-09-01"), value="90", valued_on=valued_on)
+    current = values.current_by_item()
+    assert load_portfolio(store, current, today=TODAY).stock.stale_count == old
+    assert [is_stale(value, TODAY) for value in current.values()] == [bool(old)]
+
+
+def test_waiting_times_leave_out_and_count_what_has_no_date(store):
+    listed = add(store, "A", "10", acquired="2026-11-22")
+    store.transition_status(listed, "listed")
+    add(store, "B", "10", acquired="2026-12-12")
+    add(store, "C", "10", acquired="2026-12-17")
+    add_item(store, parse_new_item({"title": "D"}, now=store.now()))
+    stock = load_portfolio(store, {}, today=TODAY).stock
+    assert stock.average_days_held == 15  # 30, 10, and 5 days
+    assert stock.average_days_unlisted == Decimal("7.5")
+    assert stock.without_date == 1
 
 
 def test_months_keep_final_and_unfinished_results_apart(store):
@@ -163,3 +207,8 @@ def test_only_recent_months_are_listed_but_the_total_covers_everything(store):
 
     assert [month.month for month in result.months] == ["2026-10", "2026-11", "2026-12"]
     assert result.total.result_usd == Decimal("25")
+
+    every = load_portfolio(store, {}, today=TODAY, months=None)
+    assert (every.months[0].month, every.months[-1].month) == ("2024-02", "2026-12")
+    assert len(every.months) == 11 + 12 + 12
+    assert every.total == result.total
