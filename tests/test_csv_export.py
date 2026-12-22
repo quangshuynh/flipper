@@ -385,10 +385,44 @@ def test_generated_negative_amounts_are_not_formula_escaped(ledger):
 def test_large_export_is_complete_and_ordered(tmp_path):
     store = InventoryStore(tmp_path / "large.db")
     count = 1200
-    for number in range(1, count + 1):
-        _item(store, number, cost=f"{number}.{number % 100:02d}")
-    for number in range(1, 301):
-        _sell(store, f"Q{number:04d}", number, gross="99.99", day=1 + number % 28)
+    _item(store, 1, cost="1.01")
+    _sell(store, "Q0001", 1, gross="99.99", day=2)
+    # The rest are copies of that item and that sale. Recording 1,500 of them one transaction at a
+    # time would mostly measure the disk.
+    with store.transaction() as connection:
+        connection.executemany(
+            """INSERT INTO inventory_items (
+                inventory_id, title, source, acquired_at, acquisition_cost_cents, quantity, notes,
+                status, marketplace, marketplace_sku, listed_at, sold_at
+            ) SELECT ?1, 'Laptop ' || ?2, source, acquired_at, ?3, quantity, notes,
+                iif(?2 <= 300, 'sold', 'acquired'), marketplace, ?1,
+                iif(?2 <= 300, listed_at, NULL), iif(?2 <= 300, sold_at, NULL)
+            FROM inventory_items WHERE inventory_id = 'Q0001'""",
+            [
+                (f"Q{number:04d}", number, number * 100 + number % 100)
+                for number in range(2, count + 1)
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO sales (
+                sale_id, inventory_internal_id, marketplace, external_order_id,
+                external_line_item_id, marketplace_sku, quantity, gross_amount_minor,
+                gross_amount_scale, currency, sold_at, imported_at
+            ) SELECT ?1, item.internal_id, sales.marketplace, 'order-' || ?2, 'line-' || ?2,
+                item.inventory_id, sales.quantity, sales.gross_amount_minor,
+                sales.gross_amount_scale, sales.currency, ?3, sales.imported_at
+            FROM sales JOIN inventory_items AS item ON item.inventory_id = ?4
+            WHERE sales.sale_id = 'S000001'""",
+            [
+                (
+                    f"S{number:06d}",
+                    number,
+                    f"2026-09-{1 + number % 28:02d}T15:30:05Z",
+                    f"Q{number:04d}",
+                )
+                for number in range(2, 301)
+            ],
+        )
 
     inventory = _parse(export_inventory_csv(store))
     sales = _parse(export_sales_csv(store))
