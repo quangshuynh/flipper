@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -10,8 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
+from inventory.events import changed_fields, record_event
+from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
 
-CURRENT_SCHEMA_VERSION = 15
 VALID_STATUSES = ("acquired", "listed", "sold", "archived")
 SALE_COST_TYPES = ("marketplace_fee", "shipping_cost", "refund", "other_adjustment")
 SALE_COST_SOURCES = ("manual", "ebay_finances")
@@ -29,6 +32,24 @@ STATUS_TRANSITIONS = {
     "listed": frozenset({"acquired", "sold", "archived"}),
     "sold": frozenset({"listed"}),
     "archived": frozenset({"acquired"}),
+}
+# Editable inventory columns and how the item history names them.
+ITEM_FIELD_LABELS = {
+    "title": "title",
+    "source": "source",
+    "acquired_at": "acquisition date",
+    "acquisition_cost_cents": "purchase price",
+    "quantity": "quantity",
+    "notes": "notes",
+    "marketplace": "marketplace",
+    "marketplace_item_id": "marketplace item ID",
+    "marketplace_sku": "marketplace SKU",
+}
+_SALE_COST_LABELS = {
+    "marketplace_fee": "marketplace fee",
+    "shipping_cost": "seller-paid shipping",
+    "refund": "refund",
+    "other_adjustment": "other adjustment",
 }
 _UNSET = object()
 
@@ -944,6 +965,7 @@ class InventoryStore:
                     )"""
                 )
                 connection.execute("INSERT INTO schema_migrations (version) VALUES (15)")
+            apply_pending(connection, versions)
             foreign_key_violation = connection.execute("PRAGMA foreign_key_check").fetchone()
             if foreign_key_violation is not None:
                 raise RuntimeError("inventory migration failed foreign-key integrity validation")
@@ -959,6 +981,58 @@ class InventoryStore:
         """Initialize once per store instance while keeping explicit checks repeatable."""
         if not self._reuse_schema_check or not self._initialized:
             self.initialize()
+
+    def now(self) -> str:
+        """Return the store clock as the canonical UTC timestamp text."""
+        return self._utc_now()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Run one immediate write transaction: commit on success, roll back on any error."""
+        self._ensure_initialized()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    @contextmanager
+    def reading(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection for queries only and always close it."""
+        self._ensure_initialized()
+        connection = self._connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    @staticmethod
+    def item_row(connection: sqlite3.Connection, inventory_id: str) -> sqlite3.Row:
+        """Return the stored item row inside the caller's transaction, or raise."""
+        row = connection.execute(
+            "SELECT * FROM inventory_items WHERE inventory_id = ?", (inventory_id.upper(),)
+        ).fetchone()
+        if row is None:
+            raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
+        return row
+
+    @staticmethod
+    def next_identifier(
+        connection: sqlite3.Connection, sequence_table: str, prefix: str, width: int = 6
+    ) -> str:
+        """Allocate the next never-reused identifier inside the caller's transaction."""
+        connection.execute(
+            f"UPDATE {sequence_table} SET last_value = last_value + 1 WHERE singleton = 1"
+        )
+        value = connection.execute(
+            f"SELECT last_value FROM {sequence_table} WHERE singleton = 1"
+        ).fetchone()[0]
+        return f"{prefix}{value:0{width}d}"
 
     @staticmethod
     def _required(value: str, name: str) -> str:
@@ -1060,7 +1134,14 @@ class InventoryStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            inventory_id, _ = self._insert_inventory(connection, values)
+            inventory_id, internal_id = self._insert_inventory(connection, values)
+            record_event(
+                connection,
+                internal_id,
+                at=self._utc_now(),
+                kind="added",
+                summary="Added to inventory",
+            )
             connection.commit()
             return self.get(inventory_id)
         except Exception:
@@ -1123,13 +1204,23 @@ class InventoryStore:
                     )
                 connection.rollback()
                 return self.get(inventory_id), False
-            connection.execute(
+            adopted_at = self._utc_now()
+            cursor = connection.execute(
                 """INSERT INTO inventory_items (
                     inventory_id, title, source, acquired_at, acquisition_cost_cents,
                     quantity, notes, status, marketplace, marketplace_item_id, marketplace_sku,
                     listed_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (inventory_id, *values.values(), self._utc_now()),
+                (inventory_id, *values.values(), adopted_at),
+            )
+            internal_id = cursor.lastrowid
+            assert internal_id is not None
+            record_event(
+                connection,
+                internal_id,
+                at=adopted_at,
+                kind="added",
+                summary=f"Imported from active eBay listing {marketplace_item_id}",
             )
             connection.execute(
                 "UPDATE inventory_id_sequence SET last_value = MAX(last_value, ?) "
@@ -1178,6 +1269,26 @@ class InventoryStore:
                 "marketplace_item_id = ?, marketplace_sku = ? WHERE internal_id = ?",
                 (marketplace_item_id, marketplace_sku, row["internal_id"]),
             )
+            if changed:
+                record_event(
+                    connection,
+                    row["internal_id"],
+                    at=self._utc_now(),
+                    kind="marketplace_linked",
+                    summary=f"Linked to active eBay listing {marketplace_item_id}",
+                    changes=changed_fields(
+                        {
+                            "marketplace": row["marketplace"],
+                            "marketplace_item_id": row["marketplace_item_id"],
+                            "marketplace_sku": row["marketplace_sku"],
+                        },
+                        {
+                            "marketplace": "ebay",
+                            "marketplace_item_id": marketplace_item_id,
+                            "marketplace_sku": marketplace_sku,
+                        },
+                    ),
+                )
             if row["status"] == "acquired":
                 self._transition_row(connection, row, "listed")
             connection.commit()
@@ -1268,6 +1379,13 @@ class InventoryStore:
             self._insert_valuation_snapshot(
                 connection, internal_id, valuation_values, is_baseline=True
             )
+            record_event(
+                connection,
+                internal_id,
+                at=self._utc_now(),
+                kind="added",
+                summary="Added to inventory from an analyzed listing",
+            )
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1352,6 +1470,19 @@ class InventoryStore:
                 WHERE internal_id = ?""",
                 (*values.values(), row["internal_id"]),
             )
+            edited = changed_fields(
+                {name: row[name] for name in ITEM_FIELD_LABELS},
+                {name: values[name] for name in ITEM_FIELD_LABELS},
+            )
+            if edited:
+                record_event(
+                    connection,
+                    row["internal_id"],
+                    at=self._utc_now(),
+                    kind="edited",
+                    summary=f"Edited {', '.join(ITEM_FIELD_LABELS[name] for name in edited)}",
+                    changes=edited,
+                )
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1389,8 +1520,12 @@ class InventoryStore:
         status: str,
         *,
         event_timestamp: str | None = None,
+        record: bool = True,
     ) -> None:
-        """Apply shared lifecycle semantics inside the caller's transaction."""
+        """Apply shared lifecycle semantics inside the caller's transaction.
+
+        ``record=False`` is for callers that write one more specific history event themselves.
+        """
         current = row["status"]
         if status not in STATUS_TRANSITIONS[current]:
             allowed = ", ".join(sorted(STATUS_TRANSITIONS[current]))
@@ -1398,12 +1533,13 @@ class InventoryStore:
                 f"cannot transition inventory item from {current} to {status}; allowed: {allowed}"
             )
 
+        now = self._utc_now()
         listed_at = row["listed_at"]
         sold_at = row["sold_at"]
         if current == "acquired" and status == "listed":
-            listed_at = event_timestamp or self._utc_now()
+            listed_at = event_timestamp or now
         elif current == "listed" and status == "sold":
-            sold_at = event_timestamp or self._utc_now()
+            sold_at = event_timestamp or now
         elif status == "acquired":
             listed_at = None
             sold_at = None
@@ -1415,6 +1551,15 @@ class InventoryStore:
             "WHERE internal_id = ?",
             (status, listed_at, sold_at, row["internal_id"]),
         )
+        if record:
+            record_event(
+                connection,
+                row["internal_id"],
+                at=now,
+                kind="status",
+                summary=f"Status changed from {current} to {status}",
+                changes={"status": (current, status)},
+            )
 
     @staticmethod
     def _timestamp(value: datetime, name: str) -> str:
@@ -1593,6 +1738,17 @@ class InventoryStore:
                                 existing["internal_id"],
                             ),
                         )
+                        record_event(
+                            connection,
+                            item["internal_id"],
+                            at=imported_timestamp,
+                            kind="sale_enriched",
+                            subject_id=existing["sale_id"],
+                            summary=(
+                                f"Sale {existing['sale_id']} gained its item, shipping, and tax "
+                                "breakdown from a repeated import"
+                            ),
+                        )
                         enriched = connection.execute(
                             """SELECT sales.*, inventory_items.inventory_id
                             FROM sales JOIN inventory_items
@@ -1656,11 +1812,22 @@ class InventoryStore:
                 )
             else:
                 try:
-                    self._transition_row(connection, item, "sold", event_timestamp=sold_timestamp)
+                    self._transition_row(
+                        connection, item, "sold", event_timestamp=sold_timestamp, record=False
+                    )
                 except InventoryValidationError as exc:
                     raise SaleImportError(str(exc)) from exc
             connection.execute(
                 "UPDATE sale_id_sequence SET last_value = ? WHERE singleton = 1", (next_value,)
+            )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=imported_timestamp,
+                kind="sale_imported",
+                subject_id=sale_id,
+                summary=f"Sale {sale_id} imported from {marketplace}",
+                changes={"status": (item["status"], "sold")},
             )
             connection.commit()
             internal_id = cursor.lastrowid
@@ -1765,6 +1932,17 @@ class InventoryStore:
             connection.execute(
                 "UPDATE sale_cost_id_sequence SET last_value = ? WHERE singleton = 1",
                 (next_value,),
+            )
+            self._record_sale_cost_event(
+                connection,
+                sale,
+                kind="sale_cost_added",
+                verb="recorded",
+                cost_id=cost_id,
+                category=category,
+                amount=amount,
+                currency=component_currency,
+                effect=effect,
             )
             connection.commit()
             internal_id = cursor.lastrowid
@@ -1894,6 +2072,17 @@ class InventoryStore:
             connection.execute(
                 "UPDATE sale_cost_id_sequence SET last_value = ? WHERE singleton = 1", (next_value,)
             )
+            self._record_sale_cost_event(
+                connection,
+                sale,
+                kind="sale_cost_added",
+                verb="imported from eBay Finances",
+                cost_id=cost_id,
+                category=category,
+                amount=amount,
+                currency=component_currency,
+                effect=effect,
+            )
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1901,6 +2090,33 @@ class InventoryStore:
         finally:
             connection.close()
         return self.get_sale_cost(cost_id), True
+
+    def _record_sale_cost_event(
+        self,
+        connection: sqlite3.Connection,
+        sale: sqlite3.Row,
+        *,
+        kind: str,
+        verb: str,
+        cost_id: str,
+        category: str,
+        amount: Decimal,
+        currency: str,
+        effect: str,
+    ) -> None:
+        """Keep the exact amount in history so a removed component stays traceable."""
+        direction = "credit" if effect == "increase" else "cost"
+        record_event(
+            connection,
+            sale["inventory_internal_id"],
+            at=self._utc_now(),
+            kind=kind,
+            subject_id=cost_id,
+            summary=(
+                f"{sale['sale_id']}: {_SALE_COST_LABELS[category]} {direction} "
+                f"{currency} {amount:f} {verb}"
+            ),
+        )
 
     def find_imported_reversal_target(
         self, sale_id: str, *, category: str, external_component_key: str
@@ -1930,7 +2146,24 @@ class InventoryStore:
                 f"reconciliation category must be one of: {', '.join(RECONCILIATION_CATEGORIES)}"
             )
         sale = self.get_sale(sale_id)
-        with self._connect() as connection:
+        with self.transaction() as connection:
+            already = connection.execute(
+                "SELECT 1 FROM sale_reconciliation_confirmations "
+                "WHERE sale_internal_id = ? AND category = ?",
+                (sale.internal_id, category),
+            ).fetchone()
+            if bool(already) != confirmed:
+                record_event(
+                    connection,
+                    sale.inventory_internal_id,
+                    at=self._utc_now(),
+                    kind="reconciliation",
+                    subject_id=sale.sale_id,
+                    summary=(
+                        f"{sale.sale_id}: {category} "
+                        f"{'confirmed as reviewed' if confirmed else 'reset to unconfirmed'}"
+                    ),
+                )
             if confirmed:
                 connection.execute(
                     "INSERT OR REPLACE INTO sale_reconciliation_confirmations "
@@ -2047,6 +2280,20 @@ class InventoryStore:
                 )
             connection.execute(
                 "DELETE FROM sale_costs WHERE internal_id = ?", (row["internal_id"],)
+            )
+            sale = connection.execute(
+                "SELECT * FROM sales WHERE internal_id = ?", (record.sale_internal_id,)
+            ).fetchone()
+            self._record_sale_cost_event(
+                connection,
+                sale,
+                kind="sale_cost_removed",
+                verb="removed",
+                cost_id=record.cost_id,
+                category=record.category,
+                amount=record.amount,
+                currency=record.currency,
+                effect=record.effect,
             )
             connection.commit()
         except Exception:
@@ -2287,6 +2534,14 @@ class InventoryStore:
                     self._utc_now(),
                 ),
             )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=self._utc_now(),
+                kind="attachment_added",
+                subject_id=attachment_id,
+                summary=f"Attached {category} file {original_filename}",
+            )
             connection.commit()
         except Exception:
             connection.rollback()
@@ -2352,6 +2607,14 @@ class InventoryStore:
             )
             if cursor.rowcount != 1:
                 raise AttachmentNotFoundError("attachment was not found for that inventory item")
+            record_event(
+                connection,
+                record.inventory_internal_id,
+                at=self._utc_now(),
+                kind="attachment_removed",
+                subject_id=attachment_id,
+                summary=f"Removed {record.category} file {record.original_filename}",
+            )
             connection.commit()
         except Exception:
             connection.rollback()
@@ -2688,7 +2951,8 @@ class InventoryStore:
         if all(value is None for value in (miles, fuel, additional, minutes)) and not cleaned_note:
             raise SourcingTravelValidationError("record at least one actual travel fact")
         values = [part for pair in (miles, fuel, additional) for part in (pair or (None, None))]
-        with self._connect() as connection:
+        with self.transaction() as connection:
+            before = self._travel_facts(connection, item.internal_id)
             connection.execute(
                 """INSERT INTO sourcing_travel (
                     inventory_internal_id, round_trip_miles_minor, round_trip_miles_scale,
@@ -2706,6 +2970,16 @@ class InventoryStore:
                     updated_at=excluded.updated_at""",
                 (item.internal_id, *values, minutes, cleaned_note, self._utc_now()),
             )
+            edited = changed_fields(before, self._travel_facts(connection, item.internal_id))
+            if edited:
+                record_event(
+                    connection,
+                    item.internal_id,
+                    at=self._utc_now(),
+                    kind="travel_recorded",
+                    summary=f"Sourcing travel recorded: {', '.join(edited)}",
+                    changes=edited,
+                )
         return self.get_sourcing_travel(item.inventory_id)  # type: ignore[return-value]
 
     def get_sourcing_travel(self, inventory_id: str) -> SourcingTravelRecord | None:
@@ -2733,12 +3007,43 @@ class InventoryStore:
         record = self.get_sourcing_travel(inventory_id)
         if record is None:
             raise SourcingTravelValidationError("actual sourcing travel was not found")
-        with self._connect() as connection:
+        with self.transaction() as connection:
+            before = self._travel_facts(connection, record.inventory_internal_id)
             connection.execute(
                 "DELETE FROM sourcing_travel WHERE inventory_internal_id = ?",
                 (record.inventory_internal_id,),
             )
+            record_event(
+                connection,
+                record.inventory_internal_id,
+                at=self._utc_now(),
+                kind="travel_cleared",
+                summary="Sourcing travel cleared",
+                changes=changed_fields(before, self._travel_facts(connection, -1)),
+            )
         return record
+
+    @staticmethod
+    def _travel_facts(connection: sqlite3.Connection, internal_id: int) -> dict[str, str | None]:
+        """Current travel facts as exact text, so history can show what an edit replaced."""
+        row = connection.execute(
+            "SELECT * FROM sourcing_travel WHERE inventory_internal_id = ?", (internal_id,)
+        ).fetchone()
+        if row is None:
+            return dict.fromkeys(("miles", "fuel", "other expenses", "minutes", "note"))
+
+        def exact(name: str) -> str | None:
+            minor, scale = row[f"{name}_minor"], row[f"{name}_scale"]
+            return None if minor is None else f"{Decimal(minor).scaleb(-scale):f}"
+
+        minutes = row["travel_minutes"]
+        return {
+            "miles": exact("round_trip_miles"),
+            "fuel": exact("fuel_cost"),
+            "other expenses": exact("additional_expense"),
+            "minutes": None if minutes is None else str(minutes),
+            "note": row["note"] or None,
+        }
 
     @staticmethod
     def _draft_cents(value: str | Decimal | None, name: str) -> int | None:

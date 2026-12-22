@@ -9,6 +9,7 @@ from ebay.finance_import import FinanceImportStatus, import_finance_transactions
 from ebay.finance_transactions import normalize_transaction
 from inventory.store import InventoryStore, SaleCostValidationError
 from sales.economics import EconomicComponent, calculate_sale_economics
+from tests.schema_helpers import all_versions
 
 
 def raw_transaction(
@@ -310,25 +311,10 @@ def test_v5_migration_preserves_manual_cost_and_adds_empty_external_identity(tmp
     assert migrated.external_transaction_id is None
     assert migrated.external_component_key is None
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
 
 
 def test_v5_migration_rejects_unidentified_external_history(tmp_path):
@@ -351,22 +337,7 @@ def test_v5_migration_rejects_unidentified_external_history(tmp_path):
         assert connection.execute("SELECT source FROM sale_costs").fetchone() == ("ebay_finances",)
         assert connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        ).fetchall() == all_versions(missing={6})
 
 
 def test_import_cli_summary_and_finances_command_remains_read_only(monkeypatch, tmp_path, capsys):

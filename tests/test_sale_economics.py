@@ -11,6 +11,7 @@ from inventory.store import (
     SaleNotFoundError,
 )
 from sales.economics import EconomicComponent, calculate_sale_economics
+from tests.schema_helpers import all_versions
 
 
 SOLD_AT = datetime(2026, 9, 15, tzinfo=timezone.utc)
@@ -124,25 +125,10 @@ def test_v4_migration_preserves_sale_and_starts_with_zero_components(tmp_path):
     assert store.get_sale(sale.sale_id) == sale
     assert store.list_sale_costs(sale.sale_id) == []
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
 
 
 @pytest.mark.parametrize(

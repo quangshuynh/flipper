@@ -11,6 +11,7 @@ from inventory.store import (
     InventoryStore,
     InventoryValidationError,
 )
+from tests.schema_helpers import all_versions
 
 
 def values(**overrides):
@@ -85,6 +86,9 @@ def test_ids_increment_and_deleted_ids_are_not_reused(tmp_path):
     assert store.add(**values()).inventory_id == "Q0001"
     assert store.add(**values(title="Second")).inventory_id == "Q0002"
     with sqlite3.connect(store.path) as connection:
+        # Flipper never deletes an item or its history; this imitates a hand-edited database.
+        connection.execute("DROP TRIGGER item_events_immutable_delete")
+        connection.execute("DELETE FROM item_events WHERE inventory_internal_id = 2")
         connection.execute("DELETE FROM inventory_items WHERE inventory_id = 'Q0002'")
     assert store.add(**values(title="Third")).inventory_id == "Q0003"
 
@@ -322,25 +326,10 @@ def test_v1_database_migrates_without_changing_existing_record(tmp_path):
     assert record.listed_at is None
     assert record.sold_at is None
     with sqlite3.connect(database) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
 
 
 def test_marketplace_sku_is_unique_with_case_insensitive_marketplace(tmp_path):
@@ -407,7 +396,7 @@ def test_v2_migration_rejects_duplicates_without_modifying_data(tmp_path):
         assert connection.execute("SELECT COUNT(*) FROM inventory_items").fetchone() == (2,)
         assert connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [(1,), (2,), (10,), (11,), (12,), (13,), (14,), (15,)]
+        ).fetchall() == all_versions(missing={3, 4, 5, 6, 7, 8, 9})
 
 
 def test_v13_migration_preserves_records_and_allows_unknown_acquisition(tmp_path):
@@ -497,6 +486,7 @@ def test_v10_migration_rejects_duplicate_ebay_item_ids(tmp_path):
 def test_lifecycle_transitions_set_utc_timestamps_and_preserve_identity(tmp_path):
     moments = iter(
         [
+            datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc),
             datetime(2026, 9, 16, 14, 30, tzinfo=timezone.utc),
             datetime(2026, 9, 17, 15, 45, tzinfo=timezone.utc),
         ]

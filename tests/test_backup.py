@@ -25,6 +25,7 @@ from backup.service import (
 )
 from inventory.attachments import AttachmentService
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
+from tests.schema_helpers import database_at_version
 
 NOW = datetime(2026, 9, 20, 12, 0, tzinfo=timezone.utc)
 JPEG = b"\xff\xd8\xff" + b"synthetic-jpeg-bytes" * 50
@@ -988,11 +989,7 @@ def test_cli_errors_are_clean(source, tmp_path, capsys):
 
 
 def test_cli_backup_uses_configured_storage_without_migrating(tmp_path, monkeypatch):
-    database = tmp_path / "data" / "flipper_inventory.db"
-    InventoryStore(database).initialize()
-    with sqlite3.connect(database) as connection:
-        connection.execute("DELETE FROM schema_migrations WHERE version = ?", (15,))
-        connection.execute("DROP TABLE listing_drafts")
+    database = database_at_version(tmp_path / "data" / "flipper_inventory.db", 15, monkeypatch)
     before = database.read_bytes()
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(database))
 
@@ -1001,7 +998,7 @@ def test_cli_backup_uses_configured_storage_without_migrating(tmp_path, monkeypa
     # An older-schema source is captured as-is; the backup never migrates it.
     assert database.read_bytes() == before
     manifest = json.loads((tmp_path / "out" / "b" / "manifest.json").read_text())
-    assert manifest["flipper_schema_version"] == 14
+    assert manifest["flipper_schema_version"] == 15
 
 
 def test_web_security_settings_never_enter_a_backup(tmp_path, monkeypatch):
