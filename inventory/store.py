@@ -1978,8 +1978,7 @@ class InventoryStore:
         return self.get_sale(sale_id), True
 
     def get_sale(self, sale_id: str) -> SaleRecord:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 f"{_SALE_SELECT} WHERE sales.sale_id = ?", (sale_id.upper(),)
             ).fetchone()
@@ -1990,8 +1989,7 @@ class InventoryStore:
     def list_sales(self, *, include_voided: bool = False) -> list[SaleRecord]:
         """Return every sale that counts. A voided sale never happened, so it is left out."""
         where = "" if include_voided else "WHERE sale_voids.voided_at IS NULL"
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 f"{_SALE_SELECT} {where} ORDER BY sales.internal_id"
             ).fetchall()
@@ -2361,7 +2359,7 @@ class InventoryStore:
 
     def reconciliation_status(self, sale_id: str) -> tuple[str, tuple[str, ...]]:
         sale = self.get_sale(sale_id)
-        with self._connect() as connection:
+        with self.reading() as connection:
             confirmed = {
                 row[0]
                 for row in connection.execute(
@@ -2381,8 +2379,7 @@ class InventoryStore:
         return status, missing
 
     def get_sale_cost(self, cost_id: str) -> SaleCostRecord:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 """SELECT sale_costs.*, sales.sale_id,
                            related.cost_id AS related_cost_id
@@ -2398,7 +2395,7 @@ class InventoryStore:
 
     def list_sale_costs(self, sale_id: str) -> list[SaleCostRecord]:
         sale = self.get_sale(sale_id)
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 """SELECT sale_costs.*, sales.sale_id,
                            related.cost_id AS related_cost_id
@@ -2412,8 +2409,7 @@ class InventoryStore:
 
     def list_all_sale_costs(self) -> list[SaleCostRecord]:
         """Return all recorded sale components in stable order for bulk reporting."""
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 """SELECT sale_costs.*, sales.sale_id,
                            related.cost_id AS related_cost_id
@@ -2426,8 +2422,7 @@ class InventoryStore:
 
     def list_reconciliation_confirmations(self) -> dict[int, frozenset[str]]:
         """Return confirmed categories keyed by internal sale ID for bulk reporting."""
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 """SELECT sale_internal_id, category
                 FROM sale_reconciliation_confirmations
@@ -2634,8 +2629,7 @@ class InventoryStore:
         return self.get_valuation_snapshot(snapshot_id)
 
     def get_valuation_snapshot(self, snapshot_id: int) -> ValuationSnapshot:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 """SELECT valuation_snapshots.*, inventory_items.inventory_id
                 FROM valuation_snapshots JOIN inventory_items
@@ -2648,14 +2642,13 @@ class InventoryStore:
         return self._valuation_record(row)
 
     def list_valuation_snapshots(self, inventory_id: str | None = None) -> list[ValuationSnapshot]:
-        self._ensure_initialized()
         parameters: tuple[object, ...] = ()
         where = ""
         if inventory_id is not None:
             item = self.get(inventory_id)
             where = "WHERE valuation_snapshots.inventory_internal_id = ?"
             parameters = (item.internal_id,)
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 f"""SELECT valuation_snapshots.*, inventory_items.inventory_id
                 FROM valuation_snapshots JOIN inventory_items
@@ -2736,13 +2729,12 @@ class InventoryStore:
     def get_attachment(
         self, attachment_id: str, *, inventory_id: str | None = None
     ) -> AttachmentRecord:
-        self._ensure_initialized()
         where = "WHERE inventory_attachments.attachment_id = ?"
         parameters: tuple[object, ...] = (attachment_id,)
         if inventory_id is not None:
             where += " AND inventory_items.inventory_id = ?"
             parameters += (inventory_id.upper(),)
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 f"""SELECT inventory_attachments.*, inventory_items.inventory_id
                 FROM inventory_attachments JOIN inventory_items
@@ -2756,7 +2748,7 @@ class InventoryStore:
 
     def list_attachments(self, inventory_id: str) -> list[AttachmentRecord]:
         item = self.get(inventory_id)
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 """SELECT inventory_attachments.*, inventory_items.inventory_id
                 FROM inventory_attachments JOIN inventory_items
@@ -2769,8 +2761,7 @@ class InventoryStore:
 
     def attachment_counts(self) -> dict[int, int]:
         """Return attachment counts for all inventory records in one bounded query."""
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 "SELECT inventory_internal_id, COUNT(*) AS count "
                 "FROM inventory_attachments GROUP BY inventory_internal_id"
@@ -2898,8 +2889,7 @@ class InventoryStore:
         )
 
     def get(self, inventory_id: str) -> InventoryRecord:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 f"{_ITEM_SELECT} WHERE inventory_items.inventory_id = ?", (inventory_id.upper(),)
             ).fetchone()
@@ -2908,8 +2898,7 @@ class InventoryStore:
         return self._record(row)
 
     def list(self) -> list[InventoryRecord]:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 f"{_ITEM_SELECT} ORDER BY inventory_items.internal_id"
             ).fetchall()
@@ -3017,10 +3006,9 @@ class InventoryStore:
             connection.close()
 
     def get_research_snapshot(self, snapshot_id: str) -> ResearchSnapshotRecord:
-        self._ensure_initialized()
         if len(snapshot_id) != 32 or any(c not in "0123456789abcdef" for c in snapshot_id):
             raise ResearchSnapshotNotFoundError("research snapshot was not found")
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 "SELECT research_snapshots.*, inventory_items.inventory_id "
                 "FROM research_snapshots LEFT JOIN inventory_items "
@@ -3035,13 +3023,12 @@ class InventoryStore:
     def list_research_snapshots(
         self, inventory_id: str | None = None
     ) -> list[ResearchSnapshotRecord]:
-        self._ensure_initialized()
         where = ""
         parameters: tuple[str, ...] = ()
         if inventory_id is not None:
             where = "WHERE inventory_items.inventory_id = ? "
             parameters = (inventory_id.upper(),)
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 "SELECT research_snapshots.*, inventory_items.inventory_id "
                 "FROM research_snapshots LEFT JOIN inventory_items "
@@ -3056,14 +3043,13 @@ class InventoryStore:
         self, opportunity_identities: tuple[str, ...]
     ) -> dict[str, ResearchSnapshotRecord]:
         """Return the newest immutable snapshot for each requested bounded identity."""
-        self._ensure_initialized()
         identities = tuple(dict.fromkeys(opportunity_identities))
         if not identities:
             return {}
         if len(identities) > 50:
             raise ValueError("at most 50 opportunity identities may be requested")
         placeholders = ",".join("?" for _ in identities)
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 "SELECT research_snapshots.*, inventory_items.inventory_id "
                 "FROM research_snapshots LEFT JOIN inventory_items "
@@ -3084,7 +3070,7 @@ class InventoryStore:
         item = self.get(inventory_id)
         if snapshot.inventory_id and snapshot.inventory_id != item.inventory_id:
             raise ResearchSnapshotValidationError("research snapshot is already linked")
-        with self._connect() as connection:
+        with self.transaction() as connection:
             connection.execute(
                 "UPDATE research_snapshots SET inventory_internal_id = ? WHERE snapshot_id = ?",
                 (item.internal_id, snapshot.snapshot_id),
@@ -3173,7 +3159,7 @@ class InventoryStore:
 
     def get_sourcing_travel(self, inventory_id: str) -> SourcingTravelRecord | None:
         item = self.get(inventory_id)
-        with self._connect() as connection:
+        with self.reading() as connection:
             row = connection.execute(
                 "SELECT sourcing_travel.*, inventory_items.inventory_id FROM sourcing_travel "
                 "JOIN inventory_items ON inventory_items.internal_id = "
@@ -3183,8 +3169,7 @@ class InventoryStore:
         return self._sourcing_travel_record(row) if row else None
 
     def list_sourcing_travel(self) -> list[SourcingTravelRecord]:
-        self._ensure_initialized()
-        with self._connect() as connection:
+        with self.reading() as connection:
             rows = connection.execute(
                 "SELECT sourcing_travel.*, inventory_items.inventory_id FROM sourcing_travel "
                 "JOIN inventory_items ON inventory_items.internal_id = "

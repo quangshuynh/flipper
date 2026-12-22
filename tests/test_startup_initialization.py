@@ -5,6 +5,7 @@ import pytest
 import main as cli
 import web.context as web_context
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
+from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from storage_config import StorageConfigurationError
 from web.app import app
 from tests.web_client import local_client
@@ -238,3 +239,62 @@ def test_schema_verified_store_requires_opt_in_reuse(tmp_path):
     with pytest.raises(ValueError, match="requires reuse_schema_check"):
         InventoryStore(tmp_path / "inventory.db", schema_verified=True)
     assert not (tmp_path / "inventory.db").exists()
+
+
+_READS = {
+    "item": lambda store: store.get("Q0001"),
+    "unknown item": lambda store: store.get("Q0009"),
+    "items": lambda store: store.list(),
+    "sale": lambda store: store.get_sale("S000001"),
+    "sales": lambda store: store.list_sales(),
+    "reconciliation": lambda store: store.reconciliation_status("S000001"),
+    "sale cost": lambda store: store.get_sale_cost("C000001"),
+    "costs of a sale": lambda store: store.list_sale_costs("S000001"),
+    "sale costs": lambda store: store.list_all_sale_costs(),
+    "confirmations": lambda store: store.list_reconciliation_confirmations(),
+    "valuation": lambda store: store.get_valuation_snapshot(1),
+    "valuations": lambda store: store.list_valuation_snapshots(),
+    "attachment": lambda store: store.get_attachment("0" * 32),
+    "attachments": lambda store: store.list_attachments("Q0001"),
+    "attachment counts": lambda store: store.attachment_counts(),
+    "research snapshot": lambda store: store.get_research_snapshot("0" * 32),
+    "research snapshots": lambda store: store.list_research_snapshots(),
+    "latest snapshots": lambda store: store.latest_research_snapshots_by_opportunity(("ebay:1",)),
+    "trip": lambda store: store.get_sourcing_travel("Q0001"),
+    "trips": lambda store: store.list_sourcing_travel(),
+}
+
+
+@pytest.mark.parametrize("name", _READS)
+def test_a_read_closes_its_connection(name, monkeypatch, tmp_path):
+    """Windows does not let a restore replace a database file that something still has open."""
+    store = InventoryStore(tmp_path / "reads.db")
+    ManualSales(store).record(
+        store.add(
+            title="Laptop",
+            source="Local seller",
+            acquired_at="2026-09-01",
+            acquisition_cost="25.00",
+        ).inventory_id,
+        parse_sale_facts(
+            {"marketplace": "ebay", "sold_on": "2026-10-01", "price": "80", "buyer_shipping": "0"}
+        ),
+        parse_selling_costs({"fees": "5"}),
+    )
+    opened = []
+    original_connect = InventoryStore._connect
+
+    def remembered_connect(self):
+        opened.append(original_connect(self))
+        return opened[-1]
+
+    monkeypatch.setattr(InventoryStore, "_connect", remembered_connect)
+    try:
+        _READS[name](store)
+    except (LookupError, ValueError):
+        pass  # one that does not exist, which must not leave a connection open either
+
+    assert opened
+    for connection in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
