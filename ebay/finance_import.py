@@ -8,6 +8,7 @@ from enum import Enum
 
 from ebay.finance_reconciliation import FinanceMatchStatus, reconcile_finance_transactions
 from ebay.finance_transactions import FinanceTransaction, TransactionClassification
+from inventory.profile import require_own_records
 from inventory.store import (
     InventoryStore,
     SaleCostConflictError,
@@ -140,6 +141,7 @@ def import_finance_transactions(
     transactions: list[FinanceTransaction], store: InventoryStore
 ) -> list[FinanceImportResult]:
     """Import supported components with one independent transaction per component."""
+    require_own_records(store)
     matches = reconcile_finance_transactions(transactions, store.list_sales())
     results: list[FinanceImportResult] = []
     match_statuses = {

@@ -1006,7 +1006,10 @@ async def ebay_order_import(request: Request):
         line_items=(line,),
         source_line_count=order.source_line_count or len(order.line_items),
     )
-    result = import_ebay_sales([selected_order], store)[0]
+    try:
+        result = import_ebay_sales([selected_order], store)[0]
+    except InventoryValidationError as exc:
+        return _redirect("/ebay/orders", error_message=str(exc))
     if result.status in {SaleImportStatus.IMPORTED, SaleImportStatus.ALREADY_IMPORTED}:
         assert result.sale is not None
         message = (
@@ -1039,6 +1042,8 @@ async def ebay_listings_sync(request: Request):
             error=_safe_ebay_error(exc),
             status_code=503,
         )
+    except InventoryValidationError as exc:
+        return _redirect("/ebay/listings", error_message=str(exc))
     message = (
         f"{summary.checked} listings checked; {summary.already_synchronized} already "
         f"synchronized; {summary.updated} local inventory items updated; "

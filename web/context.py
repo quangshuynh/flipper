@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sqlite3
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -25,6 +26,7 @@ from starlette.templating import Jinja2Templates
 
 from inventory.amounts import currency_name, format_exact
 from inventory.attachments import AttachmentService
+from inventory.profile import is_demo
 from inventory.store import InventoryStore
 from storage_config import StorageConfig, resolve_storage
 
@@ -157,6 +159,21 @@ def _asset(context, name: str) -> str:
 
 
 templates.env.globals["asset"] = _asset
+
+
+def _shows_demo() -> bool:
+    """Whether the records on the page are invented. Asked by the frame around every page.
+
+    The page about a database that cannot be read has that frame too, so a failure is no answer
+    here and not another error.
+    """
+    try:
+        return is_demo(open_store())
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        return False
+
+
+templates.env.globals["shows_demo"] = _shows_demo
 
 
 # Requests and answers

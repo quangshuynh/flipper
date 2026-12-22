@@ -1,9 +1,10 @@
+{% set demo = shows_demo() -%}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ title }} · Flipper</title>
+  <title>{{ title }} · Flipper{% if demo %} demo{% endif %}</title>
   <meta name="theme-color" content="#dceeff">
   <meta name="apple-mobile-web-app-title" content="Flipper">
   <link rel="manifest" href="{{ url_for('static', path='/manifest.webmanifest').path }}">
@@ -35,6 +36,7 @@
       {% if request.state.signed_in %}<form class="sidebar-signout" method="post" action="/logout"><button class="button secondary" type="submit">Sign out</button></form>{% endif %}
     </aside>
     <main id="content">
+      {% if demo %}<p class="demo-note" role="note">These records are examples. Nothing here is real, and your own records are not touched.</p>{% endif %}
       <header class="page-header {%- block header_class %}{% endblock %}"><div>{% block kicker %}<p class="eyebrow">Resale operations</p>{% endblock %}<h1>{% block heading %}{{ title }}{% endblock %}</h1></div>{% block actions %}{% endblock %}</header>
       {% block content %}{% endblock %}
     </main>

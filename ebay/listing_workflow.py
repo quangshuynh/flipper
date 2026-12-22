@@ -11,6 +11,7 @@ from ebay.listing_reconciliation import (
     reconcile_active_listings,
 )
 from ebay.listings import EbayActiveListing
+from inventory.profile import require_own_records
 from inventory.store import InventoryRecord, InventoryStore
 
 
@@ -37,6 +38,7 @@ def sync_listings(
     store: InventoryStore, results: list[ListingReconciliation]
 ) -> ListingSyncSummary:
     """Apply only safe local linkage and acquired-to-listed changes."""
+    require_own_records(store)
     updated = 0
     already = 0
     for result in results:
@@ -67,6 +69,7 @@ def import_listing(
     acquisition_cost: str | Decimal | None,
 ) -> tuple[InventoryRecord, bool]:
     """Adopt one missing-local listing without inventing unknown acquisition facts."""
+    require_own_records(store)
     matches = [
         result
         for result in results

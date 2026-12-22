@@ -1,4 +1,5 @@
 /* Page workspaces built on the tokens and components in app.css. */
+.demo-note{margin:0 0 1rem;padding:.45rem .9rem;border:var(--stroke) dashed var(--ink);border-radius:var(--radius-sm);background:var(--yellow);color:var(--ink);font-size:.85rem;font-weight:650}
 .notice{padding:.8rem 1rem;border:var(--stroke) solid var(--profit-ink);border-radius:var(--radius-sm);background:var(--profit-soft);color:var(--profit-ink);font-weight:650}.notice.error{border-color:var(--loss-ink);background:var(--loss-soft);color:var(--loss-ink)}
 
 /* Dashboard */

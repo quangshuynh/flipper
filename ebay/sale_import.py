@@ -7,6 +7,7 @@ from enum import Enum
 
 from ebay.orders import EbayOrder
 from ebay.reconciliation import ReconciliationStatus, reconcile_ebay_orders
+from inventory.profile import require_own_records
 from inventory.store import (
     InventoryStore,
     SaleConflictError,
@@ -41,6 +42,7 @@ class SaleImportResult:
 
 def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[SaleImportResult]:
     """Reconcile and import eligible lines one at a time with explicit outcomes."""
+    require_own_records(store)
     reconciled = reconcile_ebay_orders(orders, store.list())
     results = []
     direct_statuses = {
