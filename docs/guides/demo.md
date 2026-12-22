@@ -92,7 +92,7 @@ python main.py inventory --database data/demo/inventory.db show Q0011
 The price of Q0011 was never recorded, and Flipper says so instead of showing zero:
 
 ```text
-  Cost (USD): unknown
+  Purchase price: unknown
 ```
 
 Add an item of your own. Its number is the next one, and the numbers of the other items never
@@ -113,25 +113,24 @@ python main.py sales --database data/demo/inventory.db show S000010
 The drive was sold, but eBay's fees are not known yet. The profit looks good and is not final:
 
 ```text
-  Recorded realized profit: USD 60.68
-  Not final, still unknown: marketplace fees, refunds, other costs and credits
+Provisional profit: at most USD 60.68
+Still unknown: marketplace fees, refunds, other costs and credits (sales costs
+  S000010)
 ```
 
-Enter the fees, and confirm that each kind of cost is complete:
+Enter the fees from the payout statement, and that there was no refund and no other cost:
 
 ```bash
-python main.py sales --database data/demo/inventory.db add-cost S000010 --type marketplace_fee --amount 51.81 --note "From the payout statement"
-python main.py sales --database data/demo/inventory.db confirm S000010 --category fees
-python main.py sales --database data/demo/inventory.db confirm S000010 --category refunds
-python main.py sales --database data/demo/inventory.db confirm S000010 --category adjustments
-python main.py sales --database data/demo/inventory.db show S000010
+python main.py sales --database data/demo/inventory.db costs S000010 --fees 51.81 --refund 0 --other-costs 0
 ```
 
 Now it is final, and much smaller:
 
 ```text
-  Recorded realized profit: USD 8.87
-  Reconciliation: fully_reconciled
+Realized profit: USD 8.87
+Margin: 2.5%
+Return on its cost: 3.1%
+Every cost is confirmed, so this result is final.
 ```
 
 ### Results

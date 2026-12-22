@@ -193,7 +193,7 @@ def test_cli_requires_explicit_command_and_reports_q_number(monkeypatch, tmp_pat
     )
     output = capsys.readouterr().out
     assert "Acquired Q0001" in output
-    assert "Actual acquisition cost: $241.37" in output
+    assert "Actual acquisition cost: USD 241.37" in output
     store = InventoryStore(database)
     assert store.get("Q0001").acquisition_cost_cents == 24137
     assert store.baseline_valuation("Q0001") is not None

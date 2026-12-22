@@ -16,6 +16,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+import cli
 from acquisition import acquire_from_analysis, analyze_listing
 from backup.fingerprint import FINGERPRINT_ALGORITHM, database_state
 from backup.service import (
@@ -27,15 +28,28 @@ from backup.service import (
     verify_backup,
     verify_restored,
 )
+from cli.common import (
+    NOTHING_TO_CHANGE,
+    counted,
+    dollars,
+    exact_number,
+    item_cost,
+    percent,
+    print_wrapped,
+    typed,
+    whole_number,
+)
 from collectors.json_feed_collector import DEFAULT_JSON_PATH, fetch_listings
-from deals.categories import normalize_category
+from deals.categories import DealCategory, normalize_category
 from deals.comparables import Comparable, ComparableCondition, ComparableEvidenceSet, ComparableType
 from deals.economics import calculate_economics
 from deals.models import (
     CostComponent,
+    DealEconomics,
     EvidenceProvenance,
     Money as DealMoney,
     ProvenanceKind,
+    RoiState,
     SourceIdentity,
     TimeToSale,
 )
@@ -63,9 +77,6 @@ from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthE
 from inventory.attachments import AttachmentService
 from inventory.store import (
     ATTACHMENT_CATEGORIES,
-    CATEGORY_OF_COST,
-    RECONCILIATION_CATEGORIES,
-    SALE_COST_TYPES,
     VALID_STATUSES,
     AttachmentNotFoundError,
     AttachmentValidationError,
@@ -73,9 +84,6 @@ from inventory.store import (
     InventoryRecord,
     InventoryStore,
     InventoryValidationError,
-    SaleNotFoundError,
-    SaleCostNotFoundError,
-    SaleCostValidationError,
     ValuationValidationError,
 )
 from notifier.discord_notifier import send_deal_to_discord
@@ -84,7 +92,6 @@ from reports.estimates import valuation_accuracy_report
 from reports.service import (
     build_summary_report,
     inventory_report,
-    load_sale_row,
     load_sales_report,
 )
 from storage_config import StorageConfigurationError, resolve_storage
@@ -94,36 +101,50 @@ from web.passwords import PasswordPolicyError, hash_password
 
 
 EBAY_NOW_SAFETY_MARGIN = timedelta(minutes=5)
+_HOME = {"HOME_LAT": "43.0831", "HOME_LON": "-77.6743"}
+
+
+def _number_setting(name: str, default: str) -> Decimal:
+    """Read a number from the configuration. A blank one counts as not set, as everywhere."""
+    text = os.getenv(name, "").strip() or default
+    try:
+        return exact_number(text)
+    except argparse.ArgumentTypeError as exc:
+        raise ValueError(f"the setting {name} must be a number such as {default}") from exc
+
+
+def _home() -> dict[str, float]:
+    """Where distances are counted from. Coordinates are measured, so they need not be exact."""
+    return {name.lower(): float(_number_setting(name, default)) for name, default in _HOME.items()}
 
 
 def run() -> int:
     """
     Execute one Flipper scan cycle.
 
-    The feed is read and validated before the dedupe database is touched, so a missing or
-    malformed feed exits with an actionable error and no local writes.
+    The feed and the settings are read and validated before the dedupe database is touched, so a
+    missing or malformed one exits with an actionable error and no local writes.
 
     :returns: Process exit status.
     """
     load_dotenv()
     try:
         listings = fetch_listings()
+        home = _home()
+        max_radius_miles = _number_setting("MAX_RADIUS_MILES", "100")
+        min_profit = _number_setting("MIN_PROFIT", "100")
+        min_score = _number_setting("MIN_DEAL_SCORE", "55")
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     init_db()
 
     webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-    home_lat = float(os.getenv("HOME_LAT", "43.0831"))
-    home_lon = float(os.getenv("HOME_LON", "-77.6743"))
-    max_radius_miles = float(os.getenv("MAX_RADIUS_MILES", "100"))
-    min_profit = float(os.getenv("MIN_PROFIT", "100"))
-    min_score = int(os.getenv("MIN_DEAL_SCORE", "55"))
 
     if not webhook_url:
         print("DISCORD_WEBHOOK_URL is not configured; alerts are disabled.")
 
-    print(f"Fetched {len(listings)} listings.\n")
+    print(f"Fetched {counted(len(listings), 'listing')}.\n")
 
     for listing in listings:
         print("=" * 80)
@@ -134,14 +155,14 @@ def run() -> int:
             print(f"Skipping seen listing: {listing.listing_id}")
             continue
 
-        analysis = analyze_listing(listing, home_lat=home_lat, home_lon=home_lon)
+        analysis = analyze_listing(listing, **home)
         deal = analysis.deal
 
         print(f"AI summary: {analysis.ai_summary}")
 
         distance_miles = deal.distance_miles
 
-        print(f"Distance: {distance_miles}")
+        print(f"Distance: {'unknown' if distance_miles is None else f'{distance_miles:.1f} miles'}")
 
         if distance_miles is not None and distance_miles > max_radius_miles:
             print(
@@ -152,16 +173,16 @@ def run() -> int:
             continue
 
         print(
-            f"[{listing.listing_id}] listing_price=${listing.price:.2f}, "
-            f"estimated_value=${deal.estimated_market_value:.2f}, "
-            f"ideal_buy=${deal.ideal_buy_price:.2f}, "
-            f"expected_resale=${deal.expected_resale_value:.2f}, "
-            f"gross_profit=${deal.estimated_gross_profit:.2f}, score={deal.score}"
+            f"[{listing.listing_id}] listing_price={_usd(listing.price)}, "
+            f"estimated_value={_usd(deal.estimated_market_value)}, "
+            f"ideal_buy={_usd(deal.ideal_buy_price)}, "
+            f"expected_resale={_usd(deal.expected_resale_value)}, "
+            f"gross_profit={_usd(deal.estimated_gross_profit)}, score={deal.score}"
         )
         if deal.estimated_gross_profit >= min_profit and deal.score >= min_score:
             print(
-                f"Listing PASSED filters (profit {deal.estimated_gross_profit:.2f} "
-                f">= {min_profit:.2f}, score {deal.score} >= {min_score})"
+                f"Listing PASSED filters (profit {_usd(deal.estimated_gross_profit)} "
+                f">= {_usd(min_profit)}, score {deal.score} >= {min_score})"
             )
             if not webhook_url:
                 print("Alert skipped because Discord is not configured.")
@@ -177,11 +198,16 @@ def run() -> int:
                 print("Not marking as seen so it can retry next run.")
         else:
             print(
-                f"Listing FAILED filters (profit {deal.estimated_gross_profit:.2f} "
-                f"< {min_profit:.2f} or score {deal.score} < {min_score})"
+                f"Listing FAILED filters (profit {_usd(deal.estimated_gross_profit)} "
+                f"< {_usd(min_profit)} or score {deal.score} < {min_score})"
             )
             mark_seen(listing.listing_id)
     return 0
+
+
+def _usd(amount: float | Decimal) -> str:
+    """An estimate of the analyzer, which works with floating point numbers, for reading."""
+    return f"USD {amount:,.2f}"
 
 
 def _seller_oauth() -> SellerOAuthClient:
@@ -189,11 +215,7 @@ def _seller_oauth() -> SellerOAuthClient:
 
 
 def _format_money(value: Money | None) -> str:
-    if value is None:
-        return "not provided"
-    symbols = {"USD": "$", "CAD": "C$", "GBP": "£", "EUR": "€"}
-    prefix = symbols.get(value.currency, f"{value.currency} ")
-    return f"{prefix}{value.value:.2f}"
+    return "not provided" if value is None else dollars(value.value, value.currency)
 
 
 def _print_orders(orders: list[EbayOrder]) -> None:
@@ -247,12 +269,6 @@ def _print_reconciliation(orders: list[EbayOrder], inventory: list[InventoryReco
     )
 
 
-def _format_sale_money(amount: int, scale: int, currency: str) -> str:
-    value = Decimal(amount).scaleb(-scale)
-    display_scale = max(2, scale)
-    return f"{currency} {value:.{display_scale}f}"
-
-
 def _print_sale_import(orders: list[EbayOrder], store: InventoryStore) -> bool:
     results = import_ebay_sales(orders, store)
     print("eBay Sale Import")
@@ -299,7 +315,7 @@ def _print_finances(transactions: list[FinanceTransaction], sales) -> None:
         else:
             print(f"Classification: {transaction.classification.value.replace('_', ' ')}")
         print(f"Date: {transaction.transaction_date.isoformat()}")
-        print(f"Amount: {transaction.amount.currency} {transaction.amount.value}")
+        print(f"Amount: {dollars(transaction.amount.value, transaction.amount.currency)}")
         print(f"Order: {transaction.order_id or 'not provided'}")
         line_ids = ", ".join(line.order_line_item_id for line in transaction.order_lines)
         print(f"Order line: {line_ids or 'not provided'}")
@@ -374,7 +390,7 @@ def _parse_date(value: str) -> datetime:
     try:
         parsed = datetime.strptime(value, "%Y-%m-%d")
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("dates must use YYYY-MM-DD") from exc
+        raise argparse.ArgumentTypeError("must be a date such as 2026-09-01") from exc
     return parsed.replace(tzinfo=timezone.utc)
 
 
@@ -415,14 +431,16 @@ def _order_date_range(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Flipper resale analysis CLI")
+    parser = cli.Parser(description="Flipper resale analysis CLI")
     commands = parser.add_subparsers(dest="command")
     acquire = commands.add_parser(
         "acquire", help="explicitly analyze and record one exported listing as acquired"
     )
     acquire.add_argument("--listing-id", required=True)
     acquire.add_argument("--feed", type=Path, default=DEFAULT_JSON_PATH)
-    acquire.add_argument("--cost", required=True, help="actual acquisition cost in USD")
+    acquire.add_argument(
+        "--cost", type=exact_number, required=True, help="actual acquisition cost in USD"
+    )
     acquire.add_argument(
         "--acquired-at", required=True, help="actual acquisition date (YYYY-MM-DD)"
     )
@@ -438,32 +456,36 @@ def build_parser() -> argparse.ArgumentParser:
     deal_analyze.add_argument(
         "--source", choices=[source.value for source in SourceIdentity], required=True
     )
-    deal_analyze.add_argument("--category", required=True)
+    deal_analyze.add_argument(
+        "--category",
+        required=True,
+        help=f"one of: {', '.join(category.slug for category in DealCategory)}",
+    )
     deal_analyze.add_argument("--currency", default="USD")
-    deal_analyze.add_argument("--base-price", type=Decimal, required=True)
+    deal_analyze.add_argument("--base-price", type=exact_number, required=True)
     deal_analyze.add_argument(
         "--sold-comparable",
         action="append",
-        type=Decimal,
+        type=exact_number,
         default=[],
         help="sold comparable price in --currency; repeat for each comparable",
     )
     deal_analyze.add_argument("--condition", help="recorded source condition text")
-    deal_analyze.add_argument("--tax", type=Decimal)
-    deal_analyze.add_argument("--inbound-shipping", type=Decimal)
-    deal_analyze.add_argument("--travel-cost", type=Decimal)
-    deal_analyze.add_argument("--one-way-distance", type=Decimal, dest="one_way_miles")
-    deal_analyze.add_argument("--vehicle-mpg", type=Decimal)
-    deal_analyze.add_argument("--gas-price", type=Decimal)
-    deal_analyze.add_argument("--additional-travel-cost", type=Decimal)
-    deal_analyze.add_argument("--travel-minutes", type=int, dest="round_trip_minutes")
-    deal_analyze.add_argument("--other-acquisition-cost", type=Decimal)
-    deal_analyze.add_argument("--expected-resale", type=Decimal)
-    deal_analyze.add_argument("--selling-fees", type=Decimal)
-    deal_analyze.add_argument("--outbound-shipping", type=Decimal)
-    deal_analyze.add_argument("--other-selling-cost", type=Decimal)
-    deal_analyze.add_argument("--minimum-sale-days", type=int)
-    deal_analyze.add_argument("--maximum-sale-days", type=int)
+    deal_analyze.add_argument("--tax", type=exact_number)
+    deal_analyze.add_argument("--inbound-shipping", type=exact_number)
+    deal_analyze.add_argument("--travel-cost", type=exact_number)
+    deal_analyze.add_argument("--one-way-distance", type=exact_number, dest="one_way_miles")
+    deal_analyze.add_argument("--vehicle-mpg", type=exact_number)
+    deal_analyze.add_argument("--gas-price", type=exact_number)
+    deal_analyze.add_argument("--additional-travel-cost", type=exact_number)
+    deal_analyze.add_argument("--travel-minutes", type=whole_number, dest="round_trip_minutes")
+    deal_analyze.add_argument("--other-acquisition-cost", type=exact_number)
+    deal_analyze.add_argument("--expected-resale", type=exact_number)
+    deal_analyze.add_argument("--selling-fees", type=exact_number)
+    deal_analyze.add_argument("--outbound-shipping", type=exact_number)
+    deal_analyze.add_argument("--other-selling-cost", type=exact_number)
+    deal_analyze.add_argument("--minimum-sale-days", type=whole_number)
+    deal_analyze.add_argument("--maximum-sale-days", type=whole_number)
     ebay = commands.add_parser("ebay", help="eBay seller integration")
     ebay_commands = ebay.add_subparsers(dest="ebay_command", required=True)
     ebay_commands.add_parser("connect", help="authorize a seller account")
@@ -515,22 +537,15 @@ def build_parser() -> argparse.ArgumentParser:
     import_listing.add_argument(
         "--acquired-at", help="actual acquisition date (YYYY-MM-DD), if known"
     )
-    import_listing.add_argument("--cost", help="actual acquisition cost in USD, if known")
+    import_listing.add_argument(
+        "--cost", type=exact_number, help="actual acquisition cost in USD, if known"
+    )
     import_listing.add_argument("--database", default=None, help=argparse.SUPPRESS)
     inventory = commands.add_parser("inventory", help="manage local inventory")
     inventory.add_argument("--database", default=None, help=argparse.SUPPRESS)
     inventory.add_argument("--attachment-root", help=argparse.SUPPRESS)
     inventory_commands = inventory.add_subparsers(dest="inventory_command", required=True)
-    add = inventory_commands.add_parser("add", help="record an acquired item")
-    add.add_argument("--title", required=True)
-    add.add_argument("--source", required=True, help="acquisition source")
-    add.add_argument("--acquired-at", required=True, help="acquisition date (YYYY-MM-DD)")
-    add.add_argument("--cost", required=True, help="acquisition cost in USD")
-    add.add_argument("--quantity", type=int, default=1)
-    add.add_argument("--notes", default="")
-    add.add_argument("--marketplace")
-    add.add_argument("--marketplace-item-id")
-    add.add_argument("--marketplace-sku")
+    cli.add_new_item_command(inventory_commands)
     inventory_commands.add_parser("list", help="list inventory")
     show = inventory_commands.add_parser("show", help="show one inventory record")
     show.add_argument("inventory_id")
@@ -539,8 +554,10 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--title")
     update.add_argument("--source", help="acquisition source")
     update.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD)")
-    update.add_argument("--cost", dest="acquisition_cost", help="acquisition cost in USD")
-    update.add_argument("--quantity", type=int)
+    update.add_argument(
+        "--cost", dest="acquisition_cost", type=exact_number, help="acquisition cost in USD"
+    )
+    update.add_argument("--quantity", type=whole_number)
     update.add_argument("--notes")
     update.add_argument("--marketplace")
     update.add_argument("--marketplace-item-id")
@@ -571,41 +588,15 @@ def build_parser() -> argparse.ArgumentParser:
     attach_valuation.add_argument("inventory_id")
     attach_valuation.add_argument("--analyzed-at", type=_parse_date)
     attach_valuation.add_argument("--currency", default="USD")
-    attach_valuation.add_argument("--market-value", type=Decimal, required=True)
-    attach_valuation.add_argument("--estimated-resale", type=Decimal, required=True)
-    attach_valuation.add_argument("--asking-price", type=Decimal, required=True)
-    attach_valuation.add_argument("--ideal-buy-price", type=Decimal, required=True)
-    attach_valuation.add_argument("--estimated-profit", type=Decimal, required=True)
-    attach_valuation.add_argument("--estimated-roi", type=Decimal)
-    attach_valuation.add_argument("--deal-score", type=int, required=True)
+    attach_valuation.add_argument("--market-value", type=exact_number, required=True)
+    attach_valuation.add_argument("--estimated-resale", type=exact_number, required=True)
+    attach_valuation.add_argument("--asking-price", type=exact_number, required=True)
+    attach_valuation.add_argument("--ideal-buy-price", type=exact_number, required=True)
+    attach_valuation.add_argument("--estimated-profit", type=exact_number, required=True)
+    attach_valuation.add_argument("--estimated-roi", type=exact_number)
+    attach_valuation.add_argument("--deal-score", type=whole_number, required=True)
     attach_valuation.add_argument("--pricing-method", default="component-estimator")
-    sales = commands.add_parser("sales", help="inspect imported local sales")
-    sales.add_argument("--database", default=None, help=argparse.SUPPRESS)
-    sales_commands = sales.add_subparsers(dest="sales_command", required=True)
-    sales_commands.add_parser("list", help="list imported sales")
-    sale_show = sales_commands.add_parser("show", help="show one imported sale")
-    sale_show.add_argument("sale_id")
-    add_cost = sales_commands.add_parser(
-        "add-cost", help="record a manual cost or reducing adjustment"
-    )
-    add_cost.add_argument("sale_id")
-    add_cost.add_argument("--type", dest="category", choices=SALE_COST_TYPES, required=True)
-    add_cost.add_argument("--amount", type=Decimal, required=True)
-    add_cost.add_argument("--currency", help="defaults to the sale currency")
-    add_cost.add_argument("--note", default="")
-    add_cost.add_argument("--effect", choices=("reduce", "increase"), default="reduce")
-    remove_cost = sales_commands.add_parser("remove-cost", help="remove an erroneous cost entry")
-    remove_cost.add_argument("cost_id")
-    confirm = sales_commands.add_parser(
-        "confirm", help="confirm an economics category is complete, including zero/not applicable"
-    )
-    confirm.add_argument("sale_id")
-    confirm.add_argument("--category", choices=RECONCILIATION_CATEGORIES, required=True)
-    unconfirm = sales_commands.add_parser(
-        "unconfirm", help="reset a mistaken reconciliation confirmation"
-    )
-    unconfirm.add_argument("sale_id")
-    unconfirm.add_argument("--category", choices=RECONCILIATION_CATEGORIES, required=True)
+    cli.add_commands(commands, inventory_commands)
     reports = commands.add_parser("reports", help="show local reseller business reports")
     reports.add_argument("--database", default=None, help=argparse.SUPPRESS)
     report_commands = reports.add_subparsers(dest="report_command", required=True)
@@ -790,28 +781,39 @@ def run_deals_command(args: argparse.Namespace) -> int:
             ("Capital tied up", economics.capital_tied_up),
         ):
             print(f"{label}: {_format_deal_money(value)}")
-        roi_display = economics.roi if economics.roi is not None else economics.roi_state.value
-        print(f"Expected ROI: {roi_display}")
+        print(f"Expected ROI: {_roi_text(economics)}")
+        left_out = [
+            name
+            for name, value in (
+                ("purchase tax", args.tax),
+                ("inbound shipping", args.inbound_shipping),
+                ("travel", trip if component_trip_supplied else args.travel_cost),
+                ("other costs of buying", args.other_acquisition_cost),
+                ("selling fees", args.selling_fees),
+                ("outbound shipping", args.outbound_shipping),
+                ("other costs of selling", args.other_selling_cost),
+            )
+            if value is None
+        ]
+        if left_out:
+            print_wrapped(f"Not counted, because you did not name it: {', '.join(left_out)}")
         if deal_score.available:
             print(
-                f"Deal Score: {deal_score.value} / 10 · {deal_score.label} "
-                f"· Confidence: {deal_score.confidence.value}"
+                f"Deal Score: {deal_score.value} / 10 | {deal_score.label} | "
+                f"Confidence: {deal_score.confidence.value}"
             )
             for component in deal_score.components:
-                print(f"  {component.name}: {component.assessment} — {component.explanation}")
+                text = f"{component.name}: {component.assessment}. {component.explanation}"
+                print_wrapped(text, indent="  ")
         else:
             print("Deal Score: Unavailable")
             for reason in deal_score.unavailable_reasons:
                 print(f"  Evidence needed: {reason}")
         if trip:
-            print(
-                "Round-trip mileage: "
-                f"{trip.round_trip_miles if trip.round_trip_miles is not None else 'unknown'}"
-            )
-            print(
-                "Estimated fuel used: "
-                f"{trip.estimated_gallons if trip.estimated_gallons is not None else 'unknown'}"
-            )
+            miles, gallons = trip.round_trip_miles, trip.estimated_gallons
+            print(f"Round-trip mileage: {'unknown' if miles is None else f'{miles:,.1f} miles'}")
+            used = "unknown" if gallons is None else f"{gallons:,.2f} gallons"
+            print(f"Estimated fuel used: {used}")
             print(f"Estimated fuel cost: {_format_deal_money(trip.estimated_fuel_cost)}")
             print(f"Total modeled travel cost: {_format_deal_money(trip.total_travel_cost.money)}")
             if trip.assumptions.round_trip_minutes is not None:
@@ -835,10 +837,19 @@ def run_deals_command(args: argparse.Namespace) -> int:
         return 1
 
 
+def _roi_text(economics: DealEconomics) -> str:
+    if economics.roi is not None:
+        return percent(economics.roi)
+    if economics.roi_state is RoiState.UNAVAILABLE:
+        return "unknown"
+    return "no meaningful return, because it cost nothing"
+
+
 def _format_deal_money(value: DealMoney | None) -> str:
     if value is None:
         return "unknown"
-    return f"{value.currency} {value.amount.quantize(Decimal('0.01'))}"
+    # Adding zero turns the -0.00 of a rounded amount into 0.00.
+    return dollars(value.amount.quantize(Decimal("0.01")) + 0, value.currency)
 
 
 def run_acquisition_command(args: argparse.Namespace) -> int:
@@ -853,11 +864,7 @@ def run_acquisition_command(args: argparse.Namespace) -> int:
             raise ValueError(f"listing {args.listing_id} was not found in {args.feed}")
         if len(matches) != 1:
             raise ValueError(f"listing ID {args.listing_id} is not unique in {args.feed}")
-        analysis = analyze_listing(
-            matches[0],
-            home_lat=float(os.getenv("HOME_LAT", "43.0831")),
-            home_lon=float(os.getenv("HOME_LON", "-77.6743")),
-        )
+        analysis = analyze_listing(matches[0], **_home())
         record = acquire_from_analysis(
             InventoryStore(args.database),
             analysis,
@@ -867,7 +874,7 @@ def run_acquisition_command(args: argparse.Namespace) -> int:
             notes=args.notes,
         )
         print(f"Acquired {record.inventory_id}: {record.title}")
-        print(f"Actual acquisition cost: ${record.acquisition_cost:.2f}")
+        print(f"Actual acquisition cost: {dollars(record.acquisition_cost)}")
         print("Baseline valuation attached from the selected analysis.")
         return 0
     except (
@@ -886,20 +893,6 @@ def run_inventory_command(args: argparse.Namespace) -> int:
     store = InventoryStore(args.database)
     attachment_service = AttachmentService(store, args.attachment_root)
     try:
-        if args.inventory_command == "add":
-            record = store.add(
-                title=args.title,
-                source=args.source,
-                acquired_at=args.acquired_at,
-                acquisition_cost=args.cost,
-                quantity=args.quantity,
-                notes=args.notes,
-                marketplace=args.marketplace,
-                marketplace_item_id=args.marketplace_item_id,
-                marketplace_sku=args.marketplace_sku,
-            )
-            print(f"Created inventory item {record.inventory_id}")
-            return 0
         if args.inventory_command == "list":
             records = store.list()
             if not records:
@@ -908,33 +901,30 @@ def run_inventory_command(args: argparse.Namespace) -> int:
             for record in records:
                 print(
                     f"{record.inventory_id} | {record.status} | qty {record.quantity} | "
-                    f"{_optional_usd(record.acquisition_cost)} | {record.title}"
+                    f"{item_cost(record.cost_basis)} | {record.title}"
                 )
             return 0
 
         if args.inventory_command == "update":
             fields = {
-                name: value
-                for name, value in vars(args).items()
-                if name
-                in {
-                    "title",
-                    "source",
-                    "acquired_at",
-                    "acquisition_cost",
-                    "quantity",
-                    "notes",
-                    "marketplace",
-                    "marketplace_item_id",
-                    "marketplace_sku",
-                }
-                and value is not None
+                "title": args.title,
+                "source": args.source and typed(args.source),
+                "acquired_at": args.acquired_at,
+                "acquisition_cost": args.acquisition_cost,
+                "quantity": args.quantity,
+                "notes": args.notes,
+                "marketplace": args.marketplace,
+                "marketplace_item_id": args.marketplace_item_id,
+                "marketplace_sku": args.marketplace_sku,
             }
-            record = store.update(args.inventory_id, **fields)
+            named = {name: value for name, value in fields.items() if value is not None}
+            if not named:
+                raise InventoryValidationError(NOTHING_TO_CHANGE)
+            record = store.update(args.inventory_id, **named)
             print(f"Updated inventory item {record.inventory_id}")
             print(
                 f"{record.status} | qty {record.quantity} | "
-                f"{_optional_usd(record.acquisition_cost)} | {record.title}"
+                f"{item_cost(record.cost_basis)} | {record.title}"
             )
             return 0
 
@@ -998,8 +988,8 @@ def run_inventory_command(args: argparse.Namespace) -> int:
             for snapshot in snapshots:
                 label = "baseline" if snapshot.is_baseline else "additional"
                 print(f"{snapshot.inventory_id} | {label} | {snapshot.analyzed_at}")
-                resale = _report_money(snapshot.currency, snapshot.expected_resale_value)
-                profit = _report_money(snapshot.currency, snapshot.estimated_gross_profit)
+                resale = dollars(snapshot.expected_resale_value, snapshot.currency)
+                profit = dollars(snapshot.estimated_gross_profit, snapshot.currency)
                 print(
                     f"  estimated resale: {resale} | estimated gross profit: {profit} | "
                     f"deal score: {snapshot.deal_score}"
@@ -1012,7 +1002,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         print("Acquisition")
         print(f"  Source: {record.source or 'unknown'}")
         print(f"  Date: {record.acquired_at or 'unknown'}")
-        print(f"  Cost (USD): {_optional_usd(record.acquisition_cost)}")
+        print(f"  Purchase price: {dollars(record.acquisition_cost)}")
         print(f"  Quantity: {record.quantity}")
         print(f"  Status: {record.status}")
         print(f"  Listed at (UTC): {record.listed_at or 'none'}")
@@ -1020,8 +1010,11 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         print(f"  Notes: {record.notes or 'none'}")
         print("Marketplace linkage")
         print(f"  Marketplace: {record.marketplace or 'none'}")
-        print(f"  Listing/item ID: {record.marketplace_item_id or 'none'}")
+        on_ebay = record.marketplace_item_id and (record.marketplace or "").casefold() == "ebay"
+        origin = " (bought there)" if on_ebay and not record.ebay_listing_id else ""
+        print(f"  Listing/item ID: {record.marketplace_item_id or 'none'}{origin}")
         print(f"  SKU/custom label: {record.marketplace_sku or 'none'}")
+        cli.print_known(store, record)
         return 0
     except (
         InventoryValidationError,
@@ -1080,6 +1073,8 @@ def run_ebay_command(args: argparse.Namespace) -> int:
                         f"{listing.sku or '-'} | {listing.item_id} | {price} | "
                         f"{quantity} | {result.state.value} | {listing.title}"
                     )
+                    if result.reason:
+                        print_wrapped(result.reason, indent="  ", hanging="")
                 counts = summarize_listings(results)
                 print(
                     f"Summary: total={len(results)} "
@@ -1145,140 +1140,6 @@ def run_ebay_command(args: argparse.Namespace) -> int:
         FinancesApiError,
         ActiveListingsApiError,
         ValueError,
-        RuntimeError,
-        sqlite3.Error,
-    ) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
-
-
-def run_sales_command(args: argparse.Namespace) -> int:
-    store = InventoryStore(args.database)
-    try:
-        if args.sales_command == "add-cost":
-            cost = store.add_sale_cost(
-                args.sale_id,
-                category=args.category,
-                amount=args.amount,
-                currency=args.currency,
-                note=args.note,
-                effect=args.effect,
-            )
-            print(
-                f"Recorded {cost.cost_id} for {cost.sale_id}: {cost.category} "
-                f"{_format_sale_money(cost.amount_minor, cost.amount_scale, cost.currency)} "
-                f"(source: {cost.source})"
-            )
-            return 0
-        if args.sales_command in {"confirm", "unconfirm"}:
-            confirmed = args.sales_command == "confirm"
-            store.set_reconciliation_confirmation(args.sale_id, args.category, confirmed=confirmed)
-            action = "Confirmed" if confirmed else "Reset"
-            print(f"{action} {args.category} reconciliation for {args.sale_id.upper()}")
-            return 0
-        if args.sales_command == "remove-cost":
-            cost = store.remove_sale_cost(args.cost_id)
-            print(f"Removed {cost.cost_id} from {cost.sale_id}")
-            category = CATEGORY_OF_COST[cost.category]
-            print(f"The {category} category is unconfirmed until you review it again")
-            return 0
-        if args.sales_command == "list":
-            sales = store.list_sales()
-            if not sales:
-                print("No imported sales found.")
-                return 0
-            for sale in sales:
-                gross = _format_sale_money(
-                    sale.gross_amount_minor, sale.gross_amount_scale, sale.currency
-                )
-                print(
-                    f"{sale.sale_id} | {sale.inventory_id} | {sale.marketplace} | "
-                    f"{gross} | {sale.sold_at}"
-                )
-            return 0
-        sale = store.get_sale(args.sale_id)
-        gross = _format_sale_money(sale.gross_amount_minor, sale.gross_amount_scale, sale.currency)
-        print(f"Sale {sale.sale_id}")
-        print(f"  Inventory: {sale.inventory_id}")
-        print(f"  Marketplace: {sale.marketplace}")
-        print(f"  Order: {sale.external_order_id}")
-        print(f"  Order line: {sale.external_line_item_id}")
-        print(f"  SKU: {sale.marketplace_sku}")
-        print(f"  Quantity: {sale.quantity}")
-        if sale.item_revenue is not None:
-            print(f"  Item revenue: {sale.currency} {sale.item_revenue}")
-            shipping = (
-                f"{sale.currency} {sale.buyer_shipping}"
-                if sale.buyer_shipping is not None
-                else "unknown"
-            )
-            print(f"  Buyer-paid shipping revenue: {shipping}")
-        print(f"  Seller revenue: {gross}")
-        if sale.marketplace_tax is not None:
-            print(f"  Marketplace-collected tax (excluded): {sale.currency} {sale.marketplace_tax}")
-        print(f"  Sold at: {sale.sold_at}")
-        print(f"  Imported at: {sale.imported_at}")
-        costs = store.list_sale_costs(sale.sale_id)
-        print("Economics (recorded local data)")
-        print(f"  Seller revenue: {gross}")
-        row = load_sale_row(store, sale)
-        economics = row.economics
-        if economics is None:
-            print("  Recorded profit: unavailable")
-            reason = (
-                "acquisition cost is unknown"
-                if row.cost_basis.purchase_price is None
-                else "acquisition cost is stored in USD and currency conversion is not supported"
-            )
-            print(f"  Reason: {reason}")
-        else:
-            labels = {
-                "marketplace_fee": "Marketplace fees",
-                "shipping_cost": "Shipping",
-                "refund": "Refunds",
-                "other_adjustment": "Other adjustments",
-            }
-            print(f"  Acquisition cost: -USD {economics.acquisition_cost:.2f}")
-            if economics.additional_cost:
-                print(
-                    "  Purchase tax, inbound shipping, and repairs: "
-                    f"{_signed_usd(-economics.additional_cost)}"
-                )
-            if economics.sourcing_travel_cost:
-                print(f"  Sourcing travel: -USD {economics.sourcing_travel_cost:.2f}")
-            for category in SALE_COST_TYPES:
-                amount = economics.components_by_category.get(category, Decimal(0))
-                print(f"  {labels[category]}: -USD {amount:.2f}")
-            for category, amount in economics.increasing_by_category.items():
-                print(f"  {labels[category]} credits: +USD {amount:.2f}")
-            print(f"  Recorded realized profit: USD {economics.recorded_profit:.2f}")
-            if row.unknown_costs:
-                print(f"  Not final, still unknown: {', '.join(row.unknown_costs)}")
-        status, missing = store.reconciliation_status(sale.sale_id)
-        print(f"  Reconciliation: {status}")
-        print(f"  Missing/unconfirmed: {', '.join(missing) if missing else 'none'}")
-        print("Cost components")
-        if not costs:
-            print("  None recorded (this does not mean zero costs)")
-        for cost in costs:
-            amount = _format_sale_money(cost.amount_minor, cost.amount_scale, cost.currency)
-            note = f" | {cost.note}" if cost.note else ""
-            external = (
-                f" | eBay transaction: {cost.external_transaction_id}"
-                if cost.external_transaction_id
-                else ""
-            )
-            sign = "-" if cost.effect == "reduce" else "+"
-            related = f" | reverses: {cost.related_cost_id}" if cost.related_cost_id else ""
-            print(
-                f"  {cost.cost_id} | {cost.category} | {sign}{amount} | "
-                f"source: {cost.source}{external}{related}{note}"
-            )
-        return 0
-    except (
-        SaleNotFoundError,
-        SaleCostNotFoundError,
-        SaleCostValidationError,
         RuntimeError,
         sqlite3.Error,
     ) as exc:
@@ -1692,11 +1553,16 @@ def _resolve_storage_arguments(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Redirected output on Windows has no place for every character. A title with one must not end
+    # a command after its record was stored, which would look as if nothing had happened.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     load_dotenv()
     args = build_parser().parse_args(argv)
     try:
+        cli.check_numbers(args)
         _resolve_storage_arguments(args)
-    except StorageConfigurationError as exc:
+    except (InventoryValidationError, StorageConfigurationError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     if hasattr(args, "handler"):
@@ -1709,8 +1575,6 @@ def main(argv: list[str] | None = None) -> int:
         return run_ebay_command(args)
     if args.command == "inventory":
         return run_inventory_command(args)
-    if args.command == "sales":
-        return run_sales_command(args)
     if args.command == "reports":
         return run_reports_command(args)
     if args.command == "backup":

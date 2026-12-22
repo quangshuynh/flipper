@@ -283,9 +283,12 @@ def test_every_profit_view_agrees_when_all_kinds_of_cost_exist(store, monkeypatc
 
     assert main.main(["sales", "--database", str(store.path), "show", sale.sale_id]) == 0
     shown = capsys.readouterr().out
-    assert "Recorded realized profit: USD 115.00" in shown
-    assert "Sourcing travel: -USD 7.75" in shown
-    assert "Purchase tax, inbound shipping, and repairs: -USD 27.25" in shown
+    assert "Realized profit: USD 115.00" in shown
+    assert "Purchase price: USD -200.00" in shown
+    assert "Purchase tax: USD -10.00" in shown
+    assert "Shipping to you: USD -5.00" in shown
+    assert "Repairs and other costs: USD -12.25" in shown
+    assert "Trip to fetch it: USD -7.75" in shown
 
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(store.path))
     client = local_client(app)

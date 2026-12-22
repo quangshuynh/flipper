@@ -37,6 +37,7 @@ class NewItem:
     notes: str = ""
     marketplace: str | None = None  # where the seller listed it, if it was a marketplace
     marketplace_item_id: str | None = None
+    marketplace_sku: str | None = None
     details: ItemDetails = field(default_factory=ItemDetails)
 
 
@@ -97,6 +98,7 @@ def add_item(
             notes=item.notes,
             marketplace=item.marketplace,
             marketplace_item_id=item.marketplace_item_id,
+            marketplace_sku=item.marketplace_sku,
             summary=f"Added to inventory{f' from {prospect}' if prospect else ''}",
             subject_id=prospect,
         )

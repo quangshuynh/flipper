@@ -1247,6 +1247,7 @@ class InventoryStore:
         notes: str = "",
         marketplace: str | None = None,
         marketplace_item_id: str | None = None,
+        marketplace_sku: str | None = None,
         summary: str = "Added to inventory",
         subject_id: str | None = None,
     ) -> tuple[str, int]:
@@ -1264,7 +1265,7 @@ class InventoryStore:
             status="acquired",
             marketplace=marketplace,
             marketplace_item_id=marketplace_item_id,
-            marketplace_sku=None,
+            marketplace_sku=marketplace_sku,
             allow_unknown_acquisition=True,
         )
         return self._insert_added(connection, values, summary=summary, subject_id=subject_id)

@@ -49,7 +49,7 @@ def test_listing_summary_and_explicit_import(monkeypatch, capsys, tmp_path):
     args = ["ebay", "listings", "--database", str(database)]
     assert main.main(args) == 0
     output = capsys.readouterr().out
-    assert "$75.00" in output
+    assert "USD 75.00" in output and "$" not in output
     assert "total=2" in output and "missing_local=1" in output and "missing_sku=1" in output
 
     args = [
@@ -70,6 +70,25 @@ def test_listing_summary_and_explicit_import(monkeypatch, capsys, tmp_path):
     assert record.acquisition_cost == Decimal("0") and record.status == "listed"
     assert main.main(args) == 0
     assert len(main.InventoryStore(database).list()) == 1
+
+
+def test_a_listing_that_contradicts_the_records_says_what_to_correct(monkeypatch, capsys, tmp_path):
+    database = tmp_path / "inventory.db"
+    main.InventoryStore(database).add(
+        title="Recorder",
+        source="Local sale",
+        acquired_at="2026-09-01",
+        acquisition_cost="20",
+        marketplace="Mercari",
+    )
+    monkeypatch.setattr(main, "_seller_oauth", lambda: OAuth())
+    monkeypatch.setattr(
+        main.ActiveListingsClient, "get_active_listings", lambda self: [active_listing()]
+    )
+    assert main.main(["ebay", "listings", "--database", str(database)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "| CONFLICT | Recorder" in lines[1]
+    assert lines[2].startswith("  Q0001 is linked to Mercari, not to eBay.")
 
 
 def test_listing_import_cli_allows_unknown_history(monkeypatch, tmp_path):
@@ -93,7 +112,7 @@ def test_orders_output(monkeypatch, capsys):
     monkeypatch.setattr(main.FulfillmentClient, "get_orders", lambda self, start, end: [order()])
     assert main.main(["ebay", "orders"]) == 0
     output = capsys.readouterr().out
-    assert "Sony Camera" in output and "$42.99" in output and "12-34567-89012" in output
+    assert "Sony Camera" in output and "USD 42.99" in output and "12-34567-89012" in output
     assert "buyer" not in output.lower()
 
 
@@ -256,9 +275,9 @@ def test_import_sales_summary_and_local_sales_inspection(monkeypatch, tmp_path, 
 
     assert main.main(["sales", "--database", str(database), "show", "S000001"]) == 0
     shown = capsys.readouterr().out
-    assert "Inventory: Q0001" in shown
+    assert "Item: Q0001: Sony Camera" in shown
     assert "Order: 12-34567-89012" in shown
-    assert "Seller revenue: USD 42.99" in shown
+    assert "Price: USD 42.99" in shown
     assert "private-buyer" not in shown.lower()
 
 

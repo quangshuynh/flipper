@@ -364,9 +364,8 @@ def test_import_cli_summary_and_finances_command_remains_read_only(monkeypatch, 
     assert "S000001" in output
     assert "never-store" not in output
     shown = _show_sale(database, capsys)
-    assert "Reconciliation: incomplete" in shown
-    assert "source: ebay_finances" in shown
-    assert "eBay transaction: tx-1" in shown
+    assert "Provisional profit: " in shown
+    assert "| from eBay | transaction tx-1" in shown
 
 
 def _show_sale(database, capsys):

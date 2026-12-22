@@ -1,0 +1,472 @@
+"""Commands for selling: price plans, listings, offers, and expected fees."""
+
+import re
+
+import pytest
+
+from marketplace.fee_profiles import FeeProfiles
+from marketplace.listings import MarketplaceListings
+from marketplace.offers import Offers
+from marketplace.price_ladder import price_ladder
+from marketplace.pricing import ItemPricing
+from research.buying_plan import BuyingPlans, parse_buying
+from research.values import ItemValues
+from tests.command_line import TODAY, CommandLine
+
+
+@pytest.fixture
+def flipper(tmp_path, capsys, monkeypatch):
+    return CommandLine(tmp_path / "inventory.db", capsys, monkeypatch)
+
+
+@pytest.fixture
+def item(flipper):
+    flipper('inventory add --title "RTX 3070" --source Shop --acquired-at 2026-12-01 --cost 150')
+    return flipper
+
+
+@pytest.fixture
+def listed(item):
+    """An item on two marketplaces."""
+    item("listings add Q0001 --marketplace ebay --asking-price 249 --buyer-shipping 12")
+    item("listings add Q0001 --marketplace facebook --asking-price 240 --date 2026-12-10")
+    return item
+
+
+# The whole path
+
+
+# Planning a price
+
+
+def test_a_plan_names_what_it_still_needs_and_the_option_that_answers_it(item):
+    output = item("inventory price Q0001 --asking-price 249")
+    assert "Fees: unknown\n" in output
+    assert "Shipping you pay: unknown\n" in output
+    assert "Break even" not in output
+    assert output.endswith(
+        "What each price would leave you, estimated before anything is sold\n"
+        "  Your asking price: USD 249.00\n"
+        "    what it would leave you is not known yet\n"
+        "Still unknown: selling fees (--fee-profile, or --fee-rate and --fixed-fee)\n"
+        "Still unknown: your shipping cost (--shipping-cost)\n"
+    )
+
+
+def test_every_input_that_is_missing_comes_with_the_option_that_answers_it(item):
+    item("fees add --name Taxed --marketplace ebay --percent 13 --fixed 0 --on-sales-tax yes")
+    output = item(
+        "inventory price Q0001 --asking-price 249 --fee-profile Taxed --buyer-shipping unknown "
+        "--other-costs unknown"
+    )
+    assert output.endswith(
+        "Still unknown: shipping charged to the buyer (--buyer-shipping)\n"
+        "Still unknown: buyer's sales tax rate (fees update --buyer-tax)\n"
+        "Still unknown: your shipping cost (--shipping-cost)\n"
+        "Still unknown: other selling costs (--other-costs)\n"
+    )
+
+
+def test_options_change_a_plan_and_the_rest_of_it_stays(item):
+    item("inventory price Q0001 --asking-price 249 --fee-rate 13.25 --fixed-fee 0.30")
+    item("inventory price Q0001 --shipping-cost 14 --buyer-shipping 12 --other-costs 1")
+    output = item("inventory price Q0001 --minimum-offer 200 --target-profit 50 --target-return 25")
+    assert output == (
+        "Q0001: RTX 3070\n"
+        "Asking price: USD 249.00\n"
+        "Lowest offer you accept: USD 200.00\n"
+        "Fees: 13.25% of price + shipping, USD 0.30 per order\n"
+        "Shipping the buyer pays: USD 12.00\n"
+        "Shipping you pay: USD 14.00\n"
+        "Other selling costs: USD 1.00\n"
+        "Cost so far: USD 150.00\n"
+        "What each price would leave you, estimated before anything is sold\n"
+        "  Break even: USD 178.55\n"
+        "    fees USD 25.55, you receive USD 150.00, profit USD 0.00, 0.0% of its cost\n"
+        "  Your lowest offer: USD 200.00\n"
+        "    fees USD 28.39, you receive USD 168.61, profit USD 18.61, 12.4% of its cost\n"
+        "  To earn 25% on its cost: USD 221.77\n"
+        "    fees USD 31.27, you receive USD 187.50, profit USD 37.50, 25.0% of its cost\n"
+        "  To earn USD 50.00: USD 236.18\n"
+        "    fees USD 33.18, you receive USD 200.00, profit USD 50.00, 33.3% of its cost\n"
+        "  Your asking price: USD 249.00\n"
+        "    fees USD 34.88, you receive USD 211.12, profit USD 61.12, 40.7% of its cost\n"
+    )
+    # Without options the same plan is shown, and nothing is stored.
+    assert item("inventory price Q0001") == output
+
+    output = item("inventory price Q0001 --minimum-offer unknown --target-profit unknown")
+    assert "Lowest offer you accept: unknown\n" in output
+    assert "Your lowest offer" not in output
+    assert "To earn USD" not in output
+    inputs = ItemPricing(item.store).inputs("Q0001")
+    assert (inputs.asking_price_cents, inputs.target_roi_bps) == (24900, 2500)
+
+
+def test_a_plan_uses_a_fee_profile_until_the_item_gets_fees_of_its_own(item):
+    item('fees add --name "My eBay" --marketplace ebay --percent 13.25 --fixed 0.30')
+    output = item(
+        'inventory price Q0001 --asking-price 249 --shipping-cost 14 --fee-profile "my ebay"'
+    )
+    asking = "  Your asking price: USD 249.00\n    fees USD "
+    assert "Fee profile: 1 | My eBay\n" in output
+    assert f"{asking}33.29, " in output
+
+    item("fees update 1 --percent 10")
+    assert f"{asking}25.20, " in item("inventory price Q0001")
+
+    output = item("inventory price Q0001 --fee-rate 0 --fixed-fee 0")
+    assert "Fee profile" not in output
+    assert f"{asking}0.00, " in output
+    assert "Fee profile: 1 | My eBay\n" in item("inventory price Q0001 --fee-profile 1")
+
+
+def test_a_plan_says_when_the_cost_is_not_complete(item):
+    item("inventory set-costs Q0001 --tax 5")
+    output = item(
+        "inventory price Q0001 --asking-price 249 --shipping-cost 14 --fee-rate 0 --fixed-fee 0"
+    )
+    assert "  Break even: at least USD 169.00\n" in output
+    assert ", profit at most USD 80.00, 51.6% of\n      its cost\n" in output
+    # What is unknown makes breaking even the best that can happen at this price.
+    assert ", profit at most USD 0.00, 0.0% of its\n      cost\n" in output
+    assert output.endswith(
+        "Still unknown: inbound shipping (inventory set-costs Q0001)\n"
+        "The estimates leave this out, so the real profit can be lower.\n"
+    )
+    item("inventory set-costs Q0001 --inbound-shipping 0")
+    item("inventory travel Q0001 --other 4")
+    assert item("inventory price Q0001").endswith(
+        "Still unknown: fuel for the trip (inventory travel Q0001)\n"
+        "The estimates leave this out, so the real profit can be lower.\n"
+    )
+
+
+def test_every_price_is_judged_by_the_fees_of_its_marketplace_as_on_the_page(listed):
+    listed('fees add --name "My eBay" --marketplace ebay --percent 13 --fixed 0.40')
+    listed('fees add --name "Pickup" --marketplace facebook --percent 0 --fixed 0')
+    listed("inventory value Q0001 --set 235")
+    listed("offers add Q0001 --amount 150 --marketplace facebook")
+    output = listed(
+        "inventory price Q0001 --fee-profile 1 --shipping-cost 0 --buyer-shipping 0 "
+        "--minimum-offer 210 --target-return 1000"
+    )
+    assert (
+        f"  Offer on Facebook Marketplace, {TODAY}: USD 150.00\n"
+        "    fees USD 0.00, you receive USD 150.00, profit USD 0.00, 0.0% of its cost\n"
+        "    With your \u201cPickup\u201d fees\n"
+    ) in output
+    assert "  You ask on Facebook Marketplace: USD 240.00\n    fees USD 0.00, " in output
+    assert "  You ask on eBay: USD 249.00\n    fees USD 32.77, " in output
+
+    # The page builds its table from the same list.
+    store = listed.store
+    ladder = price_ladder(
+        ItemPricing(store).plan("Q0001"),
+        value=ItemValues(store).current("Q0001"),
+        listings=MarketplaceListings(store).list("Q0001"),
+        offers=Offers(store).list("Q0001"),
+        profiles=FeeProfiles(store).list(),
+    )
+    assert len(ladder.rungs) == 7
+    for rung in ladder.rungs:
+        assert f"  {rung.label}: USD {rung.outcome.price_cents / 100:,.2f}\n" in output
+
+
+def test_a_target_that_no_price_can_reach_says_why(item):
+    item('fees add --name "Everything" --marketplace ebay --percent 100 --fixed 0')
+    output = item("inventory price Q0001 --fee-profile 1 --shipping-cost 0")
+    assert "Break even" not in output
+    assert "fees take" in output or "no price" in output.casefold()
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ("--asking-price lots", "asking price must be a dollar amount"),
+        ("--asking-price 20 --minimum-offer 30", "lowest offer cannot be more than the asking"),
+        ("--fee-rate 13", "enter both the fee rate and the fixed fee"),
+        ("--fee-profile nothing", "there is no fee profile nothing; add one with fees add"),
+        ("--fee-profile 1 --fee-rate 3", "use either a fee profile or your own --fee-rate"),
+    ],
+)
+def test_a_wrong_answer_changes_no_plan(item, options, message):
+    assert item.refused(f"inventory price Q0001 {options}").startswith(message)
+    assert item.refused(f"inventory price Q0009 {options}").endswith("Q0009 was not found")
+
+
+# Listings
+
+
+def test_a_listing_is_noted_repriced_and_ended(item):
+    assert item(
+        'listings add Q0001 --marketplace "Garage group" --asking-price 249 --date 2026-12-10'
+    ) == (
+        "Recorded L000001 | Q0001 | Garage group | USD 249.00 | since 2026-12-10 (5 days)\n"
+        "Still unknown: shipping the buyer pays\n"
+    )
+    assert item("listings reprice L000001 235 --date 2026-12-12") == (
+        "L000001: USD 249.00 -> USD 235.00 on 2026-12-12\n"
+    )
+    assert item("listings reprice L000001 235") == (
+        "Nothing changed: L000001 already asks USD 235.00\n"
+    )
+    item("listings edit L000001 --buyer-shipping 12 --note pictures --url https://example.com/1")
+    assert item("listings show L000001") == (
+        "L000001 | Q0001 | Garage group | USD 235.00 | since 2026-12-10 (5 days)\n"
+        "Shipping the buyer pays: USD 12.00\n"
+        "URL: https://example.com/1\n"
+        "Note: pictures\n"
+        "Prices\n"
+        "  2026-12-10 | USD 249.00\n"
+        "  2026-12-12 | USD 235.00\n"
+    )
+    ended = "L000001 | Q0001 | Garage group | USD 235.00 | 2026-12-10 to 2026-12-14 | Expired\n"
+    assert item("listings end L000001 --reason expired --date 2026-12-14") == (
+        f"Ended {ended}Q0001 is now acquired\n"
+    )
+    assert item("listings list") == "Nothing is listed.\n"
+    assert item("listings list Q0001 --all") == ended
+    assert item("listings reopen L000001").startswith("Reopened L000001 | Q0001 | Garage group |")
+    assert item.store.get("Q0001").status == "listed"
+
+
+def test_ending_one_of_two_listings_leaves_the_item_listed(listed):
+    assert "is now" not in listed("listings end L000002")
+    assert listed.store.get("Q0001").status == "listed"
+    assert listed("listings list").count("\n") == 1
+
+
+def test_a_listing_that_outlives_its_item_is_pointed_out(listed):
+    output = listed("sales record Q0001 --marketplace ebay --price 230 --buyer-shipping 12")
+    facebook = "L000002 | Q0001 | Facebook Marketplace | USD 240.00 | since 2026-12-10 (5 days)"
+    assert output.endswith(
+        f"Still online: {facebook}\n"
+        "  Take it down on Facebook Marketplace, then: listings end L000002\n"
+    )
+    assert listed("listings list") == f"{facebook} | the item is gone, take it down\n"
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ('add Q0001 --marketplace "" --asking-price 5', "marketplace is required"),
+        ("add Q0001 --marketplace mercari --asking-price lots", "asking price must be a dollar"),
+        ("add Q0001 --marketplace eBay --asking-price 5", "marketplace eBay already has active"),
+        ("add Q0009 --marketplace ebay --asking-price 5", "inventory item Q0009 was not found"),
+        ("reprice L000001 free", "asking price must be a dollar amount"),
+        ("reprice L000009 5", "listing L000009 was not found"),
+        ("end L000001 --reason gone", "end reason must be one of: ended, expired, removed"),
+        ("end L000001 --reason sold", "end reason cannot be sold; record the sale instead"),
+        ("reopen L000001", "listing L000001 is still active"),
+        ("edit L000001", "nothing to change"),
+        ("list Q0009", "inventory item Q0009 was not found"),
+    ],
+)
+def test_a_wrong_answer_changes_no_listing(listed, command, message):
+    assert listed.refused(f"listings {command}").startswith(message)
+
+
+# Offers
+
+
+def test_an_offer_is_countered_and_accepted_and_is_still_no_sale(item):
+    item("listings add Q0001 --marketplace ebay --asking-price 249 --buyer-shipping 12")
+    # The only active listing is where an offer comes from.
+    received = f"O000001 | Q0001 | eBay | USD 200.00 | received {TODAY}"
+    assert item("offers add Q0001 --amount 200 --note first") == (
+        f"Recorded {received} | open\n"
+        "At USD 200.00: what it would leave you is not known yet. 80% of the USD 249.00\n"
+        "  you ask there. No fees are set up for eBay.\n"
+        "Still unknown: selling fees on eBay, your shipping cost\n"
+    )
+    assert item("offers list") == (
+        f"{received} | open | first\n"
+        "  At USD 200.00: what it would leave you is not known yet. 80% of the USD 249.00\n"
+        "    you ask there. No fees are set up for eBay.\n"
+    )
+    assert item("offers counter O000001 230").startswith(
+        f"Recorded {received} | countered with USD 230.00 on {TODAY}\nAt USD 230.00: what "
+    )
+    assert item("offers accept O000001") == (
+        f"Recorded {received} | accepted at USD 230.00 on {TODAY}\n"
+        "Not a sale yet. Once you are paid: sales record Q0001\n"
+    )
+    assert item("offers list") == "No offer is waiting.\n"
+    assert item("offers list --all").endswith(f"accepted at USD 230.00 on {TODAY} | first\n")
+    assert "accepted at USD 230.00" in item("inventory show Q0001")
+    assert item("sales list") == "No sales found.\n"
+    assert Offers(item.store).get("O000001").listing_id == "L000001"
+
+
+def test_the_list_of_offers_says_who_has_to_answer(item):
+    for amount in (215, 220):
+        item(f"offers add Q0001 --marketplace ebay --amount {amount}")
+    item("offers counter O000001 230")
+    listed = item("offers list")
+    waiting = f"countered with USD 230.00 on {TODAY} | the buyer has not answered yet\n"
+    assert waiting in listed
+    assert f"O000002 | Q0001 | eBay | USD 220.00 | received {TODAY} | open\n" in listed
+    # Nobody answers any more once the item is gone.
+    item("inventory archive Q0001 --reason other")
+    assert item("offers list") == "No offer is waiting.\n"
+    assert "not answered" not in item("offers list --all")
+
+
+def test_an_offer_is_judged_by_the_fees_of_its_own_marketplace(item):
+    item('fees add --name "My eBay" --marketplace ebay --percent 13 --fixed 0.40')
+    item('fees add --name "My Mercari" --marketplace mercari --percent 10 --fixed 0')
+    item("inventory price Q0001 --fee-profile 1 --shipping-cost 0")
+    assert item("offers add Q0001 --amount 200 --marketplace ebay").endswith(
+        "At USD 200.00: fees USD 26.40, you receive USD 173.60, profit USD 23.60, 15.7%\n"
+        "  of its cost.\n"
+    )
+    assert item("offers add Q0001 --amount 200 --marketplace mercari").endswith(
+        "At USD 200.00: fees USD 20.00, you receive USD 180.00, profit USD 30.00, 20.0%\n"
+        "  of its cost. With your \u201cMy Mercari\u201d fees.\n"
+    )
+    assert item("offers add Q0001 --amount 200 --marketplace local").endswith(
+        "At USD 200.00: what it would leave you is not known yet. No fees are set up for\n"
+        "  Local sale.\n"
+        "Still unknown: selling fees on Local sale\n"
+    )
+
+
+def test_no_line_ends_between_a_currency_and_its_amount(item):
+    item("inventory price Q0001 --fee-rate 13 --fixed-fee 0.40 --shipping-cost 14")
+    item("inventory set-costs Q0001 --tax 9")  # so shipping is unknown, and a profit is a limit
+    for price in (95, 215, 1235):
+        item(f"offers add Q0001 --marketplace ebay --amount {price}")
+    listed = item("offers list")
+    assert "\n  At USD 215.00: fees USD 28.35, you receive USD 172.65, profit at most\n" in listed
+    assert not re.search("USD$", listed, re.MULTILINE)
+
+
+def test_an_item_whose_rebate_was_more_than_its_price_can_still_be_sold(item):
+    item("inventory expense add Q0001 --category rebate --amount 152")
+    item("inventory price Q0001 --fee-rate 0 --fixed-fee 0 --shipping-cost 0 --target-return 20")
+    assert item("offers add Q0001 --amount 5 --marketplace local").endswith(
+        "At USD 5.00: fees USD 0.00, you receive USD 5.00, profit USD 7.00.\n"
+    )
+    plan = item("inventory price Q0001")
+    assert "Cost so far: USD -2.00\n" in plan
+    assert "  Break even: USD 0.00\n    fees USD 0.00, you receive USD 0.00, " in plan
+    assert "\n  This item cost nothing, " in plan
+    assert max(map(len, plan.splitlines())) <= 80
+    assert "Realized profit: USD 7.00\n" in item(
+        "sales record Q0001 --price 5 --buyer-shipping 0 --marketplace local --fees 0 "
+        "--shipping-cost 0 --nothing-else"
+    )
+
+
+@pytest.mark.parametrize(
+    ("decision", "status"),
+    [("decline", "declined"), ("withdraw", "withdrawn"), ("expire", "expired")],
+)
+def test_every_other_decision_can_be_taken_back(item, decision, status):
+    item("offers add Q0001 --amount 200 --marketplace local")
+    assert f" | {status} on 2026-12-15\n" in item(f"offers {decision} O000001")
+    assert item("offers reopen O000001").endswith(" | open\n")
+    assert " | USD 210.00 | " in item("offers edit O000001 --amount 210")
+
+
+def test_an_offer_on_an_item_with_two_listings_needs_a_marketplace(listed):
+    message = "say where the offer came from with --marketplace or --listing"
+    assert listed.refused("offers add Q0001 --amount 200") == message
+    listed("offers add Q0001 --amount 200 --marketplace facebook")
+    listed("offers add Q0001 --amount 205 --listing L000001")
+    listed("offers add Q0001 --amount 210 --marketplace mercari")
+    assert [offer.listing_id for offer in Offers(listed.store).list("Q0001")] == [
+        "L000002",
+        "L000001",
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("add Q0001 --amount 0 --marketplace ebay", "offer amount must be more than zero"),
+        ("add Q0009 --amount 5", "inventory item Q0009 was not found"),
+        ("add Q0001 --amount 5 --listing L000009", "listing L000009 was not found"),
+        ("counter O000001 lots", "counter-offer amount must be a dollar amount"),
+        ("accept O000009", "offer O000009 was not found"),
+        ("accept O000002", "offer O000002 cannot be accepted, because O000001 is already"),
+        ("edit O000002", "nothing to change"),
+        ("list Q0009", "inventory item Q0009 was not found"),
+    ],
+)
+def test_a_wrong_answer_changes_no_offer(listed, command, message):
+    listed("offers add Q0001 --amount 200 --marketplace ebay")
+    listed("offers add Q0001 --amount 205 --marketplace ebay")
+    listed("offers accept O000001")
+    assert listed.refused(f"offers {command}").startswith(message)
+
+
+# Expected fees
+
+
+def test_published_fees_become_a_profile_of_the_owner(item):
+    assert item("fees list") == (
+        "No fee profiles yet. Published fees to start from: fees presets\n"
+    )
+    assert "ebay_no_store | eBay, no Store | checked " in item("fees presets")
+    output = item("fees copy-preset ebay_no_store")
+    [profile] = FeeProfiles(item.store).list()
+    assert output.startswith("Added fee profile\n1: eBay, no Store\nMarketplace: eBay\nFees: 13.6")
+    assert "Source: https://www.ebay.com/" in output
+    assert max(map(len, output.splitlines())) <= 80 or "https://" in output
+    assert item("fees list") == f"1 | eBay, no Store | eBay | {profile.summary}\n"
+    assert item('fees show "EBAY, no store"') == output.removeprefix("Added fee profile\n")
+
+    # Copying them again changes nothing, as on the page of the fees.
+    item("fees update 1 --percent 12")
+    assert item("fees copy-preset ebay_no_store").startswith(
+        "You have these fees already\n1: eBay, no Store\nMarketplace: eBay\nFees: 12%"
+    )
+    assert len(FeeProfiles(item.store).list()) == 1
+
+
+def test_a_profile_changes_only_where_it_is_told_to(item):
+    item('fees add --name "My eBay" --marketplace ebay --percent 13.25 --fixed 0.30 --promoted 2')
+    before = FeeProfiles(item.store).get(1).facts
+    assert (before.schedule.fixed_cents, before.schedule.promoted_bps) == (30, 200)
+    assert (before.schedule.on_buyer_shipping, before.schedule.on_sales_tax) == (True, False)
+
+    item('fees update "my ebay" --percent 12 --on-buyer-shipping no')
+    after = FeeProfiles(item.store).get(1).facts
+    assert (after.schedule.percent_bps, after.schedule.on_buyer_shipping) == (1200, False)
+    assert (after.schedule.fixed_cents, after.schedule.promoted_bps) == (30, 200)
+
+    item("inventory price Q0001 --fee-profile 1")
+    item("prospects add --title RAM --source ebay --asking-price 20")
+    BuyingPlans(item.store).save("P0001", parse_buying({"fee_profile": "1"}, currency="USD"))
+    assert item("fees list").endswith(" | used by 1 item and 1 possible purchase\n")
+    assert "\nUsed by: 1 item and 1 possible purchase\n" in item("fees show 1")
+    assert item("fees delete 1") == (
+        "Deleted fee profile 1: My eBay\n"
+        "Without fees until you choose others: 1 item and 1 possible purchase\n"
+    )
+    assert "Fees: unknown\n" in item("inventory price Q0001")
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("add --name x --marketplace ebay --percent lots --fixed 0", "marketplace percentage must"),
+        ("add --name mine --marketplace ebay --percent 1 --fixed 0", "there is already a fee"),
+        ("update Mine", "nothing to change"),
+        ("update 9 --percent 1", "there is no fee profile 9; there are: 1 (Mine)"),
+        ("delete 9", "there is no fee profile 9"),
+        ("copy-preset nothing", "there is no preset nothing; choose one of: ebay_no_store,"),
+    ],
+)
+def test_a_wrong_answer_changes_no_fees(item, command, message):
+    item("fees add --name Mine --marketplace ebay --percent 10 --fixed 0")
+    assert item.refused(f"fees {command}").startswith(message)
+
+
+def test_a_new_marketplace_name_is_kept_as_it_was_typed(item):
+    item('listings add Q0001 --marketplace "Radio Club" --asking-price 200')
+    assert MarketplaceListings(item.store).get("L000001").platform == "Radio Club"
+    assert "| Radio Club |" in item("sales record Q0001 --price 190 --buyer-shipping 0")

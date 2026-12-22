@@ -235,17 +235,31 @@ def test_cli_add_show_and_remove_cost(tmp_path, capsys):
     capsys.readouterr()
     assert main.main([*base, "show", "S000001"]) == 0
     shown = capsys.readouterr().out
-    assert "Seller revenue: USD 72.00" in shown
-    assert "Acquisition cost: -USD 15.00" in shown
-    assert "Marketplace fees: -USD 10.44" in shown
-    assert "Shipping: -USD 7.25" in shown
-    assert "Refunds: -USD 0.00" in shown
-    assert "Recorded realized profit: USD 39.31" in shown
-    assert "Reconciliation: incomplete" in shown
+    assert "Paid by the buyer: USD 72.00" in shown
+    assert "Purchase price: USD -15.00" in shown
+    assert "Marketplace fees: USD -10.44 so far" in shown
+    assert "Shipping you paid: USD -7.25 so far" in shown
+    assert "Refunds: unknown" in shown
+    assert "Provisional profit: at most USD 39.31" in shown
+    assert "Realized profit" not in shown
     assert main.main([*base, "remove-cost", "C000001"]) == 0
     removed = capsys.readouterr().out
-    assert "Removed C000001 from S000001" in removed
-    assert "The fees category is unconfirmed until you review it again" in removed
+    assert "Removed from S000001: C000001 | marketplace fees | USD -10.44" in removed
+    assert "Provisional profit: at most USD 49.75" in removed
+    assert "Still unknown: marketplace fees, " in removed
+
+
+@pytest.mark.parametrize("amount", ["abc", "", "NaN", "1e3", "12,34"])
+def test_cli_names_an_amount_that_is_no_number(tmp_path, capsys, amount):
+    database = tmp_path / "inventory.db"
+    store = InventoryStore(database)
+    sold_inventory(store)
+    options = ["--type", "refund", f"--amount={amount}"]
+    with pytest.raises(SystemExit) as stopped:
+        main.main(["sales", "--database", str(database), "add-cost", "S000001", *options])
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err == "Error: --amount must be a number such as 249.99\n"
+    assert store.list_sale_costs("S000001") == []
 
 
 def test_show_non_usd_sale_does_not_claim_profit(tmp_path, capsys):
@@ -253,8 +267,8 @@ def test_show_non_usd_sale_does_not_claim_profit(tmp_path, capsys):
     sold_inventory(InventoryStore(database), currency="EUR")
     assert main.main(["sales", "--database", str(database), "show", "S000001"]) == 0
     shown = capsys.readouterr().out
-    assert "Recorded profit: unavailable" in shown
-    assert "Recorded realized profit" not in shown
+    assert "Profit: unknown, because Flipper converts no currency" in shown
+    assert "Realized profit" not in shown and "Provisional profit" not in shown
 
 
 def test_manual_increasing_adjustment_and_reconciliation_correction(tmp_path, capsys):
@@ -279,8 +293,8 @@ def test_manual_increasing_adjustment_and_reconciliation_correction(tmp_path, ca
     capsys.readouterr()
     assert main.main([*base, "show", "S000001"]) == 0
     shown = capsys.readouterr().out
-    assert "Other adjustments credits: +USD 2.50" in shown
-    assert "Missing/unconfirmed: shipping" in shown
+    assert "Other costs and credits: USD 2.50" in shown
+    assert "Still unknown: shipping you paid" in shown
 
 
 def test_v6_migration_preserves_reducing_economics_without_inventing_confirmation(tmp_path):

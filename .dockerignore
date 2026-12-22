@@ -6,6 +6,7 @@
 !requirements.txt
 !*.py
 !backup/
+!cli/
 !collectors/
 !deals/
 !demo/
