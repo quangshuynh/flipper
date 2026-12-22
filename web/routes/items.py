@@ -32,7 +32,8 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
 from reports.history_text import history_entries
-from reports.service import inventory_report, load_sale_row, valuation_accuracy_report
+from reports.estimates import EstimateSource, compare_with_estimates
+from reports.service import inventory_report, load_sale_row
 from research.prospects import (
     PROSPECT_SOURCES,
     ProspectNotFoundError,
@@ -334,17 +335,13 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
         recent=history[:4],
         event_count=len(history),
         valuation=valuation,
-        valuation_comparison=(
-            next(
-                (
-                    result
-                    for result in valuation_accuracy_report(store).rows
-                    if result.inventory.internal_id == record.internal_id
-                ),
-                None,
-            )
-            if valuation is not None
-            else None
+        valuation_comparison=next(
+            (
+                found.comparison
+                for found in compare_with_estimates(store, [record], [sale_row] if sale_row else [])
+                if found.estimate.source is EstimateSource.ANALYSIS
+            ),
+            None,
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         came_from=Prospects(store).bought_as(record.internal_id),

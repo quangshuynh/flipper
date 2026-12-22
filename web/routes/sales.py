@@ -20,12 +20,12 @@ from inventory.store import (
 from marketplace.channels import CHANNELS, channel_key
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.pricing import ItemPricing
+from reports.estimates import compare_with_estimates
 from reports.service import (
     ProfitState,
     SaleReportRow,
     load_sale_row,
     load_sales_report,
-    valuation_accuracy_report,
 )
 from sales.corrections import REASON_MAX, SaleCorrections, parse_return_facts
 from sales.recording import (
@@ -148,7 +148,8 @@ def _show(
         entered=entered or {},
         hints=_cost_hints(store, item, sale) if editing else {},
         returns=SaleCorrections(store).list_returns(sale.sale_id),
-        valuation_row=_valuation(store, item, sale),
+        # The money of a sale that came back went back too, so it says nothing about an estimate.
+        estimated=compare_with_estimates(store, [item], [row]) if sale.is_open else (),
         linked_snapshots=store.list_research_snapshots(sale.inventory_id),
         **context,
     )
@@ -181,20 +182,6 @@ def _cost_hints(store: InventoryStore, item: InventoryRecord, sale: SaleRecord) 
 
 def _whole_cents(amount: Decimal) -> int:
     return int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
-
-
-def _valuation(store: InventoryStore, item: InventoryRecord, sale: SaleRecord):
-    """The estimate saved before the sale beside its result. A voided sale has no result."""
-    if sale.voided or store.baseline_valuation(item.inventory_id) is None:
-        return None
-    return next(
-        (
-            result
-            for result in valuation_accuracy_report(store).rows
-            if result.inventory.internal_id == item.internal_id
-        ),
-        None,
-    )
 
 
 @router.get("/sales/{sale_id}", response_class=HTMLResponse)

@@ -507,7 +507,7 @@ def _estimated(store, estimate, cents):
 
 def test_estimates_are_compared_with_what_buyers_paid(browser, store):
     sell(store, add(store, "Never estimated", "100"), "2026-12-01", 15000)
-    assert "No sold item has such an estimate yet" in browser.get("/insights").text
+    assert "No sold item had an estimate from before its sale yet" in browser.get("/insights").text
 
     _estimated(store, "200", 19000)
     assert (

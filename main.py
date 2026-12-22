@@ -80,12 +80,12 @@ from inventory.store import (
 )
 from notifier.discord_notifier import send_deal_to_discord
 from reports.csv_export import EXPORTS
+from reports.estimates import valuation_accuracy_report
 from reports.service import (
     build_summary_report,
     inventory_report,
     load_sale_row,
     load_sales_report,
-    valuation_accuracy_report,
 )
 from storage_config import StorageConfigurationError, resolve_storage
 from utils.dedupe import init_db, has_seen, mark_seen
@@ -1453,7 +1453,7 @@ def _print_summary_report(report, *, start, end) -> None:
 def _print_valuation_report(report) -> None:
     print("Valuation Accuracy Report")
     if not report.rows:
-        print("No baseline valuation snapshots found.")
+        print("No sold item had an estimate from before its sale yet.")
     for row in report.rows:
         comparison = row.comparison
         if comparison is None:
@@ -1466,6 +1466,7 @@ def _print_valuation_report(report) -> None:
             f"{_report_money(comparison.currency, comparison.actual_gross)} | resale error: "
             f"{_report_money(comparison.currency, comparison.resale_error)}"
         )
+        print(f"  {row.estimate.label}, {row.estimate.made_on}")
         if comparison.fully_reconciled_actual_profit is not None:
             reconciled_profit = _report_money(
                 comparison.currency, comparison.fully_reconciled_actual_profit

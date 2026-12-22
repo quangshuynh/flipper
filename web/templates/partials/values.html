@@ -2,6 +2,9 @@
 
 {% macro unknown(text='Unknown') %}<span class="unknown-value">{{ text }}</span>{% endmacro %}
 
+{# How far the price that a buyer paid was from the expected one. #}
+{% macro off_by(found) %}{% if found.resale_error %}<span class="nowrap">{{ found.absolute_resale_error|money(found.currency) }}</span> {{ 'less' if found.resale_error < 0 else 'more' }}{% if found.resale_percentage_error is not none %}<small>{{ found.resale_percentage_error|abs|percent }}</small>{% endif %}{% else %}The same{% endif %}{% endmacro %}
+
 {% macro usd(amount, missing='Unknown') %}{% if amount is none %}{{ unknown(missing) }}{% else %}{{ amount|money }}{% endif %}{% endmacro %}
 
 {% macro cents(amount, missing='Unknown') %}{% if amount is none %}{{ unknown(missing) }}{% else %}{{ amount|cents }}{% endif %}{% endmacro %}

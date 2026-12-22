@@ -11,12 +11,12 @@ from inventory.costs import CostLedger, ExpenseNotFoundError, PurchaseCosts, par
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore
+from reports.estimates import valuation_accuracy_report
 from reports.service import (
     ProfitState,
     historical_insights,
     load_sale_row,
     load_sales_report,
-    valuation_accuracy_report,
 )
 from tests.schema_helpers import database_at_version
 from tests.web_client import local_client

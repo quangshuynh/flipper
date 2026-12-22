@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import main
 from inventory.store import InventoryNotFoundError, InventoryStore
-from reports.service import valuation_accuracy_report
+from reports.estimates import valuation_accuracy_report
 from valuations import compare_valuation_to_sale
 from web.app import app
 from tests.web_client import local_client
@@ -263,7 +263,7 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     assert "Estimate vs actual" in detail
     assert "incomplete" in detail
     insights = re.sub(r"<[^>]+>", "", client.get("/insights").text)
-    assert "One sold item had an estimate from when you bought it" in insights
+    assert "One sold item had an estimate from before its sale" in insights
     assert "to sell for USD 100.10, and the buyer paid USD 110.10" in insights
     assert "That is USD 10.00 more, or 10.0%" in insights
     # The page can speak of "the buyer", but nothing about who that is can be stored with a sale.

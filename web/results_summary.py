@@ -13,11 +13,11 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from reports.estimates import ValuationAccuracyReport
 from reports.portfolio import DEFAULT_MONTHS, STALE_VALUE_DAYS, MonthResult, Portfolio, StockValue
 from reports.service import (
     HistoricalInsightGroup,
     SaleReportRow,
-    ValuationAccuracyReport,
     utc_date,
 )
 from web.context import money
@@ -282,7 +282,7 @@ def _time_to_sell(sold: HistoricalInsightGroup) -> tuple[Figure, Figure]:
 
 
 def estimate_figures(found: ValuationAccuracyReport) -> tuple[Figure, ...]:
-    """How far the estimates that were saved with a purchase were off, for two sales or more."""
+    """How far the estimates from before a sale were off, for two sales or more."""
     mixed = "More than one currency"
     off, middle, average = (
         found.average_absolute_resale_error,

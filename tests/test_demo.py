@@ -38,7 +38,8 @@ from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
 from reports.portfolio import load_portfolio
 from reports.records_check import Finding, RecordsCheck, Severity, check_records
-from reports.service import ProfitState, load_sales_report, valuation_accuracy_report
+from reports.estimates import EstimateSource, valuation_accuracy_report
+from reports.service import ProfitState, load_sales_report
 from research.buying_plan import BuyingPlans
 from research.estimate import Confidence
 from research.evidence import Comparables
@@ -127,10 +128,13 @@ def test_every_kind_of_result_occurs(store):
     assert store.get(returned.inventory_id).status == "listed"
 
 
-def test_one_sale_can_be_compared_with_what_the_analyzer_expected(store):
-    [row] = valuation_accuracy_report(store).rows
-    assert row.sale.sale_id == "S000006"
-    assert row.comparison.absolute_resale_error == 37
+def test_sales_can_be_compared_with_every_kind_of_estimate(store):
+    rows = {row.sale.sale_id: row for row in valuation_accuracy_report(store).rows if row.sale}
+    sources = {number: row.estimate.source for number, row in rows.items()}
+    assert set(sources.values()) == set(EstimateSource)
+    assert (sources["S000004"], sources["S000006"]) == ("plan", "analysis")
+    assert rows["S000004"].comparison.resale_error == -25
+    assert rows["S000006"].comparison.resale_error == -37
 
 
 def test_costs_are_complete_partly_unknown_or_unknown(store, items):

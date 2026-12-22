@@ -20,10 +20,8 @@ from inventory.store import (
     InventoryStore,
     SaleCostRecord,
     SaleRecord,
-    ValuationSnapshot,
 )
 from sales.economics import EconomicComponent, SaleEconomics, calculate_sale_economics
-from valuations import ValuationComparison, compare_valuation_to_sale
 
 ACTIVE_INVENTORY_STATUSES = frozenset({"acquired", "listed"})
 # A returned item is back in stock at its full cost, so none of that cost belongs to the sale.
@@ -209,25 +207,6 @@ class HistoricalInsights:
     by_source: tuple[HistoricalInsightGroup, ...]
     by_category: tuple[HistoricalInsightGroup, ...]
     by_currency: tuple[SalesTotals, ...]
-
-
-@dataclass(frozen=True)
-class ValuationReportRow:
-    inventory: InventoryRecord
-    baseline: ValuationSnapshot
-    sale: SaleRecord | None
-    reconciliation_state: str | None
-    comparison: ValuationComparison | None
-
-
-@dataclass(frozen=True)
-class ValuationAccuracyReport:
-    rows: tuple[ValuationReportRow, ...]
-    comparable_count: int
-    average_absolute_resale_error: Decimal | None
-    median_resale_error: Decimal | None
-    average_percentage_error: Decimal | None
-    aggregate_currency: str | None
 
 
 def utc_date(value: str) -> date:
@@ -663,61 +642,4 @@ def historical_insights(
         by_source=grouped(source_rows),
         by_category=grouped(category_rows),
         by_currency=sales_totals(report.rows),
-    )
-
-
-def valuation_accuracy_report(store: InventoryStore) -> ValuationAccuracyReport:
-    """Compare immutable baseline valuations with compatible durable sale results."""
-    inventory = store.list()
-    inventory_by_internal = {item.internal_id: item for item in inventory}
-    sale_rows = {
-        row.sale.inventory_internal_id: row
-        for row in load_sales_report(store).rows
-        if row.sale.is_open
-    }
-    rows: list[ValuationReportRow] = []
-    for baseline in (item for item in store.list_valuation_snapshots() if item.is_baseline):
-        item = inventory_by_internal[baseline.inventory_internal_id]
-        sale_row = sale_rows.get(item.internal_id)
-        sale = sale_row.sale if sale_row else None
-        state = sale_row.reconciliation_state if sale_row else None
-        comparison = None
-        if sale_row is not None:
-            economics = sale_row.economics
-            comparison = compare_valuation_to_sale(
-                estimated_resale=baseline.expected_resale_value,
-                estimated_profit=baseline.estimated_gross_profit,
-                estimate_currency=baseline.currency,
-                actual_gross=sale_row.sale.gross_amount,
-                sale_currency=sale_row.sale.currency,
-                recorded_actual_profit=(economics.recorded_profit if economics else None),
-                fully_reconciled=sale_row.profit_state is ProfitState.REALIZED,
-            )
-        rows.append(ValuationReportRow(item, baseline, sale, state, comparison))
-    comparisons = [row.comparison for row in rows if row.comparison is not None]
-    percentages = [
-        value.resale_percentage_error
-        for value in comparisons
-        if value.resale_percentage_error is not None
-    ]
-    currencies = {value.currency for value in comparisons}
-    aggregate_currency = next(iter(currencies)) if len(currencies) == 1 else None
-    return ValuationAccuracyReport(
-        rows=tuple(rows),
-        comparable_count=len(comparisons),
-        average_absolute_resale_error=(
-            sum((value.absolute_resale_error for value in comparisons), Decimal(0))
-            / len(comparisons)
-            if comparisons and aggregate_currency is not None
-            else None
-        ),
-        median_resale_error=(
-            Decimal(str(median([value.resale_error for value in comparisons])))
-            if comparisons and aggregate_currency is not None
-            else None
-        ),
-        average_percentage_error=(
-            sum(percentages, Decimal(0)) / len(percentages) if percentages else None
-        ),
-        aggregate_currency=aggregate_currency,
     )

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -224,6 +225,17 @@ class ItemValues:
                 (item["internal_id"],),
             ).fetchall()
         return [_value(row) for row in rows]
+
+    def by_item(self) -> dict[int, list[ValueRecord]]:
+        """Return every value of every item, newest first, by the item's internal id."""
+        with self._store.reading() as connection:
+            rows = connection.execute(
+                f"{_VALUE_SELECT} ORDER BY market_values.internal_id DESC"
+            ).fetchall()
+        found: dict[int, list[ValueRecord]] = defaultdict(list)
+        for row in rows:
+            found[row["inventory_internal_id"]].append(_value(row))
+        return dict(found)
 
     def current_by_item(self) -> dict[int, ValueRecord]:
         """Return the current value of every item that has one, by the item's internal id."""

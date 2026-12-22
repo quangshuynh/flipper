@@ -7,13 +7,9 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
+from reports.estimates import valuation_accuracy_report
 from reports.portfolio import DEFAULT_MONTHS, MonthResult, build_portfolio
-from reports.service import (
-    historical_insights,
-    inventory_report,
-    load_sales_report,
-    valuation_accuracy_report,
-)
+from reports.service import historical_insights, inventory_report, load_sales_report
 from research.values import ItemValues
 from web.context import local_today, open_store, redirect, render, today
 from web.month_chart import month_chart
@@ -105,6 +101,11 @@ def insights_page(request: Request, range: str = "all"):
         confirmed=sales.reconciliation_counts,
         unfinished=sum(bool(row.unknown_costs) for row in sales.rows),
         valuations=valuations,
+        compared=sorted(
+            (row for row in valuations.rows if row.comparison is not None),
+            key=lambda row: (row.sale.sold_at, row.sale.internal_id),
+            reverse=True,
+        ),
         estimates=estimate_figures(valuations),
         insights=insights,
         typical=typical_figures(insights.overall),

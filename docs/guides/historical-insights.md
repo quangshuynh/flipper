@@ -49,10 +49,18 @@ once you confirm or enter them.
 
 ## How good your estimates were
 
-This compares the resale value that was estimated when you bought an item with what its buyer paid.
-`python main.py acquire` saves such an estimate together with the purchase, and
-`python main.py inventory attach-valuation` adds one to an item that you already have. The first
-estimate of an item is the one that counts. Values from the **Research** tab are not compared here.
+This compares what you expected something to sell for with what its buyer paid. An item can have
+more than one estimate, and the first of these that exists counts:
+
+1. The analysis saved with the purchase. `python main.py acquire` saves one, and
+   `python main.py inventory attach-valuation` adds one to an item that you already have.
+2. The expected selling price of the possible purchase that the item was.
+3. The last value that you noted on its **Research** tab before the sale. A value from the day of
+   the sale still counts, and one from a later day does not.
+
+Only an estimate in the currency of the sale can be compared, because nothing is ever converted. A
+sale that came back is left out. Open the list below the numbers to see every sale beside its
+estimate and where that came from. The page of a sale shows the same comparison.
 
 **Off by, on average** ignores the direction of the errors. **In the middle** and **On average** say
 whether the estimates were too high or too low. Errors in both directions cancel out there, so

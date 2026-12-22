@@ -142,7 +142,8 @@ python main.py reports --database data/demo/inventory.db sales
 python main.py reports --database data/demo/inventory.db valuation
 ```
 
-`valuation` compares what the PC analyzer expected for the computer Q0006 with what it was sold for.
+`valuation` compares what four of the items were expected to sell for with what their buyers paid,
+and says where each estimate came from.
 
 ## In the web app
 
