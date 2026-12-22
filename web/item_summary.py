@@ -13,6 +13,7 @@ from datetime import date
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
 from inventory.store import InventoryRecord
+from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.pricing import PricingPlan
 from reports.portfolio import STALE_VALUE_DAYS
@@ -41,8 +42,13 @@ def item_figures(
     listings: Sequence[ListingRecord],
     sale: SaleReportRow | None,
     today: date,
+    profiles: Sequence[FeeProfile] = (),
 ) -> tuple[Figure, ...]:
-    """Choose the figures that matter for where the item stands."""
+    """Choose the figures that matter for where the item stands.
+
+    ``profiles`` are the owner's fees, for an item that is listed on another marketplace than the
+    one it was planned for.
+    """
     page = f"/inventory/{record.inventory_id}"
     paid = _paid(record, page)
     if record.status == "sold":
@@ -50,7 +56,10 @@ def item_figures(
     if record.status == "archived":
         return (paid, *_archived(record, page))
     active = [listing for listing in listings if listing.active]
-    price = active[0].asking_price_cents if active else plan.inputs.asking_price_cents
+    price = plan.inputs.asking_price_cents
+    if active:
+        price = active[0].asking_price_cents
+        plan = plan.on_marketplace(active[0].platform, profiles)
     return (
         paid,
         _worth(value, page, today),
@@ -65,8 +74,10 @@ def _paid(record: InventoryRecord, page: str) -> Figure:
         return Figure("You paid", "", "Add the price to see any profit", f"{page}/costs", "Unknown")
     if basis.missing:
         note = f"Still unknown: {', '.join(basis.missing)}"
-    elif basis.recorded != basis.purchase_price:
+    elif basis.recorded > basis.purchase_price:
         note = f"{money(basis.purchase_price)} plus what was added to it"
+    elif basis.recorded < basis.purchase_price:
+        note = f"{money(basis.purchase_price)} less what you got back"
     else:
         note = "Everything recorded so far"
     return Figure("You paid", money(basis.recorded), note, f"{page}/costs")

@@ -26,6 +26,7 @@ from inventory.store import (
     InventoryRecord,
     InventoryStore,
 )
+from marketplace.fee_profiles import FeeProfiles
 from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -278,7 +279,13 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
             today=today(),
         ),
         figures=item_figures(
-            record, plan=plan, value=value, listings=listings, sale=sale_row, today=today()
+            record,
+            plan=plan,
+            value=value,
+            listings=listings,
+            sale=sale_row,
+            today=today(),
+            profiles=FeeProfiles(store).list(),
         ),
         details=details,
         specifications=_specifications(details),

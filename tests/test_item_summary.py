@@ -11,6 +11,7 @@ from inventory.details import ItemDetailsRepository, parse_details, same_product
 from inventory.events import ItemHistory
 from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
+from marketplace.fee_profiles import FeeProfiles
 from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -53,6 +54,7 @@ def _facts(store, number="Q0001"):
         "sale": row,
         "today": TODAY,
     }
+    figures = item_figures(record, profiles=FeeProfiles(store).list(), **shared)
     step = next_step(
         record,
         details=ItemDetailsRepository(store).get(number),
@@ -60,7 +62,7 @@ def _facts(store, number="Q0001"):
         has_listing_text=bool(ListingTexts(store).by_platform(number)),
         **shared,
     )
-    return item_figures(record, **shared), step
+    return figures, step
 
 
 def _figure(store, question, number="Q0001"):
@@ -161,6 +163,43 @@ def test_figures_never_show_a_number_that_depends_on_something_unknown(store):
     assert earn.amount == "USD 55.00"
     assert earn.note == "At most. Still unknown: purchase tax"
     assert _figure(store, "You paid").note == "Still unknown: purchase tax"
+
+
+def test_an_item_listed_elsewhere_is_judged_by_the_fees_that_are_charged_there(store):
+    _add(store)
+    ebay = FeeProfiles(store).from_preset("ebay_no_store")
+    FeeProfiles(store).from_preset("local_cash")
+    plan = {
+        "asking_price": "700",
+        "fee_profile": str(ebay.internal_id),
+        "shipping_cost": "0",
+        **NO_EXTRAS,
+    }
+    ItemPricing(store).save("Q0001", parse_pricing(plan))
+    assert _figure(store, "You would earn").amount == "USD 36.78"
+
+    listings = MarketplaceListings(store)
+    listings.start("Q0001", platform="local", asking_price="700", listed_on="2026-12-21")
+    assert _figure(store, "You would earn").amount == "USD 140.00"
+
+    # Nobody entered what Mercari charges, so there is no result to show.
+    listings.end("L000001", reason="ended", ended_on="2026-12-21")
+    listings.start("Q0001", platform="mercari", asking_price="700", listed_on="2026-12-21")
+    assert _figure(store, "You would earn").missing == "Not known yet"
+
+
+def test_what_was_paid_says_which_way_later_costs_and_refunds_moved_it(store):
+    _add(store)
+    assert _figure(store, "You paid").note == "Everything recorded so far"
+
+    ledger = CostLedger(store)
+    ledger.add_expense("Q0001", category="rebate", amount="25", incurred_on="2026-12-20")
+    paid = _figure(store, "You paid")
+    assert (paid.amount, paid.note) == ("USD 535.00", "USD 560.00 less what you got back")
+
+    ledger.add_expense("Q0001", category="repair", amount="40", incurred_on="2026-12-21")
+    paid = _figure(store, "You paid")
+    assert (paid.amount, paid.note) == ("USD 575.00", "USD 560.00 plus what was added to it")
 
 
 def test_a_price_below_cost_is_worded_as_a_loss(store):
