@@ -18,6 +18,7 @@ from marketplace.assistant import (
     photo_checklist,
     suggest_title,
     text_problems,
+    undisclosed,
 )
 from marketplace.channels import CHANNELS
 from marketplace.platforms import PLATFORMS, UnknownPlatformError, platform
@@ -565,7 +566,7 @@ def test_absence_of_flaws_is_said_only_when_it_is_recorded(defects, sentence):
     assert "Flaws" not in _body(recorded)
     assert "flaws" not in _body(unknown).casefold()
     assert sentence not in _body(replace(DEAD_PSU, defects=defects))  # it is sold as broken
-    assert _found(unknown, "No flaws are recorded.") == ["advice condition"]
+    assert _found(unknown, "No flaws are recorded.") == ["advice flaws"]
 
 
 def test_own_words_are_used_as_written():
@@ -728,7 +729,7 @@ def test_bare_record_is_told_what_is_missing(marketplace):
     required = {check.field for check in found if check.severity == "required"}
     severities = [check.severity for check in found]
 
-    assert {"condition", "price"} <= required <= {"condition", "price", "photos"}
+    assert required == {"condition", "price"}
     assert {"accessories", "details", "photos", "warranty"} <= {check.field for check in found}
     assert severities == sorted(severities, reverse=True)  # "required" comes before "advice"
 
@@ -786,14 +787,14 @@ def test_record_that_contradicts_its_condition_is_reported(category, condition, 
     ("facts", "check", "text"),
     [
         (replace(RYZEN, asking_price_cents=None), "required price", "Set an asking price."),
-        (replace(RYZEN, photo_count=0), "required photos", "Add photos of this item"),
+        (replace(RYZEN, photo_count=0), "advice photos", "Take photos of this very item"),
         (_with(GAMING_PC, locks_removed=False), "required details", "Remove the account and BIOS"),
         (
             replace(RYZEN, included=("Stock Cooler",)),
             "required accessories",
             '"Stock Cooler" is listed as included and as missing.',
         ),
-        (replace(DEAD_PSU, defects="None"), "required condition", "Describe what is wrong"),
+        (replace(DEAD_PSU, defects="None"), "required flaws", "Describe what is wrong"),
         (replace(RYZEN, description="Text me: 555-867-5309"), "required text", "a phone number"),
         (UNTESTED_RYZEN, "advice condition", "The text says that it is not tested."),
         (
@@ -802,13 +803,13 @@ def test_record_that_contradicts_its_condition_is_reported(category, condition, 
             "your own words mention testing or working",
         ),
         (replace(RYZEN, condition_notes=""), "advice condition", "Add condition notes"),
-        (replace(RYZEN, cosmetic_grade="poor"), "advice condition", "Describe the wear"),
+        (replace(RYZEN, cosmetic_grade="poor"), "advice flaws", "Describe the wear"),
         (replace(RTX_4080, cosmetic_grade="like_new"), "advice condition", "but with a flaw"),
         (replace(RYZEN, missing=()), "advice accessories", "Nothing is recorded as included"),
         (replace(RTX_4080, warranty=""), "advice warranty", "No warranty is recorded."),
         (replace(RYZEN, model=""), "advice details", "Add the model"),
         (_with(RYZEN, socket=None), "advice details", "Not recorded: Socket."),
-        (_with(SAMSUNG_9100, health_percent=None), "advice details", "Record health"),
+        (_with(SAMSUNG_9100, health_percent=None), "advice test", "Record health"),
     ],
 )
 def test_checks_say_what_to_fix_and_where(facts, check, text):
@@ -825,12 +826,10 @@ def test_only_details_that_the_type_can_have_are_asked_for():
 
 
 def test_checks_know_what_each_marketplace_insists_on():
-    without_photos = replace(RYZEN, photo_count=0, buyer_shipping_cents=None)
+    without_shipping = replace(RYZEN, buyer_shipping_cents=None)
 
-    assert _found(without_photos, "Add photos", "mercari") == ["required photos"]
-    assert _found(without_photos, "Add photos", "plain") == ["advice photos"]
-    assert _found(without_photos, "includes shipping", "ebay") == []
-    assert _found(without_photos, "includes shipping", "hardwareswap") == ["required price"]
+    assert _found(without_shipping, "includes shipping", "ebay") == []
+    assert _found(without_shipping, "includes shipping", "hardwareswap") == ["required price"]
     assert _found(RYZEN, "video timestamp", "hardwareswap") == []
     assert _found(RTX_4080, "video timestamp", "hardwareswap") == ["advice photos"]
     assert _found(RTX_4080, "video timestamp", "ebay") == []
@@ -971,6 +970,59 @@ def test_ordinary_text_is_not_mistaken_for_contact_details(text):
     assert text_problems("Title", text, EBAY) == ()
 
 
+@every_platform
+@pytest.mark.parametrize("facts", (RTX_4080, RYZEN, SAMSUNG_9100, GAMING_PC, DEAD_PSU))
+def test_written_text_discloses_everything(facts, marketplace):
+    draft = compose(facts, marketplace)
+    assert undisclosed(facts, draft.title, draft.body) == ()
+
+
+def test_edited_text_that_drops_a_flaw_is_noticed():
+    only_one = "RTX 4080 with a light scratch on the backplate. Works well."
+    assert undisclosed(RTX_4080, "RTX 4080", only_one) == (
+        "The text does not mention this flaw: One clip on the fan shroud is broken. The shroud"
+        " still sits firmly.",
+    )
+    assert len(undisclosed(RTX_4080, "RTX 4080", "Works well.")) == 2
+
+
+@pytest.mark.parametrize(
+    ("key", "sentence", "enough"),
+    [
+        ("used_for_mining", "Was used for mining.", "It mined for a year."),
+        ("opened_or_repasted", "Has been opened or repasted.", "I replaced the thermal paste."),
+        ("overclocked", "Has been overclocked or used with PBO.", "Ran with PBO on."),
+    ],
+)
+def test_edited_text_that_drops_the_past_of_an_item_is_noticed(key, sentence, enough):
+    category = "cpu" if key == "overclocked" else "gpu"
+    facts = ListingFacts("Part", category, attributes={key: True}, condition="used_tested")
+    text = "Was used for two years. Works well."
+
+    assert undisclosed(facts, "Part", text) == (f"The text does not say this: {sentence}",)
+    assert undisclosed(facts, "Part", f"{text} {enough}") == ()
+    assert undisclosed(replace(facts, attributes={key: False}), "Part", text) == ()
+
+
+def test_flaw_in_other_words_counts_as_disclosed():
+    text = "The front USB-C connector does not work, everything else does."
+    assert undisclosed(GAMING_PC, "Gaming PC", text) == ()
+
+
+@pytest.mark.parametrize(
+    ("condition", "problem", "enough"),
+    [
+        ("for_parts", "The item is for parts, but the text does not say so.", "Sold as parts."),
+        ("used_untested", "The item is not tested, but the text does not say so.", "Not tested."),
+    ],
+)
+def test_condition_that_a_buyer_must_know_is_missed(condition, problem, enough):
+    facts = replace(RYZEN, condition=condition, attributes={})
+    assert undisclosed(facts, "Ryzen 7 7700X", "A processor.") == (problem,)
+    assert undisclosed(facts, "Ryzen 7 7700X", enough) == ()
+    assert undisclosed(replace(facts, condition="used_tested"), "Ryzen 7 7700X", "") == ()
+
+
 # --- Private values and random records ------------------------------------------------------------
 
 PRIVATE = {
@@ -1069,6 +1121,7 @@ def test_every_category_composes_on_every_platform(spec, marketplace):
 
         assert 0 < len(draft.title) <= (marketplace.title_limit or 300)
         assert facts.condition != "for_parts" or "for parts" in draft.title.casefold()
+        assert undisclosed(facts, draft.title, draft.body) == ()
         if marketplace.body_limit and len(draft.body) > marketplace.body_limit:
             assert "Specifications" not in draft.body
             assert _found(facts, "The text has", marketplace.key) == ["required text"]

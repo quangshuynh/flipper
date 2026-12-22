@@ -116,6 +116,8 @@ CONTENT_SECURITY_POLICY = (
     "default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+# The listing text is the only page with a script. It copies the text and counts its characters.
+_PAGE_WITH_SCRIPT = re.compile(r"/inventory/[^/]+/listing")
 HSTS_VALUE = "max-age=31536000"
 _HOSTNAME = re.compile(
     r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
@@ -499,7 +501,16 @@ def clear_session_cookie(response: Response, config: WebSecurityConfig) -> None:
     )
 
 
-def apply_security_headers(response: Response, config: WebSecurityConfig, access: Access) -> None:
+def content_security_policy(path: str) -> str:
+    """The policy of a page. Only a page on the list may load Flipper's own script files."""
+    if _PAGE_WITH_SCRIPT.fullmatch(path):
+        return f"{CONTENT_SECURITY_POLICY}; script-src 'self'"
+    return CONTENT_SECURITY_POLICY
+
+
+def apply_security_headers(
+    response: Response, config: WebSecurityConfig, access: Access, path: str
+) -> None:
     headers = response.headers
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "same-origin"
@@ -507,7 +518,7 @@ def apply_security_headers(response: Response, config: WebSecurityConfig, access
     headers["Cross-Origin-Opener-Policy"] = "same-origin"
     headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
     if headers.get("content-type", "").startswith("text/html"):
-        headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        headers["Content-Security-Policy"] = content_security_policy(path)
     if config.hosted:
         headers["Strict-Transport-Security"] = HSTS_VALUE
     if access is not Access.STATIC:
@@ -606,28 +617,29 @@ async def security_middleware(request: Request, call_next):
 
     host = request_host(request)
     method = request.method.upper()
-    access = classify(method, request.url.path)
+    path = request.url.path
+    access = classify(method, path)
     if not config.allows_host(host):
         response = _reject(400, "Invalid host header.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
     if not config.auth_required and not _is_loopback_peer(request):
         response = _reject(403, "This Flipper instance only accepts requests from this computer.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
     if config.lan and not _is_private_peer(request):
         response = _reject(403, "This Flipper instance only accepts private-network requests.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     if access is Access.PUBLIC:
         response = await call_next(request)
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     if method not in SAFE_METHODS and not same_origin_request(request, config):
         response = _reject(403, "Cross-origin request rejected. No changes were made.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     session = None
@@ -641,7 +653,7 @@ async def security_middleware(request: Request, call_next):
                 response = login_redirect(request)
             else:
                 response = _reject(401, "Sign in required. No changes were made.")
-            apply_security_headers(response, config, access)
+            apply_security_headers(response, config, access, path)
             return response
 
     response = await call_next(request)
@@ -649,9 +661,9 @@ async def security_middleware(request: Request, call_next):
         session is not None
         and codec is not None
         and access is Access.PRIVATE
-        and request.url.path != LOGOUT_PATH
+        and path != LOGOUT_PATH
         and codec.needs_refresh(session)
     ):
         set_session_cookie(response, config, codec, codec.touch(session))
-    apply_security_headers(response, config, access)
+    apply_security_headers(response, config, access, path)
     return response

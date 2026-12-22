@@ -110,8 +110,13 @@ def test_sign_out_remains_a_post_form():
 
 
 def test_templates_add_no_inline_script_or_event_handler():
+    # One page loads one script file, which copies a listing text. Nothing else needs a script.
+    listing_script = "<script src=\"{{ asset('listing.js') }}\" defer></script>"
     for template in (WEB / "templates").rglob("*.html"):
         text = template.read_text(encoding="utf-8")
+        if template.name == "listing.html":
+            assert text.count(listing_script) == 1
+            text = text.replace(listing_script, "")
         assert "<script" not in text.lower(), template.name
         assert not re.search(r"\son[a-z]+\s*=", text, re.I), template.name
         assert 'style="' not in text, template.name

@@ -160,29 +160,31 @@ def test_a_target_return_on_a_free_item_is_explained(store, pricing):
 # --- Saving ---
 
 
-def test_saving_prices_keeps_the_listing_text_and_the_other_way_round(store, pricing):
-    store.save_listing_draft(
-        "Q0001",
-        title="OptiPlex 7050",
-        description="Tested.",
-        condition="used",
-        defects="Scuff",
-        asking_price="150",
-        fee_rate_percent="13.25",
-    )
+def test_prices_from_an_old_listing_draft_are_used_and_its_text_is_kept(store, pricing):
+    with store.transaction() as connection:
+        connection.execute(
+            """INSERT INTO listing_drafts (
+                inventory_internal_id, title, description, condition, defects,
+                asking_price_cents, fee_rate_bps, updated_at
+            ) VALUES (
+                1, 'OptiPlex 7050', 'Tested.', 'used', 'Scuff', 15000, 1325, '2026-09-05T10:00:00Z'
+            )"""
+        )
     assert pricing.inputs("Q0001").asking_price_cents == 15000
     assert pricing.inputs("Q0001").own_rate_bps == 1325
 
     pricing.save("Q0001", OWN_FEES)
 
-    draft = store.get_listing_draft("Q0001")
-    assert (draft.title, draft.description, draft.condition, draft.defects) == (
+    assert pricing.inputs("Q0001").asking_price_cents == 11999
+    with store.reading() as connection:
+        draft = connection.execute("SELECT * FROM listing_drafts").fetchone()
+    assert (draft["title"], draft["description"], draft["condition"], draft["defects"]) == (
         "OptiPlex 7050",
         "Tested.",
         "used",
         "Scuff",
     )
-    assert (draft.asking_price_cents, draft.shipping_cost_cents) == (11999, 1200)
+    assert (draft["asking_price_cents"], draft["shipping_cost_cents"]) == (11999, 1200)
 
 
 def test_unknown_and_zero_stay_different_after_saving(pricing):

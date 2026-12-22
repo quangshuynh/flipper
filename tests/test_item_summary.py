@@ -11,6 +11,7 @@ from inventory.details import ItemDetailsRepository, parse_details, same_product
 from inventory.events import ItemHistory
 from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
+from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing, parse_pricing
@@ -52,12 +53,11 @@ def _facts(store, number="Q0001"):
         "sale": row,
         "today": TODAY,
     }
-    draft = store.get_listing_draft(number)
     step = next_step(
         record,
         details=ItemDetailsRepository(store).get(number),
         offers=Offers(store).list(number),
-        has_listing_text=draft is not None and bool(draft.title or draft.description),
+        has_listing_text=bool(ListingTexts(store).by_platform(number)),
         **shared,
     )
     return item_figures(record, **shared), step

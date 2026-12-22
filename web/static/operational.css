@@ -101,32 +101,14 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(min-width:901px) and (pointer:fine){.button.small{min-height:34px;padding:.3rem .8rem;font-size:.82rem}}
 
 /* Inventory */
-.inventory-head{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-bottom:.8rem}
-.inventory-head h2{flex:1 1 20rem;margin:0;font:900 clamp(1.3rem,2.2vw,1.75rem)/1.15 var(--font-display);letter-spacing:-.02em}
+
+/* Pictures stored with an item */
 .inventory-photo-lead{display:block;margin:0 0 .9rem}
 .inventory-photo-lead img{display:block;width:100%;max-height:240px;object-fit:cover;border:var(--stroke) solid var(--line);border-radius:var(--radius-sm);background:var(--paper-2)}
-
-/* Quick Listing Prep */
-.prep-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:1rem;align-items:start}
-.prep-layout>.panel,.prep-side>.panel{margin-bottom:1rem}
-.prep-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:.6rem}
-.prep-photos a{display:block}
-.prep-photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border:var(--stroke) solid var(--line);border-radius:var(--radius-xs);background:var(--paper-2)}
-.prep-form{display:grid;gap:.9rem}
-.prep-form label{display:grid;gap:.3rem;color:var(--ink-2);font-size:.8rem;font-weight:750}
-.prep-form textarea{min-height:12rem;line-height:1.5}
-.prep-form .field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.7rem}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));gap:.6rem}
+.photos a{display:block}
+.photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border:var(--stroke) solid var(--line);border-radius:var(--radius-xs);background:var(--paper-2)}
 .field-hint{color:var(--muted);font-size:.76rem;font-weight:500}
-.field-count{justify-self:end;color:var(--muted);font-size:.74rem;font-weight:700}
-.prep-tag{display:inline-block;margin-left:.3rem;padding:0 .45rem;border:1px solid var(--line);border-radius:var(--pill);background:var(--paper);color:var(--ink-2);font-size:.66rem;font-weight:850;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle}
-.prep-tag.user{background:var(--sky)}.prep-tag.estimate{background:var(--provisional-soft)}.prep-tag.fact{background:var(--profit-soft)}
-.prep-copy{display:grid;gap:.5rem}
-.prep-copy textarea{width:100%;min-height:5rem;background:var(--paper-2);font-family:var(--font-body)}
-.prep-copy textarea[name=copy_title]{min-height:3.2rem}
-.prep-evidence{margin:0}
-.prep-proceeds dd strong{font:900 1.25rem/1.1 var(--font-display)}
-.prep-limit{padding:.85rem 1rem;border:var(--stroke) dashed var(--line-soft);border-radius:var(--radius-sm);background:var(--unknown-soft);color:var(--unknown-ink)}
-.prep-limit strong{color:var(--ink)}
 
 /* Forms with hints (partials/forms.html) */
 .form{display:grid;gap:1.1rem}
@@ -177,6 +159,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .with-receipt{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,340px);gap:1rem;align-items:start;margin-bottom:1rem}
 .with-receipt>.receipt{grid-column:2;grid-row:1}
 .with-receipt>.stack{grid-column:1;grid-row:1}
+.photos+details,.checklist+details{margin-top:.9rem}
 .receipt{padding:1.2rem 1.35rem;border:var(--stroke) solid var(--line);border-radius:6px;background:var(--paper)}
 .receipt h2{margin:0 0 .6rem}
 .receipt dl{margin:0}
@@ -205,6 +188,23 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .ladder .is-main :is(th,td),.table-wrap .ladder .is-main th:first-child{background:var(--sky)}
 .ladder .is-main :is(th,td){font-weight:750}
 .panel>.inline-form{margin-top:1.1rem}
+
+/* The marketplace a listing text is for, and the line under a text with its length and a button */
+.choices{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem;padding:0;overflow:visible}
+.choices a{min-height:0;padding:.35rem .9rem;border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);font-size:.9rem;white-space:nowrap}
+.choices a::before{display:none}
+.choices a[aria-current=true]{background:var(--ink);color:var(--on-ink)}
+.copy-line{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;min-height:2.2rem}
+.field-hint.is-over{color:var(--loss-ink);font-weight:750}
+.form textarea{field-sizing:content}
+.form textarea[name=title]{min-height:0;resize:none}
+.form textarea[name=description]{min-height:14rem;max-height:80vh;line-height:1.5}
+/* On a wide screen the checks stand beside the text, on a phone they come right after it */
+.posting{display:grid;grid-template:"text side" auto "rest side" 1fr/minmax(0,1fr) minmax(280px,340px);gap:1rem;align-items:start;margin-bottom:1rem}
+.posting>.panel{grid-area:text;margin:0}
+.posting-side{grid-area:side}
+.posting-rest{grid-area:rest}
+.posting-side>.panel{padding:1.2rem 1.35rem}
 
 /* Where prices lie: one dot for each price, with what the owner paid and asks as dashed lines */
 .price-strip{display:grid;grid-template-columns:auto minmax(0,1fr);margin:1.2rem 0}
@@ -265,12 +265,12 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .changes del{color:var(--muted)}.changes ins{font-weight:700;text-decoration:none}
 /* On a phone each row of a long list becomes a block of its own, so that nothing hides sideways */
 @media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows :is(th,td),.table-wrap .table-rows tbody :is(th,td):first-child{position:static;display:block;max-width:none;padding:0;border:0;background:none;box-shadow:none}.table-rows tbody :is(th,td):first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;font-weight:400}.ladder tr{padding:.85rem .75rem}.ladder tr.is-main{border-radius:var(--radius-xs);background:var(--sky)}}
-@media(max-width:1100px){.with-receipt{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
+@media(max-width:1100px){.posting{grid-template:"text" "side" "rest"/minmax(0,1fr)}.with-receipt{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
 @media(max-width:900px){.item-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto;overflow:visible}.item-tabs a{justify-content:center;min-height:44px;padding:.35rem .3rem;border-radius:var(--radius-xs);font-size:.86rem;line-height:1.2;text-align:center;white-space:normal}}
 @media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger.prices li{align-items:start;flex-direction:column}}
 @media(max-width:520px){.item-header h1{max-width:none}.figures{grid-template-columns:1fr 1fr}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
 @media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}.dash-hero,.dash-money{grid-template-columns:1fr}}
-@media(max-width:900px){.attention-grid{grid-template-columns:1fr 1fr}.deal-layout,.prep-layout{grid-template-columns:1fr}.money-headlines{grid-template-columns:1fr}}
+@media(max-width:900px){.attention-grid{grid-template-columns:1fr 1fr}.deal-layout{grid-template-columns:1fr}.money-headlines{grid-template-columns:1fr}}
 @media(max-width:650px){.dash-welcome{padding-right:1rem}.deal-search,.deal-grid,.economics-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.deal-hero{grid-template-columns:1fr}.asking{justify-items:start;text-align:left}.card-actions{align-items:stretch;flex-direction:column}.deals-intro{grid-template-columns:1fr}.status-strip{grid-template-columns:1fr 1fr}.dash-welcome::after{display:none}}
 @media(max-width:520px){.attention-grid{grid-template-columns:1fr 1fr;gap:.5rem}.attention-grid a{min-height:0;padding:.8rem .8rem 1.8rem;font-size:.86rem}.attention-grid strong{font-size:1.6rem}}

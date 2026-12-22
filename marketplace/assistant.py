@@ -74,8 +74,8 @@ class Check:
     """One thing to look at before posting. Nothing is ever blocked because of it.
 
     ``severity`` is "required" when the listing would be wrong or incomplete without it, otherwise
-    "advice". ``field`` is the part of the form that settles it: details, condition, accessories,
-    warranty, price, photos or text.
+    "advice". ``field`` is the part of the form that settles it: details, condition, flaws,
+    accessories, warranty, price, photos or text. What to try on the item itself is "test".
     """
 
     severity: str
@@ -772,7 +772,7 @@ def _condition_checks(facts: ListingFacts, platform: Platform) -> Iterator[Check
             "condition", "Choose a condition. Until then the text does not say whether it works."
         )
     elif condition == "for_parts" and not has_flaws and (says_none or not has_notes):
-        yield _required("condition", "Describe what is wrong with it, and what still works.")
+        yield _required("flaws", "Describe what is wrong with it, and what still works.")
     elif condition == "used_untested":
         otherwise = "." if has_notes else ", or say in the condition notes why you could not."
         yield _advice(
@@ -794,11 +794,11 @@ def _condition_checks(facts: ListingFacts, platform: Platform) -> Iterator[Check
         )
     elif not has_flaws and grade in ("fair", "poor"):
         yield _advice(
-            "condition", f"The cosmetic grade is {grade}. Describe the wear that a buyer will see."
+            "flaws", f"The cosmetic grade is {grade}. Describe the wear that a buyer will see."
         )
     elif not has_flaws and not says_none:
         yield _advice(
-            "condition", "No flaws are recorded. Describe them, or enter None if you found none."
+            "flaws", "No flaws are recorded. Describe them, or enter None if you found none."
         )
 
 
@@ -898,8 +898,8 @@ def _offer_checks(facts: ListingFacts, platform: Platform) -> Iterator[Check]:
         severity = "required" if platform.key == _HARDWARESWAP else "advice"
         yield Check(severity, "Say whether the price includes shipping.", "price")
     if facts.photo_count == 0:
-        severity = "advice" if platform.key == _PLAIN else "required"
-        yield Check(severity, "Add photos of this item, with every flaw close up.", "photos")
+        # Only advice, because photos on a phone never have to pass through Flipper.
+        yield _advice("photos", "Take photos of this very item, with every flaw close up.")
     is_expensive = (facts.asking_price_cents or 0) > _VIDEO_TIMESTAMP_OVER_CENTS
     if platform.key == _HARDWARESWAP and is_expensive:
         yield _advice(
@@ -961,7 +961,7 @@ def _reminders(facts: ListingFacts) -> Iterator[Check]:
         verb = text.split(" ")[0]
         if verb not in done:
             must = verb == "Erase" and data_keys
-            yield Check("required" if must else "advice", f"{text}.", "details")
+            yield Check("required", f"{text}.", "details") if must else _advice("test", f"{text}.")
 
 
 # --- Photos ---------------------------------------------------------------------------------------
@@ -989,6 +989,17 @@ def photo_checklist(facts: ListingFacts, platform: Platform) -> tuple[str, ...]:
 _GAP = re.compile(r"\[USA-XX\]|\[[^\[\]\n]*[a-z][^\[\]\n]*\](?!\()")
 _HARDWARESWAP_TITLE = re.compile(r"\[USA-[A-Z]{2}\]\s*\[H\]\s*\S.*\[W\]\s*\S.*")
 _PRICE = re.compile(r"\$ ?\d|\b\d[\d,.]* ?(?:USD|dollars|bucks)\b", re.IGNORECASE)
+_FOR_PARTS = re.compile(
+    r"\b(?:for|as) parts\b|\bnot working\b|\bbroken\b|\bfaulty\b", re.IGNORECASE
+)
+_UNTESTED = re.compile(r"\buntested\b|\bnot (?:been )?tested\b|\bcould not test\b", re.IGNORECASE)
+# What an item went through that a buyer has to know, and how a text in other words mentions it.
+_PAST_WORDS = {
+    "overclocked": re.compile(r"overclock|\bpbo\b", re.IGNORECASE),
+    "delidded": re.compile(r"delid", re.IGNORECASE),
+    "used_for_mining": re.compile(r"\bmin(?:ed|er|ing)\b", re.IGNORECASE),
+    "opened_or_repasted": re.compile(r"\bopened\b|repast|thermal paste", re.IGNORECASE),
+}
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.\w+")
 _LINK = re.compile(r"https?://|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|io|gg)\b", re.IGNORECASE)
 _PHONE = re.compile(r"(?<![\w-])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])")
@@ -1001,6 +1012,32 @@ def text_problems(title: str, body: str, platform: Platform) -> tuple[str, ...]:
         *_misplaced(title, body, platform),
         *(f"Fill in or delete {gap}." for gap in _gaps(title, body)),
     )
+
+
+def undisclosed(facts: ListingFacts, title: str, body: str) -> tuple[str, ...]:
+    """What a buyer has to know about the item that an edited text does not say any more.
+
+    A flaw may be put in other words, so it counts as mentioned when half of its words are there.
+    """
+    text = f"{title}\n{body}"
+    said = _words(text)
+    shown = _shown(facts, category(facts.category))
+    found = [
+        f"The text does not mention this flaw: {flaw.rstrip('.')}."
+        for flaw in (*_own_flaws(facts), *_flaw_facts(facts, shown).values())
+        if (words := {word for word in _words(flaw) if len(word) > 2})
+        and len(words & said) * 2 < len(words)
+    ]
+    found += [
+        f"The text does not say this: {_HISTORY[key][0]}"
+        for key, words in _PAST_WORDS.items()
+        if shown.get(key) is True and not words.search(text)
+    ]
+    if facts.condition == "for_parts" and not _FOR_PARTS.search(text):
+        found.append("The item is for parts, but the text does not say so.")
+    elif facts.condition == "used_untested" and not _UNTESTED.search(text):
+        found.append("The item is not tested, but the text does not say so.")
+    return tuple(found)
 
 
 def _over_limits(title: str, body: str, platform: Platform) -> Iterator[str]:

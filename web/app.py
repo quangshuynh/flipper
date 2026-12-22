@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 import sqlite3
 import threading
 from collections import defaultdict
@@ -62,19 +63,10 @@ from ebay.fulfillment import FulfillmentApiError, FulfillmentClient
 from ebay.reconciliation import reconcile_ebay_orders
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthError
-from inventory.listing_prep import (
-    CONDITION_LABELS,
-    default_title,
-    description_template,
-    estimate_proceeds,
-    pricing_evidence,
-)
 from inventory.store import (
     InventoryNotFoundError,
     InventoryValidationError,
     InventoryStore,
-    LISTING_DRAFT_STATUSES,
-    ListingDraftValidationError,
     ResearchSnapshotNotFoundError,
     ResearchSnapshotValidationError,
     SaleCostValidationError,
@@ -93,9 +85,8 @@ from reports.service import (
 from web import security as web_security
 from web.context import (
     ROOT,
-    cents_input as _cents_input,
+    STATIC,
     initialize_storage,
-    open_attachments as _attachments,
     open_store as _store,
     post_fields as _post_fields,
     redirect as _redirect,
@@ -104,7 +95,7 @@ from web.context import (
     today as _today,
 )
 from web.passwords import verify_password
-from web.routes import fees, item_costs, item_details, items, pricing, research
+from web.routes import fees, item_costs, item_details, items, listing_text, pricing, research
 
 load_dotenv(ROOT / ".env")
 
@@ -115,10 +106,12 @@ app.openapi_url = app.docs_url = app.redoc_url = app.swagger_ui_oauth2_redirect_
 app.router.routes[:] = [
     route for route in app.router.routes if getattr(route, "path", None) not in _FRAMEWORK_DOC_PATHS
 ]
-app.mount("/static", StaticFiles(directory=ROOT / "web" / "static"), name="static")
+# Windows can have another type registered for script files, and browsers refuse to run those.
+mimetypes.add_type("text/javascript", ".js")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 # One central, deny-by-default boundary in front of every route; see web/security.py.
 app.middleware("http")(web_security.security_middleware)
-for pages in (items, item_details, item_costs, research, pricing, fees):
+for pages in (items, item_details, item_costs, research, pricing, listing_text, fees):
     app.include_router(pages.router)
 research_store = EphemeralResearchStore()
 RESEARCH_COOKIE = "flipper_research"
@@ -574,129 +567,6 @@ def dashboard(request: Request):
             and inventory_by_id[snapshot.inventory_id].status == "sold"
         ),
     )
-
-
-_LISTING_FIELDS = (
-    "title",
-    "description",
-    "condition",
-    "defects",
-    "asking_price",
-    "minimum_offer",
-    "fee_rate_percent",
-    "fixed_fee",
-    "shipping_cost",
-)
-
-
-def _listing_form_values(store: InventoryStore, record, draft, photo_count: int) -> dict[str, str]:
-    """Saved draft values, or deterministic starting text when no draft exists yet."""
-    if draft is None:
-        return {
-            "title": default_title(record),
-            "description": description_template(record, None, "", photo_count),
-            "condition": "",
-            "defects": "",
-            "asking_price": "",
-            "minimum_offer": "",
-            "fee_rate_percent": "",
-            "fixed_fee": "",
-            "shipping_cost": "",
-        }
-    return {
-        "title": draft.title,
-        "description": draft.description,
-        "condition": draft.condition or "",
-        "defects": draft.defects,
-        "asking_price": _cents_input(draft.asking_price_cents),
-        "minimum_offer": _cents_input(draft.minimum_offer_cents),
-        "fee_rate_percent": (
-            "" if draft.fee_rate_bps is None else f"{Decimal(draft.fee_rate_bps).scaleb(-2):.2f}"
-        ),
-        "fixed_fee": _cents_input(draft.fixed_fee_cents),
-        "shipping_cost": _cents_input(draft.shipping_cost_cents),
-    }
-
-
-def _render_listing_prep(
-    request: Request,
-    inventory_id: str,
-    *,
-    values: dict[str, str] | None = None,
-    message: str = "",
-    error_message: str = "",
-    status_code: int = 200,
-):
-    store = _store()
-    try:
-        record = store.get(inventory_id)
-    except InventoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Inventory item not found") from exc
-    attachments = _attachments(store).list(record.inventory_id)
-    photos = [item for item in attachments if item.media_type.startswith("image/")]
-    draft = store.get_listing_draft(record.inventory_id)
-    return _render(
-        request,
-        "listing_prep.html",
-        section="inventory",
-        title=f"Prepare listing · {record.inventory_id}",
-        record=record,
-        draft=draft,
-        values=values or _listing_form_values(store, record, draft, len(photos)),
-        photos=photos,
-        evidence=pricing_evidence(
-            store.baseline_valuation(record.inventory_id),
-            store.list_research_snapshots(record.inventory_id),
-        ),
-        estimate=estimate_proceeds(draft, record.acquisition_cost_cents),
-        conditions=CONDITION_LABELS,
-        editable=record.status in LISTING_DRAFT_STATUSES,
-        message=message,
-        error_message=error_message,
-        status_code=status_code,
-    )
-
-
-@app.get("/inventory/{inventory_id}/listing", response_class=HTMLResponse)
-def listing_prep(request: Request, inventory_id: str, message: str = ""):
-    return _render_listing_prep(request, inventory_id, message=message)
-
-
-@app.post("/inventory/{inventory_id}/listing")
-async def listing_prep_save(request: Request, inventory_id: str):
-    fields = await _post_fields(request)
-    values = {name: fields.get(name, "") for name in _LISTING_FIELDS}
-    if fields.get("action") == "template":
-        # Rebuild only the editable text from current inputs; nothing is saved until Save draft.
-        store = _store()
-        try:
-            record = store.get(inventory_id)
-        except InventoryNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Inventory item not found") from exc
-        photo_count = sum(
-            1
-            for item in _attachments(store).list(record.inventory_id)
-            if item.media_type.startswith("image/")
-        )
-        condition = values["condition"] if values["condition"] in CONDITION_LABELS else None
-        values["description"] = description_template(
-            record, condition, values["defects"], photo_count
-        )
-        return _render_listing_prep(
-            request,
-            inventory_id,
-            values=values,
-            message="Description rebuilt from the template. Review it, then save the draft.",
-        )
-    try:
-        _store().save_listing_draft(inventory_id, **values)
-    except InventoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Inventory item not found") from exc
-    except ListingDraftValidationError as exc:
-        return _render_listing_prep(
-            request, inventory_id, values=values, error_message=str(exc), status_code=400
-        )
-    return _redirect(f"/inventory/{inventory_id}/listing", message="Listing draft saved.")
 
 
 @app.get("/sales", response_class=HTMLResponse)

@@ -11,6 +11,7 @@
   <link rel="icon" type="image/png" href="{{ url_for('static', path='/flipper-logo2.png').path }}">
   <link rel="stylesheet" href="{{ asset('app.css') }}">
   <link rel="stylesheet" href="{{ asset('operational.css') }}">
+  {%- block scripts %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>

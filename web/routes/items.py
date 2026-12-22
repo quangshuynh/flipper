@@ -26,6 +26,7 @@ from inventory.store import (
     InventoryRecord,
     InventoryStore,
 )
+from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
@@ -257,7 +258,6 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
     value = ItemValues(store).current(record.inventory_id)
     listings = MarketplaceListings(store).list(record.inventory_id)
     offers = Offers(store).list(record.inventory_id)
-    draft = store.get_listing_draft(record.inventory_id)
     valuation = store.baseline_valuation(record.inventory_id)
     history = ItemHistory(store).list(record.inventory_id)
     return item_page(
@@ -273,7 +273,7 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
             value=value,
             listings=listings,
             offers=offers,
-            has_listing_text=draft is not None and bool(draft.title or draft.description),
+            has_listing_text=bool(ListingTexts(store).by_platform(record.inventory_id)),
             sale=sale_row,
             today=today(),
         ),

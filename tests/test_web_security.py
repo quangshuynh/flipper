@@ -97,6 +97,7 @@ EXPECTED_ROUTES = {
     ("POST", "/settings/fees/{profile_id}/remove"): MUTATION,
     ("GET", "/inventory/{inventory_id}/listing"): READ,
     ("POST", "/inventory/{inventory_id}/listing"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listing/flaws"): MUTATION,
     ("GET", "/sales"): READ,
     ("GET", "/sales/{sale_id}"): READ,
     ("POST", "/sales/{sale_id}/accounting"): MUTATION,
@@ -166,6 +167,8 @@ SAMPLE_FORMS = {
     },
     "/inventory/{inventory_id}/research/own-value": {"value": "1.00", "valued_on": "2026-09-01"},
     "/inventory/{inventory_id}/pricing": {"asking_price": "1.00", "minimum_offer": "0.01"},
+    "/inventory/{inventory_id}/listing": {"platform": "ebay", "title": "Injected"},
+    "/inventory/{inventory_id}/listing/flaws": {"platform": "ebay", "flaws": "Injected"},
     "/settings/fees": {
         "name": "Injected",
         "platform": "ebay",
