@@ -1,0 +1,3 @@
+{% extends "prospect/frame.html" %}
+{% import "partials/evidence.html" as e with context %}
+{% block prospect %}<div class="stack narrow">{{ e.edit_form(comparable_id, price, prices_page) }}</div>{% endblock %}

@@ -14,6 +14,7 @@ import web.security as web_security
 from backup.fingerprint import database_state
 from ebay.compliance import ACCOUNT_DELETION_PATH, create_challenge_response
 from inventory.store import InventoryStore
+from research.prospects import Prospects
 from tests.web_client import local_client
 from web.app import app
 from web.passwords import hash_password
@@ -132,22 +133,34 @@ EXPECTED_ROUTES = {
     ("GET", "/deals"): READ,
     ("GET", "/deals/opportunities/new"): READ,
     ("POST", "/deals/opportunities"): MUTATION,
-    ("GET", "/deals/opportunities/{opportunity_id}"): READ,
+    ("GET", "/deals/opportunities/{prospect_id}"): READ,
+    ("GET", "/deals/opportunities/{prospect_id}/edit"): READ,
+    ("POST", "/deals/opportunities/{prospect_id}/edit"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/plan"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/expected-price"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/pass"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/watch"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/snapshot"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/import"): MUTATION,
+    ("GET", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}"): READ,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/edit"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/leave-out"): MUTATION,
+    (
+        "POST",
+        "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/count-again",
+    ): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/remove"): MUTATION,
     ("GET", "/deals/ebay/{item_id}"): READ,
     ("GET", "/deals/compare"): READ,
     ("GET", "/deals/history"): READ,
     ("GET", "/deals/history/{snapshot_id}"): READ,
     ("POST", "/deals/ebay/{item_id}/snapshot"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/snapshot"): MUTATION,
     ("POST", "/deals/history/{snapshot_id}/link"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables/{comparable_id}/edit"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables/{comparable_id}/remove"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/acquire"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/edit"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/remove"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/acquire"): MUTATION,
     ("GET", "/settings"): READ,
     ("GET", "/settings/data"): READ,
     ("POST", "/settings/data/backup"): MUTATION,
@@ -161,6 +174,7 @@ EXPECTED_ROUTES = {
 }
 SAMPLE_PARAMETERS = {
     "inventory_id": "Q0001",
+    "prospect_id": "P0001",
     "sale_id": "S000001",
     "snapshot_id": "R000001",
     "dataset": "sales",
@@ -174,6 +188,14 @@ SAMPLE_PARAMETERS = {
     "return_id": "R000001",
     "listing_id": "L000001",
     "offer_id": "O000001",
+}
+PROSPECT = {
+    "source": "local",
+    "title": "Recorder",
+    "category": "electronics",
+    "base_price": "1",
+    "currency": "USD",
+    "condition": "unknown",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
@@ -269,7 +291,20 @@ SAMPLE_FORMS = {
     "/settings/data/backup": {"form_token": "injected"},
     "/ebay/listings/import": {"item_id": "1", "sku": "Q0009", "acquisition_cost": "1"},
     "/ebay/orders/import": {"order_id": "o", "line_item_id": "l"},
-    "/deals/opportunities": {"title": "Injected", "price": "1", "currency": "USD"},
+    "/deals/opportunities": PROSPECT,
+    "/deals/opportunities/{prospect_id}/edit": PROSPECT | {"title": "Injected"},
+    "/deals/opportunities/{prospect_id}/plan": {"expected_resale": "1.00", "tax": "0"},
+    "/deals/opportunities/{prospect_id}/pass": {"note": "Injected"},
+    "/deals/opportunities/{prospect_id}/snapshot": {"save_token": "a" * 32},
+    "/deals/opportunities/{prospect_id}/comparables": {
+        "evidence_type": "sold",
+        "price": "1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/deals/opportunities/{prospect_id}/comparables/import": {
+        "rows": "type,price\nsold,1.00",
+        "observed_date": "2026-09-01",
+    },
 }
 
 
@@ -387,7 +422,6 @@ def tripwire(monkeypatch):
         "research_store",
         "acquire_opportunity",
         "import_ebay_sales",
-        "create_manual_opportunity",
         "sync_listings",
         "import_listing",
     ):
@@ -525,7 +559,8 @@ def test_unauthenticated_domain_mutations_leave_real_state_unchanged(hosted):
         ("/inventory/Q0001/sourcing-travel", {"round_trip_miles": "12", "fuel_cost": "4"}),
         ("/sales/S000001/accounting", {"category": "fees", "action": "record", "amount": "5"}),
         ("/sales/S000001/accounting", {"category": "shipping", "action": "confirm_zero"}),
-        ("/deals/opportunities", {"title": "Injected", "price": "1", "currency": "USD"}),
+        ("/deals/opportunities", PROSPECT),
+        ("/deals/opportunities/P0001/pass", {"note": "attacker"}),
         ("/ebay/listings/sync", {}),
         ("/ebay/orders/import", {"order_id": "order-2", "line_item_id": "line-2"}),
     ]
@@ -535,12 +570,14 @@ def test_unauthenticated_domain_mutations_leave_real_state_unchanged(hosted):
     assert _fingerprint(hosted.database) == before
     assert store.get("Q0001").notes == "original note"
     assert store.list_sale_costs("S000001") == []
-    assert web_app.research_store.list_opportunities(None) == ()
+    assert Prospects(store).list() == []
 
     # Positive control: the same request succeeds once signed in, so the check above is real.
     _sign_in(hosted.client)
     assert hosted.client.post("/inventory/Q0001/notes", data={"notes": "owner"}).status_code == 303
     assert store.get("Q0001").notes == "owner"
+    assert hosted.client.post("/deals/opportunities", data=PROSPECT).status_code == 303
+    assert [prospect.title for prospect in Prospects(store).list()] == ["Recorder"]
 
 
 def test_login_and_login_assets_are_reachable_without_a_session(hosted):

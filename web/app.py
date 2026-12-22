@@ -6,8 +6,9 @@ import mimetypes
 import sqlite3
 import threading
 from collections import defaultdict
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -22,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acquisition import acquire_opportunity
-from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components, score_deal
+from deals.analysis import ASSUMPTION_NAMES, analyze_deal, score_deal
 from deals.categories import DealCategory, normalize_category
 from deals.comparables import (
     Comparable,
@@ -31,17 +32,13 @@ from deals.comparables import (
     ComparableType,
 )
 from deals.ebay import EBAY_CATEGORY_MAP, normalize_ebay_item, normalize_search_results
-from deals.manual import MANUAL_CONDITIONS, create_manual_opportunity
 from deals.listing_state import ListingResearchMode
 from deals.outcomes import build_decision_outcome
 from deals.evaluation import ComparisonResult, compare
-from deals.models import Money as DealMoney, SourceIdentity
+from deals.models import CostComponent, DealOpportunity, Money as DealMoney, SourceIdentity
 from deals.research import EphemeralResearchStore
-from deals.snapshots import SnapshotPayloadError, build_snapshot_payload
-from deals.scoring import (
-    present_deal_score,
-    present_frozen_deal_score,
-)
+from deals.snapshots import SnapshotPayloadError
+from deals.scoring import present_deal_score, present_frozen_deal_score
 from ebay.compliance import app
 from ebay.discovery import DiscoveryConfig, EbayDiscoveryClient, EbayDiscoveryError
 from ebay.active_listings import ActiveListingsApiError, ActiveListingsClient
@@ -66,6 +63,10 @@ from reports.service import (
     sales_report,
     valuation_accuracy_report,
 )
+from research.buying_plan import BuyingPlans
+from research.evidence import Comparables, evidence_set
+from research.links import search_links
+from research.snapshots import save_snapshot
 from web import security as web_security
 from web.context import (
     ROOT,
@@ -79,6 +80,7 @@ from web.context import (
     today as _today,
 )
 from web.passwords import verify_password
+from web.possible_purchases import possible_purchases
 from web.routes import (
     data,
     fees,
@@ -87,6 +89,7 @@ from web.routes import (
     items,
     listing_text,
     pricing,
+    prospects,
     research,
     sales,
     selling,
@@ -115,6 +118,7 @@ for pages in (
     listing_text,
     selling,
     sales,
+    prospects,
     fees,
     data,
 ):
@@ -172,6 +176,15 @@ def _discovery() -> EbayDiscoveryClient:
     return EbayDiscoveryClient(DiscoveryConfig.from_environment())
 
 
+def _can_search_ebay() -> bool:
+    """Whether the keys for searching eBay are set. This does not contact eBay."""
+    try:
+        DiscoveryConfig.from_environment()
+    except EbayDiscoveryError:
+        return False
+    return True
+
+
 def _taxonomy(client) -> tuple[dict[str, tuple[str, ...]], str]:
     try:
         return client.category_ancestry(), client.config.marketplace_id
@@ -211,80 +224,45 @@ def _research_key(item_id: str) -> str:
     return f"ebay:{item_id}"
 
 
-def _manual_key(opportunity_id: str) -> str:
-    return f"manual:{opportunity_id}"
-
-
-def _opportunity_path(key: str) -> str:
-    if key.startswith("ebay:"):
-        return f"/deals/ebay/{key.removeprefix('ebay:')}"
-    return f"/deals/opportunities/{key.removeprefix('manual:')}"
-
-
-def _resolve_opportunity(request: Request, key: str):
-    if key.startswith("manual:"):
-        stored = research_store.get_opportunity(
-            _research_session(request), key.removeprefix("manual:")
-        )
-        return stored.opportunity, stored.inbound_shipping, stored.notes
-    if key.startswith("ebay:"):
-        client = _discovery()
-        ancestry, marketplace = _taxonomy(client)
-        opportunity, shipping = normalize_ebay_item(
-            client.get_item(key.removeprefix("ebay:")),
-            category_ancestry=ancestry,
-            marketplace_id=marketplace,
-        )
-        return opportunity, shipping, None
-    raise LookupError("opportunity was not found")
-
-
-def _render_deal_detail(
-    request,
-    *,
-    key,
-    opportunity,
-    shipping,
-    notes,
-    evaluation,
-    trip,
-    values,
-    trip_relevant,
-    status_code=200,
-):
-    session_id = _research_session(request)
-    research_rows = research_store.list(session_id, key)
-    evidence = ComparableEvidenceSet(tuple(row.comparable for row in research_rows), as_of=_today())
-    deal_score = score_deal(opportunity, evaluation, evidence)
-    return _render(
-        request,
-        "deal_detail.html",
-        section="deals",
-        title="Deal analysis",
-        opportunity=opportunity,
-        shipping=shipping,
-        evaluation=evaluation,
-        values=values,
-        notes=notes,
-        opportunity_key=key,
-        detail_path=_opportunity_path(key),
-        source_label=(
-            "eBay API"
-            if key.startswith("ebay:")
-            else opportunity.source.value.replace("-", " ").title()
-        ),
-        trip=trip,
-        trip_relevant=trip_relevant,
-        research_rows=research_rows,
-        evidence=evidence,
-        deal_score=deal_score,
-        comparable_types=ComparableType,
-        comparable_conditions=ComparableCondition,
-        source_identities=SourceIdentity,
-        today=_today().isoformat(),
-        save_token=uuid4().hex,
-        status_code=status_code,
+def _ebay_listing(item_id: str) -> tuple[DealOpportunity, CostComponent]:
+    """Ask eBay for one listing as it is now."""
+    client = _discovery()
+    ancestry, marketplace = _taxonomy(client)
+    return normalize_ebay_item(
+        client.get_item(item_id), category_ancestry=ancestry, marketplace_id=marketplace
     )
+
+
+@dataclass(frozen=True)
+class _Deal:
+    """What a source says about one deal, what was found out about it, and what is assumed."""
+
+    path: str
+    opportunity: DealOpportunity
+    shipping: CostComponent
+    evidence: ComparableEvidenceSet
+    assumptions: Mapping[str, str] = field(default_factory=dict)  # those the owner has saved
+
+
+def _deal(request: Request, key: str) -> _Deal:
+    """Look up a deal to compare: a possible purchase in the database, or a listing on eBay."""
+    kind, _, identity = key.partition(":")
+    if kind == "manual":
+        store = _store()
+        plan = BuyingPlans(store).get(identity)
+        source = plan.prospect.opportunity()
+        records = Comparables(store).list(plan.prospect.prospect_id)
+        return _Deal(
+            f"/deals/opportunities/{plan.prospect.prospect_id}",
+            source.opportunity,
+            source.inbound_shipping,
+            evidence_set(records, as_of=_today()),
+            plan.deal_values,
+        )
+    if kind == "ebay":
+        found = research_store.evidence_set(_research_session(request), key, as_of=_today())
+        return _Deal(f"/deals/ebay/{identity}", *_ebay_listing(identity), found)
+    raise LookupError("opportunity was not found")
 
 
 def _comparable_from_fields(fields: dict[str, str], category: DealCategory) -> Comparable:
@@ -322,7 +300,7 @@ async def database_error(request: Request, _exc: sqlite3.Error):
 
 @app.exception_handler(StarletteHTTPException)
 async def web_http_error(request: Request, exc: StarletteHTTPException):
-    if not request.url.path.startswith(("/inventory", "/sales")):
+    if not request.url.path.startswith(("/inventory", "/sales", "/deals")):
         return await http_exception_handler(request, exc)
     message = (
         "The requested local record does not exist."
@@ -539,8 +517,10 @@ def deals_page(
     listing_status: str = "active",
     page: int = 1,
 ):
+    store = _store()
     listing_mode = ListingResearchMode.from_query(listing_status)
     results = []
+    links = ()
     error = None
     page = max(1, min(page, 100))
     selected_category = None
@@ -579,18 +559,15 @@ def deals_page(
             sort = "relevance"
     elif sort not in {"relevance", "price_asc", "price_desc"}:
         sort = "relevance"
-    manual_opportunities = research_store.list_opportunities(_research_session(request))
-    card_inputs = [
-        (f"ebay:{opportunity.source_listing_id}", opportunity, shipping)
-        for opportunity, shipping in results
-    ] + [
-        (f"manual:{opportunity_id}", stored.opportunity, stored.inbound_shipping)
-        for opportunity_id, stored in manual_opportunities
-    ]
-    identities = tuple(key for key, _, _ in card_inputs)
-    snapshots = _store().latest_research_snapshots_by_opportunity(identities)
+    if listing_mode is ListingResearchMode.SOLD and q.strip():
+        try:
+            links = search_links(q)
+        except ValueError as exc:
+            error = str(exc)
+    keys = tuple(f"ebay:{opportunity.source_listing_id}" for opportunity, _ in results)
+    snapshots = store.latest_research_snapshots_by_opportunity(keys)
     card_scores = {}
-    for key, opportunity, shipping in card_inputs:
+    for key, (opportunity, shipping) in zip(keys, results, strict=True):
         frozen = snapshots.get(key)
         presentation = present_frozen_deal_score(frozen.payload) if frozen else None
         if presentation is None:
@@ -598,6 +575,7 @@ def deals_page(
             evidence = research_store.evidence_set(_research_session(request), key, as_of=_today())
             presentation = present_deal_score(score_deal(opportunity, evaluation, evidence))
         card_scores[key] = presentation
+    purchases = possible_purchases(store, as_of=_today())
     preserved = {
         "q": q,
         "category": category,
@@ -607,7 +585,7 @@ def deals_page(
         "sort": sort,
         "page": page,
     }
-    preserved = {key: value for key, value in preserved.items() if value not in {"", 1}}
+    preserved = {name: value for name, value in preserved.items() if value not in {"", 1}}
     return _render(
         request,
         "deals.html",
@@ -618,8 +596,8 @@ def deals_page(
         searched=bool(q) and listing_mode is ListingResearchMode.ACTIVE,
         listing_mode=listing_mode,
         listing_modes=ListingResearchMode,
-        active_mode_url=f"/deals?{urlencode(preserved | {'listing_status': 'active'})}",
-        sold_mode_url=f"/deals?{urlencode(preserved | {'listing_status': 'sold'})}",
+        active_mode_url=f"/deals?{urlencode(preserved | {'listing_status': 'active'})}#search",
+        sold_mode_url=f"/deals?{urlencode(preserved | {'listing_status': 'sold'})}#search",
         categories=DealCategory,
         q=q,
         category=category,
@@ -628,87 +606,12 @@ def deals_page(
         condition=condition,
         sort=sort,
         page=page,
-        manual_opportunities=manual_opportunities,
         card_scores=card_scores,
-    )
-
-
-@app.get("/deals/opportunities/new", response_class=HTMLResponse)
-def manual_opportunity_form(request: Request):
-    return _render(
-        request,
-        "deal_add.html",
-        section="deals",
-        title="Add opportunity",
-        categories=DealCategory,
-        sources=SourceIdentity,
-        conditions=MANUAL_CONDITIONS,
-        values=dict(request.query_params),
-    )
-
-
-@app.post("/deals/opportunities")
-async def manual_opportunity_add(request: Request):
-    fields = await _post_fields(request)
-    session_id = _research_session(request) or uuid4().hex
-    try:
-        stored = create_manual_opportunity(fields)
-        opportunity_id = research_store.add_opportunity(session_id, stored)
-    except (KeyError, TypeError, ValueError) as exc:
-        return _redirect("/deals/opportunities/new", error_message=str(exc))
-    response = _redirect(f"/deals/opportunities/{opportunity_id}", message="Opportunity added.")
-    response.set_cookie(
-        RESEARCH_COOKIE,
-        session_id,
-        httponly=True,
-        samesite="strict",
-        secure=request.state.secure_cookies,
-    )
-    return response
-
-
-@app.get("/deals/opportunities/{opportunity_id}", response_class=HTMLResponse)
-def manual_opportunity_detail(request: Request, opportunity_id: str):
-    values = dict(request.query_params)
-    key = _manual_key(opportunity_id)
-    try:
-        opportunity, shipping, notes = _resolve_opportunity(request, key)
-    except LookupError:
-        return _render(
-            request,
-            "error.html",
-            section="deals",
-            title="Opportunity unavailable",
-            message="This ephemeral opportunity was not found.",
-            status_code=404,
-        )
-    try:
-        evaluation, trip = analyze_deal(opportunity, shipping, values)
-    except ValueError as exc:
-        evaluation, trip = analyze_deal(opportunity, shipping, {})
-        values["error_message"] = str(exc)
-        return _render_deal_detail(
-            request,
-            key=key,
-            opportunity=opportunity,
-            shipping=shipping,
-            notes=notes,
-            evaluation=evaluation,
-            trip=trip,
-            values=values,
-            trip_relevant=True,
-            status_code=400,
-        )
-    return _render_deal_detail(
-        request,
-        key=key,
-        opportunity=opportunity,
-        shipping=shipping,
-        notes=notes,
-        evaluation=evaluation,
-        trip=trip,
-        values=values,
-        trip_relevant=True,
+        can_search=_can_search_ebay(),
+        links=links,
+        watching=[row for row in purchases if row.is_open],
+        decided=[row for row in purchases if not row.is_open],
+        message=request.query_params.get("message", ""),
     )
 
 
@@ -716,14 +619,8 @@ def manual_opportunity_detail(request: Request, opportunity_id: str):
 def deal_detail(request: Request, item_id: str):
     values = dict(request.query_params)
     try:
-        client = _discovery()
-        ancestry, marketplace = _taxonomy(client)
-        opportunity, shipping = normalize_ebay_item(
-            client.get_item(item_id),
-            category_ancestry=ancestry,
-            marketplace_id=marketplace,
-        )
-        evaluation, trip = analyze_deal(opportunity, shipping, values)
+        opportunity, shipping = _ebay_listing(item_id)
+        evaluation, _ = analyze_deal(opportunity, shipping, values)
     except (EbayDiscoveryError, ValueError):
         return _render(
             request,
@@ -733,16 +630,26 @@ def deal_detail(request: Request, item_id: str):
             message="The eBay opportunity could not be loaded or an assumption was invalid.",
             status_code=503,
         )
-    return _render_deal_detail(
+    research_rows = research_store.list(_research_session(request), _research_key(item_id))
+    evidence = ComparableEvidenceSet(tuple(row.comparable for row in research_rows), as_of=_today())
+    return _render(
         request,
-        key=_research_key(item_id),
+        "deal_detail.html",
+        section="deals",
+        title="Deal analysis",
         opportunity=opportunity,
         shipping=shipping,
-        notes=None,
         evaluation=evaluation,
-        trip=trip,
         values=values,
-        trip_relevant=False,
+        detail_path=f"/deals/ebay/{item_id}",
+        research_rows=research_rows,
+        evidence=evidence,
+        deal_score=score_deal(opportunity, evaluation, evidence),
+        comparable_types=ComparableType,
+        comparable_conditions=ComparableCondition,
+        source_identities=SourceIdentity,
+        today=_today().isoformat(),
+        save_token=uuid4().hex,
     )
 
 
@@ -784,25 +691,28 @@ def deal_compare(request: Request):
     entries = []
     for index, opportunity_key in enumerate(unique_ids):
         prefix = f"d{index}_"
-        values = {name: request.query_params.get(prefix + name, "") for name in ASSUMPTION_NAMES}
         try:
-            opportunity, shipping, _ = _resolve_opportunity(request, opportunity_key)
-            evaluation, trip = analyze_deal(opportunity, shipping, values)
-            evidence = research_store.evidence_set(
-                _research_session(request), opportunity_key, as_of=_today()
-            )
+            deal = _deal(request, opportunity_key)
+            # The saved assumptions count until some are entered for this comparison.
+            values = dict(deal.assumptions)
+            if any(name.startswith(prefix) for name in request.query_params):
+                values = {
+                    name: request.query_params.get(prefix + name, "") for name in ASSUMPTION_NAMES
+                }
+            evaluation, trip = analyze_deal(deal.opportunity, deal.shipping, values)
             entries.append(
                 {
                     "item_id": opportunity_key,
                     "opportunity_key": opportunity_key,
-                    "opportunity": opportunity,
-                    "shipping": shipping,
+                    "path": deal.path,
+                    "opportunity": deal.opportunity,
+                    "shipping": deal.shipping,
                     "evaluation": evaluation,
                     "trip": trip,
-                    "evidence": evidence,
-                    "deal_score": score_deal(opportunity, evaluation, evidence),
-                    "sold_summaries": evidence.summaries(ComparableType.SOLD),
-                    "active_summaries": evidence.summaries(ComparableType.ACTIVE_ASKING),
+                    "evidence": deal.evidence,
+                    "deal_score": score_deal(deal.opportunity, evaluation, deal.evidence),
+                    "sold_summaries": deal.evidence.summaries(ComparableType.SOLD),
+                    "active_summaries": deal.evidence.summaries(ComparableType.ACTIVE_ASKING),
                     "values": values,
                     "index": index,
                     "error": None,
@@ -877,63 +787,28 @@ def research_snapshot_detail(request: Request, snapshot_id: str):
     )
 
 
-async def _save_snapshot(request: Request, opportunity_key: str):
+@app.post("/deals/ebay/{item_id}/snapshot")
+async def ebay_snapshot_save(request: Request, item_id: str):
     fields = await _post_fields(request)
-    path = _opportunity_path(opportunity_key)
-    token = fields.get("save_token", "")
-    values = {name: fields.get(name, "") for name in ASSUMPTION_NAMES}
+    path = f"/deals/ebay/{item_id}"
+    key = _research_key(item_id)
     try:
-        opportunity, shipping, notes = _resolve_opportunity(request, opportunity_key)
-        evaluation, trip = analyze_deal(opportunity, shipping, values)
-        evidence = research_store.evidence_set(
-            _research_session(request), opportunity_key, as_of=_today()
-        )
-        assumptions = assumption_components(values, opportunity.base_price.currency)
-        payload = build_snapshot_payload(
-            opportunity=opportunity,
-            shipping=shipping,
-            notes=notes,
-            assumption_components=assumptions,
-            evaluation=evaluation,
-            trip=trip,
-            evidence=evidence,
-            deal_score=score_deal(opportunity, evaluation, evidence),
-        )
-        snapshot = _store().save_research_snapshot(
-            opportunity_identity=opportunity_key,
-            source=opportunity.source.value,
-            title=opportunity.title,
-            category=opportunity.category.slug,
-            currency=opportunity.base_price.currency,
-            asking_price=opportunity.base_price.amount,
-            expected_resale=(
-                assumptions["expected_resale"].money.amount
-                if assumptions["expected_resale"].money
-                else None
-            ),
-            expected_profit=(
-                evaluation.economics.expected_net_profit.amount
-                if evaluation.economics.expected_net_profit
-                else None
-            ),
-            payload=payload,
-            save_token=token,
+        opportunity, shipping = _ebay_listing(item_id)
+        snapshot = save_snapshot(
+            _store(),
+            key,
+            opportunity,
+            shipping,
+            notes=None,
+            values={name: fields.get(name, "") for name in ASSUMPTION_NAMES},
+            evidence=research_store.evidence_set(_research_session(request), key, as_of=_today()),
+            save_token=fields.get("save_token", ""),
         )
     except EbayDiscoveryError:
         return _redirect(path, error_message="eBay discovery is unavailable.")
     except (LookupError, TypeError, ValueError) as exc:
         return _redirect(path, error_message=str(exc))
     return _redirect(f"/deals/history/{snapshot.snapshot_id}", message="Research snapshot saved.")
-
-
-@app.post("/deals/ebay/{item_id}/snapshot")
-async def ebay_snapshot_save(request: Request, item_id: str):
-    return await _save_snapshot(request, _research_key(item_id))
-
-
-@app.post("/deals/opportunities/{opportunity_id}/snapshot")
-async def manual_snapshot_save(request: Request, opportunity_id: str):
-    return await _save_snapshot(request, _manual_key(opportunity_id))
 
 
 @app.post("/deals/history/{snapshot_id}/link")
@@ -955,11 +830,7 @@ async def comparable_add(request: Request, item_id: str):
     fields = await _post_fields(request)
     session_id = _research_session(request) or uuid4().hex
     try:
-        client = _discovery()
-        ancestry, marketplace = _taxonomy(client)
-        opportunity, _ = normalize_ebay_item(
-            client.get_item(item_id), category_ancestry=ancestry, marketplace_id=marketplace
-        )
+        opportunity, _ = _ebay_listing(item_id)
         comparable = _comparable_from_fields(fields, opportunity.category)
         research_store.add(session_id, _research_key(item_id), comparable)
     except EbayDiscoveryError:
@@ -984,11 +855,7 @@ async def comparable_edit(request: Request, item_id: str, comparable_id: str):
     if not session_id:
         return _redirect(f"/deals/ebay/{item_id}", error_message="Comparable record was not found.")
     try:
-        client = _discovery()
-        ancestry, marketplace = _taxonomy(client)
-        opportunity, _ = normalize_ebay_item(
-            client.get_item(item_id), category_ancestry=ancestry, marketplace_id=marketplace
-        )
+        opportunity, _ = _ebay_listing(item_id)
         research_store.replace(
             session_id,
             _research_key(item_id),
@@ -1027,13 +894,7 @@ async def deal_acquire(request: Request, item_id: str):
     if missing:
         return _redirect(f"/deals/ebay/{item_id}", error_message=f"Required: {', '.join(missing)}.")
     try:
-        client = _discovery()
-        ancestry, marketplace = _taxonomy(client)
-        opportunity, _ = normalize_ebay_item(
-            client.get_item(item_id),
-            category_ancestry=ancestry,
-            marketplace_id=marketplace,
-        )
+        opportunity, _ = _ebay_listing(item_id)
         record = acquire_opportunity(
             _store(),
             opportunity,
@@ -1045,88 +906,6 @@ async def deal_acquire(request: Request, item_id: str):
         return _redirect(f"/deals/ebay/{item_id}", error_message="eBay discovery is unavailable.")
     except (InventoryValidationError, ValueError) as exc:
         return _redirect(f"/deals/ebay/{item_id}", error_message=str(exc))
-    return _redirect(f"/inventory/{record.inventory_id}", message="Acquisition recorded.")
-
-
-@app.post("/deals/opportunities/{opportunity_id}/comparables")
-async def manual_comparable_add(request: Request, opportunity_id: str):
-    fields = await _post_fields(request)
-    session_id = _research_session(request)
-    path = f"/deals/opportunities/{opportunity_id}"
-    try:
-        if not session_id:
-            raise LookupError("manual opportunity was not found")
-        stored = research_store.get_opportunity(session_id, opportunity_id)
-        comparable = _comparable_from_fields(fields, stored.opportunity.category)
-        research_store.add(session_id, _manual_key(opportunity_id), comparable)
-    except (KeyError, LookupError, TypeError, ValueError) as exc:
-        return _redirect(path, error_message=str(exc))
-    return _redirect(path, message="Comparable added.")
-
-
-@app.post("/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/edit")
-async def manual_comparable_edit(request: Request, opportunity_id: str, comparable_id: str):
-    fields = await _post_fields(request)
-    session_id = _research_session(request)
-    path = f"/deals/opportunities/{opportunity_id}"
-    try:
-        if not session_id:
-            raise LookupError("comparable record was not found")
-        stored = research_store.get_opportunity(session_id, opportunity_id)
-        research_store.replace(
-            session_id,
-            _manual_key(opportunity_id),
-            comparable_id,
-            _comparable_from_fields(fields, stored.opportunity.category),
-        )
-    except (KeyError, LookupError, TypeError, ValueError) as exc:
-        return _redirect(path, error_message=str(exc))
-    return _redirect(path, message="Comparable updated.")
-
-
-@app.post("/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/remove")
-async def manual_comparable_remove(request: Request, opportunity_id: str, comparable_id: str):
-    await _post_fields(request)
-    session_id = _research_session(request)
-    path = f"/deals/opportunities/{opportunity_id}"
-    try:
-        if not session_id:
-            raise LookupError("comparable record was not found")
-        research_store.remove(session_id, _manual_key(opportunity_id), comparable_id)
-    except LookupError as exc:
-        return _redirect(path, error_message=str(exc))
-    return _redirect(path, message="Comparable removed.")
-
-
-@app.post("/deals/opportunities/{opportunity_id}/acquire")
-async def manual_deal_acquire(request: Request, opportunity_id: str):
-    fields = await _post_fields(request)
-    path = f"/deals/opportunities/{opportunity_id}"
-    required = {
-        "acquisition_cost": "actual acquisition cost",
-        "acquired_at": "actual acquisition date",
-        "acquisition_source": "actual acquisition source",
-    }
-    missing = [label for name, label in required.items() if not fields.get(name)]
-    if missing:
-        return _redirect(path, error_message=f"Required: {', '.join(missing)}.")
-    try:
-        stored = research_store.get_opportunity(_research_session(request), opportunity_id)
-        reference_notes = stored.notes or ""
-        if stored.opportunity.url:
-            reference_notes = "\n".join(
-                part for part in (reference_notes, f"Source URL: {stored.opportunity.url}") if part
-            )
-        record = acquire_opportunity(
-            _store(),
-            stored.opportunity,
-            acquisition_cost=fields["acquisition_cost"],
-            acquired_at=fields["acquired_at"],
-            acquisition_source=fields["acquisition_source"],
-            notes=reference_notes,
-        )
-    except (InventoryValidationError, LookupError, ValueError) as exc:
-        return _redirect(path, error_message=str(exc))
     return _redirect(f"/inventory/{record.inventory_id}", message="Acquisition recorded.")
 
 

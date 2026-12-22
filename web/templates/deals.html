@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/evidence.html" as e with context %}
 {% macro score_card(score) %}
 <section class="deal-score-card {{ 'is-available' if score.available else 'is-unavailable' }}" aria-label="Deal Score">
   <span>Deal Score</span>
   {% if score.available %}
   <strong>{{ score.value }} / 10</strong>
-  <small>{{ score.label }} · {{ score.confidence }} confidence</small>
+  <small>{{ score.label }}, {{ score.confidence|lower }} confidence</small>
   {% else %}
   <strong>Unavailable</strong>
   <small>{{ score.unavailable_reason }}</small>
@@ -12,42 +14,83 @@
   {% if score.frozen %}<small>From latest saved evaluation</small>{% endif %}
 </section>
 {% endmacro %}
+{% macro most_to_pay(row) %}{% set advice = row.advice %}
+{% if advice.price_cents is not none %}<strong class="nowrap">{{ advice.price_cents|cents(row.plan.currency) }}</strong><small>{% if row.plan.limit is none %}To lose nothing. {% endif %}<span class="{{ 'money-profit' if advice.is_met else 'money-loss' }}">{{ advice.asking }}</span></small>
+{% elif advice.is_met is none %}<span class="unknown-value">Unknown</span><small>{{ advice.text }}</small>
+{% else %}<strong>No price</strong><small>{{ advice.text }}</small>{% endif %}{% endmacro %}
+{% set is_sold_mode = listing_mode == listing_modes.SOLD %}
+{% block actions %}<div class="page-actions"><a class="button accent" href="/deals/opportunities/new">Add a possible purchase</a></div>{% endblock %}
 {% block content %}
-<section class="deals-intro panel">
-  <div><p class="eyebrow">Multi-source opportunity workspace</p>
-  <h2>Find opportunities. Supply the assumptions. Keep the evidence honest.</h2>
-  <p>Research active opportunities separately from sold comparable evidence. Asking prices are source facts, not resale estimates or sold prices.</p></div>
-  <div class="card-actions"><a class="button accent" href="/deals/opportunities/new">Add Opportunity</a></div>
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if watching %}
+<form method="get" action="/deals/compare">
+<section class="panel table-wrap" tabindex="0" aria-label="Possible purchases">
+<table class="table-rows purchases">
+<thead><tr><th>Possible purchase</th><th>Seller asks</th><th>Pay at most</th><th>Prices found</th><th>Deal Score</th>{% if watching|length > 1 %}<th>Compare</th>{% endif %}</tr></thead>
+<tbody>
+{% for row in watching %}{% set prospect = row.prospect %}
+<tr>
+<td><a href="/deals/opportunities/{{ prospect.prospect_id }}"><strong class="q-chip">{{ prospect.prospect_id }}</strong><small>{{ prospect.title }}</small></a><small>{{ row.summary }}</small></td>
+<td data-label="Seller asks"><span class="nowrap">{{ row.plan.asking_cents|cents(row.plan.currency) }}</span></td>
+<td data-label="Pay at most">{{ most_to_pay(row) }}</td>
+<td data-label="Prices found">{% if row.sold or row.asking %}{{ row.sold }} sold{% if row.asking %}<small>{{ row.asking }} asked</small>{% endif %}{% else %}None yet{% endif %}</td>
+<td data-label="Deal Score">{% if row.score.available %}<span class="nowrap">{{ row.score.value }} / 10</span><small>{{ row.score.label }}, {{ row.score.confidence|lower }} confidence</small>{% else %}—<small>{{ row.score.unavailable_reason }}</small>{% endif %}</td>
+{% if watching|length > 1 %}<td data-label="Compare"><label class="compare-box"><input type="checkbox" name="opportunity_key" value="{{ prospect.research_key }}" aria-label="Compare {{ prospect.prospect_id }}"></label></td>{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
 </section>
-<nav class="listing-mode" aria-label="Research mode">
-  <span>Research mode</span>
-  <a href="{{ active_mode_url }}" {% if listing_mode == listing_modes.ACTIVE %}aria-current="page"{% endif %}>Active listings</a>
-  <a href="{{ sold_mode_url }}" {% if listing_mode == listing_modes.SOLD %}aria-current="page"{% endif %}>Sold comparables</a>
-</nav>
-{% if listing_mode == listing_modes.ACTIVE %}
-<form class="deal-search" method="get" action="/deals">
+{% if watching|length > 1 %}<div class="form-actions table-actions"><button class="button secondary" type="submit">Compare selected</button><span class="muted">Choose two to four of them.</span></div>{% endif %}
+</form>
+{% else %}
+<section class="panel empty"><h2>{{ 'Nothing you are watching' if decided else 'No possible purchases yet' }}</h2><p>Found something for sale? Add it with the asking price, look up what similar ones sold for, and Flipper works out what to pay at most.</p><a class="button accent" href="/deals/opportunities/new">Add a possible purchase</a></section>
+{% endif %}
+{% if decided %}
+<details class="panel put-away"><summary>Bought or passed on ({{ decided|length }})</summary>
+<ul class="ledger">{% for row in decided %}{% set prospect = row.prospect %}<li><div><a href="/deals/opportunities/{{ prospect.prospect_id }}"><strong>{{ prospect.prospect_id }}</strong> {{ prospect.title }}</a>
+<small>{% if prospect.inventory_id %}Bought on {{ prospect.decided_at[:10] }}, now <a href="/inventory/{{ prospect.inventory_id }}">{{ prospect.inventory_id }}</a>.{% else %}Passed on {{ prospect.decided_at[:10] }}.{% if prospect.note %} {{ prospect.note }}{% endif %}{% endif %}</small></div><span class="nowrap">{{ row.plan.asking_cents|cents(row.plan.currency) }}<small>asked</small></span></li>{% endfor %}</ul></details>
+{% endif %}
+
+<section class="search-area" id="search" aria-labelledby="search-title">
+<div class="panel-head"><h2 id="search-title">{{ 'Look up sold prices' if is_sold_mode else 'Search eBay' }}</h2>
+<nav class="listing-mode" aria-label="What to search">
+  <a href="{{ active_mode_url }}" {% if not is_sold_mode %}aria-current="page"{% endif %}>Active listings</a>
+  <a href="{{ sold_mode_url }}" {% if is_sold_mode %}aria-current="page"{% endif %}>Sold prices</a>
+</nav></div>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if is_sold_mode %}
+<section class="panel">
+<p>Flipper cannot search sold items for you, because eBay's API only returns active listings. These searches open on the marketplaces instead, and you add the sold prices you find to a possible purchase or to an item you own.</p>
+<form class="inline-form" method="get" action="/deals#search"><input type="hidden" name="listing_status" value="sold">{{ f.field('sold', 'q', 'Search for', q, maxlength=200, required=true, placeholder='Ryzen 7 7700X') }}<button type="submit">Show links</button></form>
+{% if links %}{{ e.link_list(links) }}{% endif %}
+<p class="caution">Count a price as sold only when the page says so. An ended listing is not evidence of a sale.</p>
+{% if watching %}<h3>Add a price to</h3><ul class="ledger">{% for row in watching %}<li><div><a href="/deals/opportunities/{{ row.prospect.prospect_id }}#add"><strong>{{ row.prospect.prospect_id }}</strong> {{ row.prospect.title }}</a></div></li>{% endfor %}</ul>{% endif %}
+</section>
+{% elif not can_search and not results %}
+<section class="panel empty"><h2>eBay search is not set up</h2><p>It needs your own eBay developer keys, and <code>docs/guides/ebay-discovery.md</code> explains how to get them. Everything else works without it.</p></section>
+{% else %}
+<form class="deal-search" method="get" action="/deals#search">
   <input type="hidden" name="listing_status" value="active">
-  <label class="search-wide">Keywords<input name="q" value="{{ q }}" required maxlength="100" placeholder="camera, graphics card, vintage watch"></label>
+  <label class="search-wide">Keywords<input name="q" value="{{ q }}" required maxlength="100" placeholder="RTX 4080 Founders Edition"></label>
   <label>Category<select name="category"><option value="">All</option>{% for item in categories %}<option value="{{ item.slug }}" {% if category == item.slug %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select></label>
   <label>Minimum price<input name="minimum_price" value="{{ minimum_price }}" inputmode="decimal"></label>
   <label>Maximum price<input name="maximum_price" value="{{ maximum_price }}" inputmode="decimal"></label>
-  <label>Condition<select name="condition"><option value="">Any</option>{% for value in ['NEW','USED','CERTIFIED_REFURBISHED'] %}<option value="{{ value }}" {% if condition == value %}selected{% endif %}>{{ value|replace('_', ' ')|title }}</option>{% endfor %}</select></label>
-  <label>Active result sort<select name="sort"><option value="relevance">eBay relevance</option><option value="price_asc" {% if sort == 'price_asc' %}selected{% endif %}>Price low to high</option><option value="price_desc" {% if sort == 'price_desc' %}selected{% endif %}>Price high to low</option></select></label>
+  <label>Condition<select name="condition"><option value="">Any</option>{% for value in ['NEW','USED','CERTIFIED_REFURBISHED'] %}<option value="{{ value }}" {% if condition == value %}selected{% endif %}>{{ value|replace('_', ' ')|capitalize }}</option>{% endfor %}</select></label>
+  <label>Sort by<select name="sort"><option value="relevance">eBay relevance</option><option value="price_asc" {% if sort == 'price_asc' %}selected{% endif %}>Price, lowest first</option><option value="price_desc" {% if sort == 'price_desc' %}selected{% endif %}>Price, highest first</option></select></label>
   <button type="submit">Search eBay</button>
 </form>
-{% if error %}<p class="notice error">{{ error }}</p>{% endif %}
 {% if results %}
 <form method="get" action="/deals/compare">
-  <div class="result-head"><strong>{{ results|length }} eBay opportunities</strong><span>Choose 2–4</span><button type="submit">Compare selected</button></div>
+  <div class="result-head"><strong>{{ results|length }} active {{ 'listing' if results|length == 1 else 'listings' }}</strong><span>Choose two to four</span><button type="submit">Compare selected</button></div>
   <section class="deal-grid">
   {% for opportunity, shipping in results %}
     {% set key = 'ebay:' ~ opportunity.source_listing_id %}
     <article class="deal-card">
       <label class="compare-select"><input type="checkbox" name="opportunity_key" value="{{ key }}"> Add to comparison</label>
       <div class="deal-card-head"><span class="badge source">eBay API</span><span>{{ opportunity.category.label }}</span></div>
-      <div class="deal-photo"><span>No photo in Flipper · view the source listing</span></div>
       <h2><a href="/deals/ebay/{{ opportunity.source_listing_id }}">{{ opportunity.title }}</a></h2>
-      <p class="deal-price"><strong>{{ opportunity.base_price.amount|money(opportunity.base_price.currency) }}</strong><small>Asking price · source fact</small></p>
+      <p class="deal-price"><strong>{{ opportunity.base_price.amount|money(opportunity.base_price.currency) }}</strong><small>Asking price</small></p>
       <dl class="deal-facts">
         <div><dt>Inbound shipping</dt><dd>{% if shipping.money %}{{ shipping.money.amount|money(shipping.money.currency) }}{% else %}Unknown{% endif %}</dd></div>
         <div><dt>Condition</dt><dd>{{ opportunity.condition or 'Unknown' }}</dd></div>
@@ -65,48 +108,10 @@
   </section>
 </form>
 {% elif searched and not error %}
-<section class="panel empty"><h2>No opportunities returned</h2><p>Try broader keywords or fewer filters.</p></section>
-{% elif not searched %}
-{% if manual_opportunities %}<p class="muted search-hint">Start with a deliberate search above. Flipper contacts eBay only when you submit the search.</p>{% else %}<section class="panel empty"><h2>Start with a deliberate search</h2><p>Search eBay or add an opportunity. Flipper contacts eBay only when you submit the search.</p></section>{% endif %}
+<section class="panel empty"><h2>No active listing matches</h2><p>Try broader keywords or fewer filters.</p></section>
+{% elif not error %}
+<p class="muted">Flipper contacts eBay only when you submit the search. Nothing you find here is saved unless you save it.</p>
 {% endif %}
-{% else %}
-<section class="panel sold-research">
-  <p class="eyebrow">Manual comparable research</p>
-  <h2>Marketplace-wide sold eBay search is not available with the configured supported APIs.</h2>
-  <p>Flipper's supported eBay Browse access returns active, purchasable listings. Seller Trading and Fulfillment access covers only the connected seller's own activity, so Flipper does not present it as marketplace-wide sold evidence.</p>
-  <h3>Add sold comparable</h3>
-  <div class="card-actions"><a class="button" href="{{ active_mode_url }}">Find an active listing to evaluate</a><a class="button secondary" href="/deals/opportunities/new">Add an opportunity found elsewhere</a></div>
-  <p>Start from <strong>Evaluate deal</strong> to open Deal analysis, then attach a sale you have verified through the existing comparable-evidence form. It records:</p>
-  <ul class="supported-fields"><li>sold price and currency</li><li>sold date, when known</li><li>condition</li><li>reference ID and title</li><li>HTTPS source URL</li><li>source identity, provenance, and notes</li></ul>
-  <p>Manually attached sold comparables can satisfy Deal Score's sold-evidence requirement when the remaining economics are complete. They do not change <code>deal-score-v1</code>. An ended listing is not evidence of a sale.</p>
-  {% if q %}<p class="caution">No sold search was run for <strong>{{ q }}</strong>. Flipper did not fall back to active results.</p>{% endif %}
+{% endif %}
 </section>
-{% endif %}
-{% if manual_opportunities %}
-<section class="panel">
-  <div class="result-head"><strong>{% if listing_mode == listing_modes.SOLD %}Opportunities that can receive sold evidence{% else %}Your temporary opportunities{% endif %}</strong><span>Cleared when the server restarts</span></div>
-  <form method="get" action="/deals/compare">
-    <section class="deal-grid">
-    {% for opportunity_id, stored in manual_opportunities %}
-      {% set key = 'manual:' ~ opportunity_id %}
-      <article class="deal-card">
-        {% if listing_mode == listing_modes.ACTIVE %}<label class="compare-select"><input type="checkbox" name="opportunity_key" value="{{ key }}"> Add to comparison</label>{% endif %}
-        <div class="deal-card-head"><span class="badge source">{{ stored.opportunity.source.value|replace('-', ' ')|title }}</span><span>User-provided</span></div>
-        <h2><a href="/deals/opportunities/{{ opportunity_id }}">{{ stored.opportunity.title }}</a></h2>
-        <p class="deal-price"><strong>{{ stored.opportunity.base_price.amount|money(stored.opportunity.base_price.currency) }}</strong><small>Asking price · {{ stored.opportunity.category.label }}</small></p>
-        <dl class="deal-facts"><div><dt>Condition</dt><dd>{{ stored.opportunity.condition|replace('_', ' ')|capitalize if stored.opportunity.condition else 'Unknown' }}</dd></div><div><dt>Location</dt><dd>{{ stored.opportunity.location_text or 'Unknown' }}</dd></div></dl>
-        {% if card_scores[key].frozen %}
-        <div class="evidence-strip saved"><strong>Saved evaluation available</strong><span>Latest immutable research snapshot</span></div>
-        {% else %}
-        <div class="evidence-strip"><strong>Needs resale estimate</strong><span>Record assumptions and sold evidence</span></div>
-        {% endif %}
-        {{ score_card(card_scores[key]) }}
-        <div class="card-actions"><a class="button" href="/deals/opportunities/{{ opportunity_id }}{% if listing_mode == listing_modes.SOLD %}#comparable-evidence{% endif %}">{% if listing_mode == listing_modes.SOLD %}Add sold comparable{% else %}Evaluate deal{% endif %}</a></div>
-      </article>
-    {% endfor %}
-    </section>
-    {% if listing_mode == listing_modes.ACTIVE %}<div class="result-head"><span>Choose 2–4 cards, then compare them side by side.</span><button type="submit">Compare selected</button></div>{% endif %}
-  </form>
-</section>
-{% endif %}
 {% endblock %}

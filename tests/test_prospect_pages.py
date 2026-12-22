@@ -1,0 +1,596 @@
+"""The pages of possible purchases, used the way a browser uses them."""
+
+import re
+from datetime import date
+
+import pytest
+
+import web.app as web_app
+from inventory.store import InventoryStore
+from marketplace.fee_profiles import FeeProfiles
+from marketplace.pricing import ItemPricing
+from research.buying_plan import BuyingPlans
+from research.evidence import Comparables
+from research.prospects import Prospects
+from tests.test_item_pages import _add, _follow, _press, _text, _token
+from tests.web_client import local_client
+from web.app import app
+
+SSD = {
+    "source": "ebay",
+    "title": "Samsung 9100 PRO 4TB",
+    "category": "electronics",
+    "base_price": "620",
+    "currency": "USD",
+    "condition": "used_tested",
+    "inbound_shipping": "0",
+}
+# Sold for 790.00 with 18.00 of shipping and 116.44 of fees, and a trip of 6.00 to fetch it.
+PLAN = {
+    "expected_resale": "790",
+    "selling_fees": "116.44",
+    "outbound_shipping": "18",
+    "other_selling_cost": "0",
+    "tax": "0",
+    "travel_cost": "6",
+    "other_acquisition_cost": "0",
+    "target_profit": "80",
+}
+DISCOVERY_KEYS = ("EBAY_DISCOVERY_CLIENT_ID", "EBAY_DISCOVERY_CLIENT_SECRET")
+
+
+@pytest.fixture
+def browser(monkeypatch, tmp_path):
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "prospects.db"))
+    for name in DISCOVERY_KEYS:  # web.app may have read a developer's own .env
+        monkeypatch.delenv(name, raising=False)
+
+    def contact(*_args, **_kwargs):
+        raise AssertionError("these pages must not contact any other service")
+
+    monkeypatch.setattr("requests.sessions.Session.request", contact)
+    return local_client(app, follow_redirects=False)
+
+
+@pytest.fixture
+def store(browser, tmp_path):
+    return InventoryStore(tmp_path / "prospects.db")
+
+
+def _watch(browser, **fields) -> str:
+    """Add a possible purchase through the form and return the address of its page."""
+    answer = _press(browser, "/deals/opportunities", **(SSD | fields))
+    assert answer.status_code == 303, _text(answer)
+    return answer.headers["location"].partition("?")[0]
+
+
+def _price(browser, page, price="790", **fields):
+    """Add a price that was found for something similar."""
+    today = date.today().isoformat()
+    form = {
+        "evidence_type": "sold",
+        "price": price,
+        "shipping": "0",
+        "currency": "USD",
+        "condition": "used_tested",
+        "event_date": today,
+        "observed_date": today,
+        "source": "eBay",
+        **fields,
+    }
+    answer = _press(browser, f"{page}/comparables", **form)
+    assert answer.status_code == 303, _text(answer)
+
+
+def _section(page, start: str, end: str) -> str:
+    """The part of a page between two pieces of its markup."""
+    return page.text[page.text.index(start) :].partition(end)[0]
+
+
+# Adding one, and correcting it
+
+
+def test_one_is_added_with_a_form_and_kept(browser, store):
+    form = browser.get("/deals/opportunities/new")
+    assert "Blank means you do not know." in _text(form)
+    answer = _press(browser, "/deals/opportunities", **SSD, form_token=_token(form))
+    page = _follow(browser, answer)
+
+    assert "P0001 added. Now find out what it sells for." in _text(page)
+    assert "Asking price USD 620.00 Shipping to you None" in _text(page)
+    assert "Used, tested working" in _text(page)
+    # It is stored, so it survives a restart and is there in every browser.
+    assert local_client(app).get("/deals/opportunities/P0001").status_code == 200
+    assert "Samsung 9100 PRO 4TB" in _text(local_client(app).get("/deals"))
+
+
+def test_a_double_click_adds_one(browser, store):
+    fields = SSD | {"form_token": _token(browser.get("/deals/opportunities/new"))}
+    first = _press(browser, "/deals/opportunities", **fields)
+    second = _press(browser, "/deals/opportunities", **fields)
+    assert first.headers["location"] == second.headers["location"]
+    assert len(Prospects(store).list()) == 1
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"title": ""}, "Title is required."),
+        ({"base_price": "nope"}, "Asking price must be a dollar amount such as 249.99."),
+        ({"source": ""}, "Say where you found it."),
+        ({"currency": "dollars"}, "Currency must be a three-letter code such as USD."),
+        ({"source_url": "http://localhost/private"}, "The link must start with https://"),
+        ({"inbound_shipping": "-1"}, "Inbound shipping must be a dollar amount"),
+    ],
+)
+def test_a_mistake_keeps_what_was_typed_and_stores_nothing(browser, store, change, problem):
+    page = _press(browser, "/deals/opportunities", **(SSD | {"notes": "Ask for photos"} | change))
+    assert page.status_code == 400
+    assert 'class="notice error" role="alert"' in page.text
+    assert problem in _text(page)
+    assert "Ask for photos" in page.text
+    assert Prospects(store).list() == []
+
+
+def test_what_the_seller_says_can_be_corrected(browser, store):
+    page = _watch(browser, inbound_shipping="")
+    assert "Shipping to you Unknown" in _text(browser.get(page))
+
+    form = browser.get(f"{page}/edit")
+    assert 'name="base_price" value="620.00"' in form.text
+    refused = _press(browser, f"{page}/edit", **(SSD | {"base_price": "free"}))
+    assert refused.status_code == 400 and 'value="free"' in refused.text
+    saved = _press(
+        browser, f"{page}/edit", **(SSD | {"base_price": "580", "inbound_shipping": "12"})
+    )
+    shown = _follow(browser, saved)
+    assert "Changes saved. Asking price USD 580.00 Shipping to you USD 12.00" in _text(shown)
+
+
+def test_a_number_that_does_not_exist_has_no_page(browser, store):
+    for path in ("", "/edit", "/comparables/M000001"):
+        page = browser.get(f"/deals/opportunities/P0042{path}")
+        assert page.status_code == 404
+        assert "The requested local record does not exist." in _text(page)
+    assert _press(browser, "/deals/opportunities/P0042/plan", tax="0").status_code == 404
+
+
+# What is known, and what is not
+
+
+def test_nothing_is_made_up_before_anything_is_known(browser, store):
+    page = browser.get(_watch(browser, inbound_shipping=""))
+    text = _text(page)
+    assert "No limit yet" in text
+    assert (
+        "It still needs the expected selling price, the selling fees, your shipping cost, "
+        "the tax on the purchase and the shipping to you." in text
+    )
+    assert "It would cost you Unknown" in text
+    assert "Profit Unknown" in text
+    # No result that looks like one, and nothing to try as long as every answer would be unknown.
+    assert "USD 0.00" not in text and "A return of" not in text
+    assert "Try another price" not in text
+    # What helps now comes first: finding out what similar ones sold for.
+    assert page.text.index('id="look"') < page.text.index('id="plan"')
+    assert "It still needs a sold price in US dollars, and all of your assumptions." in text
+
+
+def test_saved_assumptions_say_what_to_pay_at_most(browser, store):
+    page = _watch(browser)
+    saved = _press(browser, f"{page}/plan", **PLAN)
+    assert saved.headers["location"].endswith("#content")
+    text = _text(_follow(browser, saved))
+
+    assert "Assumptions saved. Pay at most USD 569.56." in text
+    assert "That leaves you at least USD 80.00. The seller asks USD 50.44 more." in text
+    # 620.00 + 6.00 goes out, 790.00 - 116.44 - 18.00 comes in.
+    assert "It would cost you USD 626.00" in text
+    assert "Selling fees USD -116.44" in text
+    assert "You would receive USD 655.56 Profit USD 29.56" in text
+    assert "A return of 4.7% on what it would cost you." in text
+    assert "An estimate, not a result." in text
+
+
+def test_another_price_can_be_tried_without_saving_anything(browser, store):
+    page = _watch(browser)
+    _press(browser, f"{page}/plan", **PLAN)
+    tried = browser.get(page, params={"try": "569.56"})
+    text = _text(tried)
+    assert "If you pay USD 569.56" in text and "Price you try USD 569.56" in text
+    assert "Profit USD 80.00" in text
+    assert "Back to the asking price" in text
+    assert "Asking price USD 620.00" in _text(browser.get(page))
+
+    refused = browser.get(page, params={"try": "a lot"})
+    assert refused.status_code == 400
+    assert "Price to try must be a dollar amount" in _text(refused)
+    assert 'value="a lot"' in refused.text
+
+
+def test_a_loss_is_called_a_loss(browser, store):
+    page = _watch(browser, base_price="700")
+    _press(browser, f"{page}/plan", **(PLAN | {"target_profit": ""}))
+    text = _text(browser.get(page))
+    assert "You lose money above USD 649.56 The seller asks USD 50.44 more." in text
+    assert "Loss USD 50.44" in text
+    assert "Say what you want to earn , and Flipper tells you what to pay at most." in text
+
+
+def test_a_refused_plan_comes_back_as_it_was_typed(browser, store):
+    page = _watch(browser)
+    form = PLAN | {"tax": "eight percent", "fee_profile": "published:ebay_no_store"}
+    refused = _press(browser, f"{page}/plan", **form)
+    assert refused.status_code == 400
+    plan = _section(refused, 'id="plan"', "</form>")
+    assert 'role="alert"' in plan
+    assert 'value="eight percent"' in plan and 'value="790"' in plan
+    # Published fees become a profile only together with a plan that was accepted.
+    assert FeeProfiles(store).list() == []
+    assert not BuyingPlans(store).get("P0001").is_saved
+
+
+def test_published_fees_become_a_profile_of_the_owner_once(browser, store):
+    page = _watch(browser)
+    form = PLAN | {"selling_fees": "", "fee_profile": "published:ebay_no_store"}
+    first = _follow(browser, _press(browser, f"{page}/plan", **form))
+    assert "eBay, no Store is now one of your fee profiles." in _text(first)
+    assert "Selling fees eBay, no Store USD -116.44" in _text(first)
+    (profile,) = FeeProfiles(store).list()
+    assert f'<option value="{profile.internal_id}" selected>' in first.text
+
+    # The next one starts with the same fees and the same goal, and says where they come from.
+    second = browser.get(_watch(browser, title="Another SSD"))
+    assert "are taken over from P0001" in _text(second)
+    assert f'<option value="{profile.internal_id}" selected>' in second.text
+    assert 'name="target_profit" value="80.00"' in second.text
+
+
+def test_the_estimate_becomes_the_expected_price_on_request(browser, store):
+    page = _watch(browser)
+    for price in ("780", "790", "800"):
+        _price(browser, page, price)
+    shown = browser.get(page)
+    assert "Expect USD 790.00 as its selling price" in _text(shown)
+
+    # A price that came in meanwhile changes the estimate, so the old button no longer counts.
+    _price(browser, page, "1000")
+    stale = _follow(browser, _press(browser, f"{page}/expected-price", shown="79000"))
+    assert "The sold prices have changed since you opened the page" in _text(stale)
+    assert BuyingPlans(store).get("P0001").expected_cents is None
+
+    accepted = _press(browser, f"{page}/expected-price", shown="79500")
+    text = _text(_follow(browser, accepted))
+    assert "You now expect it to sell for USD 795.00." in text
+    assert "This is the selling price you expect." in text
+
+
+def test_a_trip_is_worked_out_from_distance_and_fuel(browser, store):
+    page = _watch(browser, source="facebook-marketplace", base_price="20.25", title="Camera")
+    trip = {
+        "one_way_miles": "10",
+        "vehicle_mpg": "20",
+        "gas_price": "4",
+        "additional_travel_cost": "1",
+        "round_trip_minutes": "45",
+    }
+    form = PLAN | trip | {"travel_cost": "", "target_profit": "", "outbound_shipping": "0"}
+    form |= {"expected_resale": "80", "selling_fees": "8"}
+    text = _text(_follow(browser, _press(browser, f"{page}/plan", **form)))
+    # 20 miles at 20 miles per gallon and 4.00 a gallon, and 1.00 for parking.
+    assert "20 miles there and back, about 1.0 gallons for USD 4.00." in text
+    assert "The trip costs USD 5.00. It takes 45 minutes." in text
+    assert "Cost of the trip USD 5.00 It would cost you USD 25.25" in text
+    assert "Profit USD 46.75" in text
+
+    zero = _press(browser, f"{page}/plan", **(form | {"vehicle_mpg": "0"}))
+    assert zero.status_code == 400
+    assert "vehicle MPG must be greater than 0" in zero.text.replace("Vehicle", "vehicle")
+    twice = _press(browser, f"{page}/plan", **(form | {"travel_cost": "5"}))
+    assert twice.status_code == 400
+    assert "cannot be combined" in twice.text
+
+
+def test_another_currency_is_never_mixed_with_dollars(browser, store):
+    page = _watch(browser, currency="EUR", title="RTX 4080 in Berlin")
+    _price(browser, page, "700", currency="EUR")
+    _price(browser, page, "720", currency="EUR")
+    _price(browser, page, "300")  # in dollars, so it does not count here
+    shown = browser.get(page)
+    text = _text(shown)
+    assert "Asking price EUR 620.00" in text
+    assert "Expect EUR 710.00 as its selling price" in text
+    assert "Expected selling price (EUR)" in text
+    # Fee profiles and pasted spreadsheets hold dollars only.
+    assert 'name="fee_profile"' not in shown.text
+    assert "/comparables/import" not in shown.text
+    saved = _press(browser, f"{page}/plan", **(PLAN | {"expected_resale": "710"}))
+    assert "Pay at most EUR 489.56." in _text(_follow(browser, saved))
+
+
+# The prices that were found
+
+
+def test_a_found_price_can_be_corrected_left_out_and_removed(browser, store):
+    page = _watch(browser)
+    for price in ("790", "500"):
+        _price(browser, page, price)
+    first, second = (record.comparable_id for record in Comparables(store).list("P0001"))
+    outlier = next(
+        number for number in (first, second) if Comparables(store).get(number).price_cents == 500_00
+    )
+    edit = browser.get(f"{page}/comparables/{outlier}")
+    assert 'value="500.00"' in edit.text
+    fields = {
+        "evidence_type": "sold",
+        "price": "510",
+        "currency": "USD",
+        "observed_date": date.today().isoformat(),
+    }
+    saved = _press(browser, f"{page}/comparables/{outlier}/edit", **fields)
+    assert "USD 510.00" in _text(_follow(browser, saved))
+
+    left_out = _follow(browser, _press(browser, f"{page}/comparables/{outlier}/leave-out"))
+    assert "Expect USD 790.00" in _text(left_out)
+    again = _follow(browser, _press(browser, f"{page}/comparables/{outlier}/count-again"))
+    assert "Expect USD 650.00" in _text(again)
+    _press(browser, f"{page}/comparables/{outlier}/remove")
+    assert len(Comparables(store).list("P0001")) == 1
+
+
+def test_a_price_is_reached_only_through_its_own_page(browser, store):
+    first, second = _watch(browser), _watch(browser, title="Another SSD")
+    _price(browser, first)
+    (record,) = Comparables(store).list("P0001")
+    assert browser.get(f"{second}/comparables/{record.comparable_id}").status_code == 404
+    foreign = _press(browser, f"{second}/comparables/{record.comparable_id}/remove")
+    assert foreign.status_code == 404
+    assert len(Comparables(store).list("P0001")) == 1
+
+
+def test_a_deal_score_explains_itself(browser, store):
+    page = _watch(browser)
+    for price in ("780", "790", "800"):
+        _price(browser, page, price)
+    assert "It still needs all of your assumptions." in _text(browser.get(page))
+    _press(browser, f"{page}/plan", **PLAN)
+    score = _text(browser.get(page)).partition("Deal Score")[2]
+    assert re.match(r" \d+\.\d / 10 ", score)
+    assert "It is no advice to buy." in score
+
+
+# Deciding
+
+
+def test_passing_on_one_keeps_its_research_and_can_be_taken_back(browser, store):
+    page = _watch(browser)
+    _price(browser, page)
+    gone = _press(browser, f"{page}/pass", note="Too expensive for its wear")
+    text = _text(_follow(browser, gone))
+    assert "You passed on P0001. Its research is kept." in text
+    assert "Too expensive for its wear" in text
+    listed = _text(browser.get("/deals"))
+    assert "Nothing you are watching" in listed
+    assert "Bought or passed on (1)" in listed
+    assert "Too expensive for its wear" in listed
+
+    text = _text(_follow(browser, _press(browser, f"{page}/watch")))
+    assert "You are watching P0001 again." in text
+    assert "What similar ones sold for" in text
+
+
+def test_a_reason_that_is_too_long_is_refused_where_it_was_typed(browser, store):
+    page = _watch(browser)
+    refused = _press(browser, f"{page}/pass", note="x" * 2_001)
+    assert refused.status_code == 400
+    form = _section(refused, 'id="pass" open', "</details>")
+    assert 'role="alert"' in form and "x" * 2_001 in form
+    assert Prospects(store).get("P0001").status == "watching"
+
+
+def test_buying_one_asks_what_was_paid_and_takes_the_research_along(browser, store):
+    page = _watch(
+        browser,
+        source="facebook-marketplace",
+        source_url="https://example.test/listing/1",
+        notes="Ask how many hours it ran",
+    )
+    _price(browser, page)
+    _press(browser, f"{page}/plan", **PLAN)
+    assert 'href="/inventory/new?prospect=P0001">I bought it</a>' in browser.get(page).text
+
+    form = browser.get("/inventory/new?prospect=P0001")
+    assert 'name="title" value="Samsung 9100 PRO 4TB"' in form.text
+    assert 'name="source" value="Facebook Marketplace"' in form.text
+    assert '<option value="used_tested" selected>' in form.text
+    assert "Ask how many hours it ran\nSource URL: https://example.test/listing/1" in form.text
+    # What the seller asks is not what was paid, so the owner has to enter that.
+    assert re.search(r'name="price" value=""', form.text)
+    assert "620" not in _text(form)
+    assert "only what you paid counts" in _text(form)
+
+    bought = _press(
+        browser,
+        "/inventory/new",
+        prospect="P0001",
+        title="Samsung 9100 PRO 4TB",
+        price="560",
+        all_in="yes",
+        acquired_on="2026-12-01",
+        form_token=_token(form),
+    )
+    assert bought.headers["location"].startswith("/inventory/Q0001/details?")
+    record = store.get("Q0001")
+    assert record.acquisition_cost_cents == 560_00
+    assert record.marketplace is None  # it is not a listing of the owner's own
+
+    text = _text(browser.get(page))
+    assert "You bought it, and it is now Q0001." in text
+    assert "Your limit was USD 569.56" in text
+    assert "The seller asked USD 50.44 more." in text
+    assert "Save assumptions" not in text and "Pass on it" not in text
+    assert Comparables(store).list("P0001") == []
+    assert len(Comparables(store).list("Q0001")) == 1
+
+    overview = browser.get("/inventory/Q0001")
+    assert "Researched as P0001 The seller asked USD 620.00" in _text(overview)
+    assert 'href="/deals/opportunities/P0001"' in overview.text
+    plan = ItemPricing(store).plan("Q0001")
+    assert plan.inputs.asking_price_cents is None and plan.selling.fees is None
+    assert plan.selling.seller_shipping_cents == 18_00
+
+
+def test_one_that_was_bought_without_a_plan_shows_no_empty_result(browser, store):
+    planned, unplanned = _watch(browser), _watch(browser, title="Another SSD")
+    _press(browser, f"{planned}/plan", **PLAN)
+    _press(browser, "/inventory/new", prospect="P0002", title="SSD", price="560")
+    text = _text(browser.get(unplanned))
+    assert "The prices you found moved to its Research page. Open Q0001" in text
+    assert "No limit was worked out" not in text and "Profit" not in text
+
+
+def test_what_was_bought_cannot_be_changed_or_bought_again(browser, store):
+    page = _watch(browser)
+    _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560")
+
+    again = browser.get("/inventory/new?prospect=P0001")
+    assert again.headers["location"].startswith("/inventory/Q0001?message=")
+    assert "P0001 was already added as Q0001." in _text(_follow(browser, again))
+    twice = _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560")
+    assert twice.status_code == 400
+    assert len(store.list()) == 1
+
+    edit = _follow(browser, browser.get(f"{page}/edit"))
+    assert "P0001 was already bought, so it stays as it was." in _text(edit)
+    for path, fields in {
+        "edit": SSD | {"title": "Changed"},
+        "plan": PLAN | {"fee_profile": "published:ebay_no_store"},
+        "pass": {"note": "changed my mind"},
+    }.items():
+        refused = _press(browser, f"{page}/{path}", **fields)
+        assert refused.status_code == 400, path
+        # Its form is gone, so the reason appears at the top of the page.
+        assert "Prospect P0001 was already bought as Q0001" in _text(refused), path
+    watching = _follow(browser, _press(browser, f"{page}/watch"))
+    assert 'role="alert"' in watching.text
+    prospect = Prospects(store).get("P0001")
+    assert (prospect.title, prospect.status) == ("Samsung 9100 PRO 4TB", "bought")
+    assert FeeProfiles(store).list() == []
+
+
+def test_the_form_for_a_purchase_that_does_not_exist_is_not_shown(browser, store):
+    assert browser.get("/inventory/new?prospect=P0009").status_code == 404
+
+
+# Snapshots
+
+
+def test_a_snapshot_keeps_the_saved_plan_and_follows_the_purchase(browser, store):
+    page = _watch(browser)
+    _price(browser, page)
+    _press(browser, f"{page}/plan", **PLAN)
+    token = re.search(r'name="save_token" value="([0-9a-f]{32})"', browser.get(page).text)[1]
+    first = _press(browser, f"{page}/snapshot", save_token=token, expected_resale="9999")
+    second = _press(browser, f"{page}/snapshot", save_token=token)
+    assert first.headers["location"] == second.headers["location"]
+    (row,) = store.list_research_snapshots()
+    assert row.opportunity_identity == "manual:P0001"
+    payload = store.get_research_snapshot(row.snapshot_id).payload
+    assert payload["assumptions"]["expected_resale"]["money"]["amount"] == "790.00"
+    assert payload["derived"]["deal_score"]["value"] is not None
+    assert row.saved_at[:10] in _text(browser.get(page)).partition("Snapshots")[2]
+
+    _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560", all_in="yes")
+    linked = store.get_research_snapshot(row.snapshot_id)
+    assert linked.inventory_id == "Q0001"
+    assert linked.payload == payload
+    assert "Open Decision vs. Outcome" in _text(browser.get("/inventory/Q0001"))
+
+
+def test_a_snapshot_needs_the_token_of_its_page(browser, store):
+    page = _watch(browser)
+    refused = _follow(browser, _press(browser, f"{page}/snapshot"))
+    assert 'role="alert"' in refused.text
+    assert store.list_research_snapshots() == []
+
+
+# The list, and comparing
+
+
+def test_the_list_says_what_to_pay_and_what_is_missing(browser, store):
+    known, unknown = _watch(browser), _watch(browser, title="Three coolers", source="craigslist")
+    _press(browser, f"{known}/plan", **PLAN)
+    _price(browser, known)
+    _price(browser, known, "850", evidence_type="active_asking")
+    page = browser.get("/deals")
+    text = _text(page)
+    assert "USD 569.56 The seller asks USD 50.44 more." in text
+    assert "1 sold 1 asked" in text
+    assert "Unknown It still needs the expected selling price" in text
+    assert "None yet" in text
+    assert page.text.index(unknown) < page.text.index(known)  # the newest first
+    assert page.text.count('type="checkbox" name="opportunity_key"') == 2
+
+
+def test_one_alone_cannot_be_compared(browser, store):
+    _watch(browser)
+    page = browser.get("/deals")
+    assert 'name="opportunity_key"' not in page.text
+    assert "Compare selected" not in page.text
+
+
+@pytest.mark.parametrize("sold", [False, True], ids=["active listings", "sold prices"])
+def test_the_page_is_useful_without_any_record_or_key(browser, store, monkeypatch, sold):
+    monkeypatch.setattr(web_app, "_discovery", None)  # any use of it would fail
+    page = browser.get("/deals", params={"listing_status": "sold"} if sold else {})
+    text = _text(page)
+    assert page.status_code == 200
+    assert "No possible purchases yet" in text
+    assert page.text.count('href="/deals/opportunities/new"') == 2
+    assert ("eBay search is not set up" in text) is not sold
+    assert ("Look up sold prices" in text) is sold
+    assert "Everything else works without it." in text or sold
+
+
+def test_the_search_form_appears_once_the_keys_are_set(browser, store, monkeypatch):
+    for name in DISCOVERY_KEYS:
+        monkeypatch.setenv(name, "example")
+    text = _text(browser.get("/deals"))
+    assert "eBay search is not set up" not in text
+    assert "Flipper contacts eBay only when you submit the search." in text
+
+
+def test_a_comparison_starts_from_what_was_saved_and_changes_nothing(browser, store):
+    first, second = _watch(browser), _watch(browser, title="Another SSD", base_price="500")
+    _press(browser, f"{first}/plan", **PLAN)
+    keys = [("opportunity_key", "manual:P0001"), ("opportunity_key", "manual:P0002")]
+    page = browser.get("/deals/compare", params=keys)
+    text = _text(page)
+    assert "Landed cost USD 626.00" in text
+    assert "Expected net profit USD 29.56" in text
+    assert "Landed cost Unknown" in text  # nothing was assumed for the other one
+    assert f'href="{first}"' in page.text and f'href="{second}"' in page.text
+
+    changed = browser.get(
+        "/deals/compare", params=[*keys, ("d1_travel_cost", "0"), ("d1_tax", "0")]
+    )
+    assert "Landed cost Unknown" in _text(changed)
+    complete = [("d1_travel_cost", "0"), ("d1_tax", "0"), ("d1_other_acquisition_cost", "0")]
+    changed = browser.get("/deals/compare", params=[*keys, *complete])
+    assert "Landed cost USD 500.00" in _text(changed)
+    assert "Landed cost USD 626.00" in _text(changed)
+    assert not BuyingPlans(store).get("P0002").is_saved
+
+
+def test_a_comparison_says_which_one_is_missing(browser, store):
+    _watch(browser)
+    keys = [("opportunity_key", "manual:P0001"), ("opportunity_key", "manual:P0077")]
+    page = browser.get("/deals/compare", params=keys)
+    assert page.status_code == 200
+    assert "P0077 There is no such possible purchase" in _text(page)
+    assert "Samsung 9100 PRO 4TB" in _text(page)
+
+
+def test_an_item_that_was_not_researched_says_nothing_about_it(browser, store):
+    _add(store, "Ryzen 7 7700X", paid="165")
+    assert "Researched as" not in _text(browser.get("/inventory/Q0001"))

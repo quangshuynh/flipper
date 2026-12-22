@@ -145,7 +145,6 @@ def test_rendered_pages_have_no_inline_script_or_page_overflow_sources(monkeypat
 def test_numeric_fields_hint_the_right_phone_keyboard(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
     item, _ = _seed(store)
-    web_app.research_store.clear()
     created = client.post(
         "/deals/opportunities",
         data={
@@ -166,8 +165,7 @@ def test_numeric_fields_hint_the_right_phone_keyboard(monkeypatch, tmp_path):
     assert 'name="minimum_sale_days" value="" inputmode="numeric"' in detail
     assert 'name="maximum_sale_days" value="" inputmode="numeric"' in detail
     assert 'name="expected_resale" value="" inputmode="decimal"' in detail
-    assert 'name="acquisition_cost" required inputmode="decimal"' in detail
-    assert 'name="base_price" required inputmode="decimal"' in new_form
+    assert 'name="base_price" value="" inputmode="decimal" required' in new_form
     assert 'name="travel_minutes" inputmode="numeric"' in costs
     assert 'name="fuel_cost" inputmode="decimal"' in costs
     # Browser hints never switch money to type="number" (no float semantics in the browser).

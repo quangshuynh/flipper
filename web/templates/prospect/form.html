@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "partials/forms.html" as f with context %}
+{% block content %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+<form class="panel form" method="post" action="{{ page ~ '/edit' if prospect else '/deals/opportunities' }}">
+{{ f.token() }}
+<fieldset><legend>What it is</legend>
+{{ f.field('deal', 'title', 'Title', fields.get('title', ''), maxlength=300, required=true, placeholder='RTX 4080 Founders Edition') }}
+<div class="field-row">{{ f.choice('deal', 'category', 'Category', categories, fields.get('category', ''), required=true) }}{{ f.choice('deal', 'condition', 'Condition', conditions, fields.get('condition', ''), required=true) }}</div>
+</fieldset>
+<fieldset><legend>What the seller asks</legend>
+<div class="field-row">{{ f.field('deal', 'base_price', 'Asking price', fields.get('base_price', ''), kind='decimal', required=true) }}
+<div class="field"><label for="deal-currency">Currency</label>
+<input id="deal-currency" name="currency" value="{{ fields.get('currency', '') }}" required minlength="3" maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
+{{ f.field('deal', 'inbound_shipping', 'Shipping to you', fields.get('inbound_shipping', ''), '0 when you pick it up. Blank means you do not know.', kind='decimal') }}</div>
+</fieldset>
+<fieldset><legend>Where you found it</legend>
+<div class="field-row">{{ f.choice('deal', 'source', 'Found on', sources, fields.get('source', ''), 'Choose one', required=true) }}{{ f.field('deal', 'location_text', 'Location', fields.get('location_text', ''), maxlength=200, optional=true) }}</div>
+{{ f.field('deal', 'source_url', 'Link to the listing', fields.get('source_url', ''), 'For you to open later. Flipper never reads the page.', kind='url', maxlength=2000, placeholder='https://', optional=true) }}
+</fieldset>
+{{ f.area('deal', 'notes', 'Notes', fields.get('notes', ''), maxlength=2000, rows=3, optional=true) }}
+<div class="form-actions"><button type="submit">{{ 'Save changes' if prospect else 'Add possible purchase' }}</button><a class="button secondary" href="{{ page if prospect else '/deals' }}">Cancel</a></div>
+</form>
+{% endblock %}

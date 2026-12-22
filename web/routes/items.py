@@ -32,7 +32,12 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
 from reports.service import inventory_report, load_sale_row, valuation_accuracy_report
-from research.prospects import ProspectNotFoundError, Prospects
+from research.prospects import (
+    PROSPECT_SOURCES,
+    ProspectNotFoundError,
+    ProspectRecord,
+    Prospects,
+)
 from research.values import ItemValues
 from web.context import (
     local_today,
@@ -183,12 +188,37 @@ def _render_new_item(request: Request, values: dict[str, str], **context):
     )
 
 
+def _known_from(prospect: ProspectRecord) -> dict[str, str]:
+    """What is already known about something that was just bought.
+
+    The asking price is not part of it. It is what the seller wanted, not what the owner paid.
+    """
+    fields = prospect.fields
+    link = f"Source URL: {fields['source_url']}" if fields["source_url"] else ""
+    return {
+        "title": prospect.title,
+        "source": "" if fields["source"] == "other" else PROSPECT_SOURCES[fields["source"]],
+        "condition": "" if fields["condition"] == "unknown" else fields["condition"],
+        "notes": "\n".join(text for text in (fields["notes"], link) if text),
+    }
+
+
 @router.get("/inventory/new", response_class=HTMLResponse)
-def new_item_form(request: Request, like: str = ""):
-    """Show the form, filled in from an earlier item when the owner bought another one of it."""
+def new_item_form(request: Request, like: str = "", prospect: str = ""):
+    """Show the form, filled in from a possible purchase or from an earlier item like this one."""
     values = {"acquired_on": local_today().isoformat()}
+    store = open_store()
+    if prospect:
+        found = _prospect(store, prospect)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Possible purchase not found")
+        if found.inventory_id:
+            return redirect(
+                f"/inventory/{found.inventory_id}#content",
+                message=f"{found.prospect_id} was already added as {found.inventory_id}.",
+            )
+        return _render_new_item(request, values | _known_from(found), prospect=found)
     if like:
-        store = open_store()
         model = find_item(store, like)
         details = ItemDetailsRepository(store).get(model.inventory_id)
         values |= {
@@ -228,7 +258,7 @@ async def new_item(request: Request):
     )
 
 
-def _prospect(store: InventoryStore, prospect_id: str):
+def _prospect(store: InventoryStore, prospect_id: str) -> ProspectRecord | None:
     if not prospect_id:
         return None
     try:
@@ -313,6 +343,7 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
             else None
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
+        came_from=Prospects(store).bought_as(record.internal_id),
     )
 
 

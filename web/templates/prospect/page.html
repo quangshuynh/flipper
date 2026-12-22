@@ -1,0 +1,92 @@
+{% extends "prospect/frame.html" %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/evidence.html" as e with context %}
+{% import "partials/buying.html" as b %}
+{% import "partials/deal_score.html" as d %}
+{% set money = plan.currency %}
+{% set any_price = sold or asking or left_out %}
+{% block actions %}<div class="page-actions">{% if can_change %}<a class="button {{ 'accent' if prospect.status == 'watching' else 'secondary' }}" href="/inventory/new?prospect={{ prospect.prospect_id }}">I bought it</a>{% endif %}{% if prospect.fields.source_url %}<a class="button secondary" href="{{ prospect.fields.source_url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}{% if can_change %}<a class="button secondary" href="{{ page }}/edit">Edit</a>{% endif %}</div>{% endblock %}
+
+{% macro find_prices() %}<section class="panel" id="look" aria-labelledby="look-title"><h2 id="look-title">Look it up</h2>{{ e.lookup(links, query, page) }}</section>
+<section class="panel" id="add" aria-labelledby="add-title"><h2 id="add-title">{{ 'Add another price' if just_added else 'Add a price you found' }}</h2>{{ e.add_form(price, page, just_added, estimate, confidence) }}</section>
+{% if in_dollars %}{{ e.import_form(pasted, import_problems, import_omitted, page) }}{% endif %}{% endmacro %}
+
+{% block prospect %}
+{% if prospect.inventory_id %}<section class="next-step" aria-label="What became of it"><p>You bought it, and it is now {{ prospect.inventory_id }}. The prices you found moved to its Research page.{% if plan.is_saved %} What you assumed stays here as it was.{% endif %}</p><div class="form-actions"><a class="button accent" href="/inventory/{{ prospect.inventory_id }}">Open {{ prospect.inventory_id }}</a></div></section>
+{% elif prospect.status == 'passed' %}<section class="next-step" aria-label="Your decision"><p>You passed on it on {{ prospect.decided_at[:10] }}.{% if prospect.note %} {{ prospect.note }}{% endif %}</p><form method="post" action="{{ page }}/watch"><button class="button secondary" type="submit">Watch it again</button></form></section>{% endif %}
+
+<section class="seller-facts" aria-label="What the seller says"><dl>
+<div><dt>Asking price</dt><dd><strong>{{ plan.asking_cents|cents(money) }}</strong></dd></div>
+<div><dt>Shipping to you</dt><dd>{% set shipping = plan.buying_costs[0][1] %}{% if shipping == 0 %}None{% else %}{{ b.amount(shipping, money) }}{% endif %}</dd></div>
+<div><dt>Condition</dt><dd>{{ condition }}</dd></div>
+<div><dt>Found on</dt><dd>{{ source }}</dd></div>
+{% if prospect.fields.location_text %}<div><dt>Location</dt><dd>{{ prospect.fields.location_text }}</dd></div>{% endif %}
+</dl>{% if prospect.fields.notes %}<p class="preserve">{{ prospect.fields.notes }}</p>{% endif %}</section>
+
+<div class="with-receipt{% if not can_change %} is-over{% endif %}">
+{% if can_change or plan.is_saved %}<section class="receipt" aria-labelledby="limit-title">
+<h2 id="limit-title">{{ advice.heading }}</h2>
+<p>{{ advice.text }}{% if can_change %}{% if plan.missing %} You can enter {{ 'that' if plan.missing|length == 1 else 'these' }} {% if needs_shipping %}{% if plan.missing|length > 1 %}<a href="#plan">below</a>, and the shipping to you {% endif %}<a href="{{ page }}/edit">with the asking price</a>{% else %}<a href="#plan">below</a>{% endif %}.{% elif plan.limit is none %} Say <a href="#plan-target_profit">what you want to earn</a>, and Flipper tells you what to pay at most.{% endif %}{% endif %}</p>
+<h3>{% if is_tried %}If you pay {{ outcome.price_cents|cents(money) }}{% elif can_change %}If you pay what the seller asks{% else %}At the asking price{% endif %}</h3>
+{{ b.outcome_lines(plan, outcome, 'Price you try' if is_tried else 'Asking price') }}
+{% if outcome.roi is not none %}<p>A return of {{ outcome.roi|percent }} on what it would cost you.{% if per_day and outcome.profit_cents > 0 %} That is {{ per_day[0]|money2(money) }}{% if per_day[0] != per_day[1] %} to {{ per_day[1]|money2(money) }}{% endif %} a day if it sells within {{ plan.sale_time.minimum_days }}{% if plan.sale_time.minimum_days != plan.sale_time.maximum_days %} to {{ plan.sale_time.maximum_days }}{% endif %} days.{% endif %}</p>{% endif %}
+<p>An estimate, not a result.</p>
+{% if can_change and (is_tried or not plan.missing) %}<form class="form" method="get" action="{{ page }}">{{ f.field('try', 'try', 'Try another price (' ~ money ~ ')', tried, kind='decimal') }}<div class="form-actions"><button class="button secondary" type="submit">Show result</button>{% if is_tried %}<a class="button secondary" href="{{ page }}">Back to the asking price</a>{% endif %}</div></form>{% endif %}
+</section>{% endif %}
+
+<div class="stack">
+{% if any_price %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">What similar ones sold for</h2>
+{{ e.estimate_text(estimate, confidence) }}
+{% if chart %}{{ e.drawing(chart) }}{% endif %}
+{% if can_change and estimate.value_cents is not none %}{% if can_expect %}<form method="post" action="{{ page }}/expected-price"><input type="hidden" name="shown" value="{{ estimate.value_cents }}"><button type="submit">Expect {{ estimate.value_cents|cents(money) }} as its selling price</button></form>{% else %}<p class="muted">This is the selling price you expect.</p>{% endif %}{% endif %}
+</section>{% elif can_change %}{{ find_prices() }}{% endif %}
+
+{% if can_change %}<form class="panel form" id="plan" method="post" action="{{ page }}/plan#plan" aria-labelledby="plan-title">
+<h2 id="plan-title">Your assumptions</h2>
+{% if plan_problem %}<p class="notice error" role="alert">{{ plan_problem }}</p>{% endif %}
+{% if plan.suggested_by %}<p class="muted">The fees and what you want to earn are taken over from <a href="/deals/opportunities/{{ plan.suggested_by }}">{{ plan.suggested_by }}</a>, the last one you planned.</p>{% endif %}
+<fieldset><legend>Selling it</legend>
+<div class="field-row">{{ f.field('plan', 'expected_resale', 'Expected selling price (' ~ money ~ ')', fields.get('expected_resale', ''), kind='decimal') }}{{ f.field('plan', 'outbound_shipping', 'Shipping you pay (' ~ money ~ ')', fields.get('outbound_shipping', ''), 'Label, box, and packing. 0 when the buyer picks it up.', kind='decimal') }}{{ f.field('plan', 'other_selling_cost', 'Other selling costs (' ~ money ~ ')', fields.get('other_selling_cost', ''), kind='decimal') }}</div>
+{% set own_fees %}{{ f.field('plan', 'selling_fees', 'Selling fees (' ~ money ~ ')', fields.get('selling_fees', ''), 'All fees together at the expected selling price.' ~ (' Only used when no fees are chosen above.' if in_dollars else ''), kind='decimal') }}{% endset %}
+{% if in_dollars %}{{ f.choice('plan', 'fee_profile', 'Where you sell it', fee_choices, fields.get('fee_profile', ''), 'Use the amount below') }}
+{% if plan.profile %}<p class="field-hint">{{ plan.fee_summary }}. <a href="/settings/fees/{{ plan.profile.internal_id }}">Change these fees</a></p>{% endif %}
+{% if fields.get('fee_profile') %}<details><summary>Enter an amount of your own instead</summary><div class="form">{{ own_fees }}</div></details>{% else %}{{ own_fees }}{% endif %}
+{% else %}{{ own_fees }}{% endif %}
+<div class="field-row">{{ f.field('plan', 'minimum_sale_days', 'Sells within, at best (days)', fields.get('minimum_sale_days', ''), kind='numeric', optional=true) }}{{ f.field('plan', 'maximum_sale_days', 'Sells within, at worst (days)', fields.get('maximum_sale_days', ''), kind='numeric', optional=true) }}</div>
+</fieldset>
+<fieldset><legend>Buying it</legend>
+<div class="field-row">{{ f.field('plan', 'tax', 'Tax at the asking price (' ~ money ~ ')', fields.get('tax', ''), 'Private sellers charge none. Online marketplaces usually add it.', kind='decimal') }}{{ f.field('plan', 'travel_cost', 'Cost of the trip (' ~ money ~ ')', fields.get('travel_cost', ''), 'Gas, tolls, or parking.', kind='decimal') }}{{ f.field('plan', 'other_acquisition_cost', 'Other buying costs (' ~ money ~ ')', fields.get('other_acquisition_cost', ''), 'Repairs or missing parts, for example.', kind='decimal') }}</div>
+<details{% if has_trip_parts %} open{% endif %}><summary>Work out the trip from distance and fuel</summary><div class="form">
+<div class="field-row">{{ f.field('plan', 'one_way_miles', 'Miles, one way', fields.get('one_way_miles', ''), kind='decimal') }}{{ f.field('plan', 'vehicle_mpg', 'Miles per gallon', fields.get('vehicle_mpg', ''), kind='decimal') }}{{ f.field('plan', 'gas_price', 'Gas price per gallon (' ~ money ~ ')', fields.get('gas_price', ''), kind='decimal') }}</div>
+<div class="field-row">{{ f.field('plan', 'additional_travel_cost', 'Tolls and parking (' ~ money ~ ')', fields.get('additional_travel_cost', ''), kind='decimal') }}{{ f.field('plan', 'round_trip_minutes', 'Minutes there and back', fields.get('round_trip_minutes', ''), 'For your own judgment. Flipper puts no price on your time.', kind='numeric') }}</div>
+{% if trip %}<p class="field-hint">{% if trip.round_trip_miles is not none %}{{ trip.round_trip_miles }} miles there and back{% if trip.estimated_gallons is not none %}, about {{ trip.estimated_gallons|round(1) }} gallons for {{ trip.estimated_fuel_cost.amount|money2(money) }}{% endif %}.{% endif %}{% if trip.total_travel_cost.money and has_trip_parts %} The trip costs {{ plan.trip_cents|cents(money) }}.{% elif trip.missing_inputs %} Flipper still needs the {{ trip.missing_inputs|join(', ') }}.{% endif %}{% if trip.assumptions.round_trip_minutes is not none %} It takes {{ trip.assumptions.round_trip_minutes }} minutes.{% endif %}</p>{% endif %}
+</div></details>
+</fieldset>
+<fieldset><legend>What you want to earn</legend>
+<div class="field-row">{{ f.field('plan', 'target_profit', 'Profit (' ~ money ~ ')', fields.get('target_profit', ''), kind='decimal', optional=true) }}{{ f.field('plan', 'target_roi', 'Return on what it costs you (%)', fields.get('target_roi', ''), kind='decimal', optional=true) }}</div>
+</fieldset>
+<p class="muted">Leave a field blank when you do not know the amount yet, and enter 0 when there is none.</p>
+<div class="form-actions"><button type="submit">Save assumptions</button></div>
+</form>{% endif %}
+
+{% if any_price %}<section class="panel" id="found" aria-labelledby="found-title"><h2 id="found-title">Prices you found</h2>{{ e.price_list(sold, asking, left_out, page, can_change) }}</section>
+{% if can_change %}{{ find_prices() }}{% endif %}{% endif %}
+
+{% if can_change %}<section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score</h2>
+{% if score.available %}{{ d.explained(score) }}<p class="muted">It weighs the asking price against the sold prices you found, and what you would earn. It is no advice to buy.</p>
+{% elif needs_for_score %}<p>There is no score yet. It still needs {{ needs_for_score|join(', and ') }}.</p>
+{% else %}<p>There is no score for this one, because {{ score.unavailable_reasons|join(', and ') }}.</p>{% endif %}</section>{% endif %}
+
+{% if can_change or saved_copy %}<section class="panel" aria-labelledby="copy-title"><h2 id="copy-title">Snapshots</h2>
+<p>{% if can_change %}A snapshot keeps the prices, your assumptions, and the results the way they are today. Once you have sold it, you can compare them with what really happened.{% else %}Once you have sold it, you can compare what really happened with what you knew before you bought it.{% endif %}</p>
+{% if saved_copy %}<p>The latest one is from <a href="/deals/history/{{ saved_copy.snapshot_id }}">{{ saved_copy.saved_at|moment }}</a>.</p>{% endif %}
+{% if can_change %}<form method="post" action="{{ page }}/snapshot"><input type="hidden" name="save_token" value="{{ save_token }}"><button class="button secondary" type="submit">Save snapshot</button></form>{% endif %}</section>{% endif %}
+
+{% if prospect.status == 'watching' %}<details class="panel put-away" id="pass"{% if pass_problem %} open{% endif %}><summary>Pass on it</summary>
+<form class="form" method="post" action="{{ page }}/pass#pass">{% if pass_problem %}<p class="notice error" role="alert">{{ pass_problem }}</p>{% endif %}
+<p class="muted">It moves out of your list, and you can watch it again at any time.</p>
+{{ f.area('pass', 'note', 'Why', reason, maxlength=note_max, rows=2, optional=true) }}
+<div class="form-actions"><button class="button secondary" type="submit">Pass on it</button></div></form></details>{% endif %}
+</div>
+</div>
+{% endblock %}

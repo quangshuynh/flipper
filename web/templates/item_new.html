@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% import "partials/forms.html" as f with context %}
-{% block actions %}<div class="page-actions"><a class="button secondary" href="/inventory">Back to inventory</a></div>{% endblock %}
+{% block actions %}<div class="page-actions">{% if prospect %}<a class="button secondary" href="/deals/opportunities/{{ prospect.prospect_id }}">Back to {{ prospect.prospect_id }}</a>{% else %}<a class="button secondary" href="/inventory">Back to inventory</a>{% endif %}</div>{% endblock %}
 {% block content %}
 {% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
-{% if prospect %}<p class="callout">From prospect {{ prospect.prospect_id }}. Its research moves to the new item. The seller's asking price is not filled in, because only what you paid counts.</p>{% endif %}
+{% if prospect %}<p class="callout">You are adding {{ prospect.prospect_id }} from your possible purchases. The prices you found and what you planned for selling it move to the new item. The seller's asking price is not filled in, because only what you paid counts.</p>{% endif %}
 {% if values.get('like') %}<p class="callout">Another one of {{ values.like }}. Brand, model, and specifications are copied. Enter what this unit cost and what condition it is in.</p>{% endif %}
 <form class="panel form" method="post" action="/inventory/new">
 {{ f.token() }}{% if prospect %}<input type="hidden" name="prospect" value="{{ prospect.prospect_id }}">{% endif %}{% if values.get('like') %}<input type="hidden" name="like" value="{{ values.like }}">{% endif %}

@@ -10,6 +10,8 @@ from inventory.store import InventoryStore
 from inventory.attachments import AttachmentService
 from ebay.listings import EbayActiveListing
 from ebay.orders import EbayOrder, EbayOrderLineItem, Money, OrderPricingSummary
+from research.evidence import Comparables
+from research.prospects import Prospects
 import web.app as web_app
 from web.app import app
 from tests.web_client import local_client
@@ -1041,6 +1043,8 @@ class _Discovery:
 def test_deals_workspace_search_detail_and_unknown_economics(monkeypatch, tmp_path):
     client, _ = _client(monkeypatch, tmp_path)
     monkeypatch.setattr(web_app, "_discovery", _Discovery)
+    for name in ("EBAY_DISCOVERY_CLIENT_ID", "EBAY_DISCOVERY_CLIENT_SECRET"):
+        monkeypatch.setenv(name, "example")
 
     landing = client.get("/deals")
     results = client.get("/deals?q=camera&sort=price_asc")
@@ -1062,10 +1066,9 @@ def test_deals_workspace_search_detail_and_unknown_economics(monkeypatch, tmp_pa
 
     assert landing.status_code == results.status_code == detail.status_code == 200
     assert 'name="listing_status" value="active"' in landing.text
-    assert "Research mode" in landing.text
-    assert "Active listings</a>" in landing.text and "Sold comparables</a>" in landing.text
+    assert "Active listings</a>" in landing.text and "Sold prices</a>" in landing.text
     assert "Sold listings</a>" not in landing.text
-    assert "Start with a deliberate search" in landing.text
+    assert "Flipper contacts eBay only when you submit the search." in landing.text
     assert "Used mirrorless camera" in results.text
     assert "Needs resale estimate" in results.text
     assert 'aria-label="Deal Score"' in results.text
@@ -1103,7 +1106,7 @@ def test_deal_detail_loads_comparable_rows_once(monkeypatch, tmp_path):
     assert calls == 1
 
 
-def test_sold_comparables_mode_is_manual_and_never_calls_ebay(monkeypatch, tmp_path):
+def test_sold_prices_are_looked_up_by_hand_and_never_from_ebay(monkeypatch, tmp_path):
     client, _ = _client(monkeypatch, tmp_path)
 
     def unexpected_discovery():
@@ -1124,13 +1127,8 @@ def test_sold_comparables_mode_is_manual_and_never_calls_ebay(monkeypatch, tmp_p
     assert 'href="/deals?' in response.text
     assert "listing_status=active" in response.text
     assert "q=camera" in response.text and "sort=price_desc" in response.text
-    assert "Marketplace-wide sold eBay search is not available" in response.text
-    assert "Add sold comparable" in response.text
-    assert "sold price and currency" in response.text
-    assert "sold date, when known" in response.text
-    assert "Deal Score's sold-evidence requirement" in response.text
-    assert "No sold search was run" in response.text
-    assert "did not fall back to active results" in response.text
+    assert "Flipper cannot search sold items for you" in response.text
+    assert "eBay sold listings</a>" in response.text and "camera" in response.text
     assert "eBay relevance" not in response.text
     assert 'class="deal-grid"' not in response.text
     assert "Used mirrorless camera" not in response.text
@@ -1158,13 +1156,15 @@ def test_active_mode_still_searches_and_sorts_by_asking_price(monkeypatch, tmp_p
     response = client.get("/deals?q=camera&sort=price_asc")
 
     assert response.status_code == 200
-    assert "Active result sort" in response.text and "eBay relevance" in response.text
+    assert "Sort by" in response.text and "eBay relevance" in response.text
     assert response.text.index("Affordable camera") < response.text.index("Expensive camera")
 
 
 def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
     monkeypatch.setattr(web_app, "_discovery", _Discovery)
+    form = client.get("/deals/ebay/v1%7C123%7C0").text
+    assert 'name="acquisition_cost" required inputmode="decimal"' in form
     missing = client.post(
         "/deals/ebay/v1%7C123%7C0/acquire",
         content="acquisition_cost=",
@@ -1358,13 +1358,11 @@ def test_comparable_validation_cross_origin_and_independent_comparison(monkeypat
     assert "winner" not in compared.text.lower()
 
 
-def test_manual_opportunity_evaluate_compare_comparable_and_acquire(monkeypatch, tmp_path):
+def test_a_possible_purchase_is_compared_with_a_live_listing(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
     monkeypatch.setattr(web_app, "_discovery", _Discovery)
-    web_app.research_store.clear()
-    created = client.post(
-        "/deals/opportunities",
-        data={
+    Prospects(store).create(
+        {
             "source": "estate-sale",
             "title": "Estate camera",
             "category": "electronics",
@@ -1372,45 +1370,12 @@ def test_manual_opportunity_evaluate_compare_comparable_and_acquire(monkeypatch,
             "currency": "USD",
             "inbound_shipping": "1.75",
             "condition": "used_untested",
-            "source_url": "https://example.test/estate/1",
-            "location_text": "Local hall",
-            "notes": "Inspect lens",
-        },
-        follow_redirects=False,
-    )
-    path = created.headers["location"].split("?", 1)[0]
-    opportunity_id = path.rsplit("/", 1)[-1]
-
-    detail = client.get(path)
-    sold_mode = client.get("/deals?listing_status=sold")
-    analyzed = client.get(
-        path,
-        params={
-            "tax": "0",
-            "travel_cost": "0",
-            "other_acquisition_cost": "0",
-            "expected_resale": "80",
-            "selling_fees": "8",
-            "outbound_shipping": "0",
-            "other_selling_cost": "0",
-        },
-    )
-    added = client.post(
-        f"{path}/comparables",
-        data={
-            "evidence_type": "sold",
-            "source": "User research",
-            "price": "75",
-            "currency": "USD",
-            "condition": "used_tested",
-            "observed_date": "2026-09-17",
-        },
-        follow_redirects=False,
+        }
     )
     compared = client.get(
         "/deals/compare",
         params=[
-            ("opportunity_key", f"manual:{opportunity_id}"),
+            ("opportunity_key", "manual:P0001"),
             ("opportunity_key", "ebay:v1|123|0"),
             ("d0_one_way_miles", "12"),
             ("d0_vehicle_mpg", "24"),
@@ -1419,70 +1384,10 @@ def test_manual_opportunity_evaluate_compare_comparable_and_acquire(monkeypatch,
             ("d0_round_trip_minutes", "50"),
         ],
     )
-    missing = client.post(
-        f"{path}/acquire", data={"acquisition_source": "Estate sale"}, follow_redirects=False
-    )
-    acquired = client.post(
-        f"{path}/acquire",
-        data={
-            "acquisition_cost": "18.00",
-            "acquired_at": "2026-09-17",
-            "acquisition_source": "Estate sale",
-        },
-        follow_redirects=False,
-    )
-
-    assert created.status_code == added.status_code == missing.status_code == 303
-    assert "User-provided source fact" in detail.text
-    assert "Needs assumptions" in detail.text
-    assert "Opportunities that can receive sold evidence" in sold_mode.text
-    assert f'href="{path}#comparable-evidence">Add sold comparable</a>' in sold_mode.text
-    assert "Deal Score's sold-evidence requirement" in detail.text
-    assert "USD 50.00" in analyzed.text
     assert "Estate Sale" in compared.text and "eBay" in compared.text
+    # 24 miles at 24 miles per gallon and 4.00 a gallon, and 2.00 for the rest.
     assert "24 miles" in compared.text and "USD 6.00" in compared.text
     assert "50 minutes" in compared.text
-    assert "actual+acquisition+cost" in missing.headers["location"]
-    assert acquired.headers["location"].startswith("/inventory/Q0001")
-    record = store.get("Q0001")
-    assert record.acquisition_cost_cents == 1800
-    assert record.marketplace == "estate-sale"
-    assert "https://example.test/estate/1" in record.notes
-
-
-def test_manual_opportunity_validation_and_browser_isolation(monkeypatch, tmp_path):
-    first, _ = _client(monkeypatch, tmp_path)
-    web_app.research_store.clear()
-    rejected = first.post(
-        "/deals/opportunities",
-        data={
-            "source": "other",
-            "title": "Unsafe",
-            "category": "electronics",
-            "base_price": "nope",
-            "currency": "USD",
-            "condition": "unknown",
-            "source_url": "http://localhost/private",
-        },
-        follow_redirects=False,
-    )
-    valid = first.post(
-        "/deals/opportunities",
-        data={
-            "source": "local",
-            "title": "Local item",
-            "category": "electronics",
-            "base_price": "10",
-            "currency": "USD",
-            "condition": "unknown",
-        },
-        follow_redirects=False,
-    )
-    second, _ = _client(monkeypatch, tmp_path)
-
-    assert "asking+price" in rejected.headers["location"]
-    assert first.get(valid.headers["location"]).status_code == 200
-    assert second.get(valid.headers["location"]).status_code == 404
 
 
 def test_discovery_failures_are_distinct_and_sanitized():
@@ -1497,82 +1402,8 @@ def test_discovery_failures_are_distinct_and_sanitized():
     assert "secret-token-value" not in rejected
 
 
-def test_manual_trip_economics_render_validate_and_do_not_become_actual_cost(monkeypatch, tmp_path):
+def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
-    web_app.research_store.clear()
-
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("trip inputs must not cause an external request")
-
-    monkeypatch.setattr("requests.sessions.Session.request", forbidden)
-    created = client.post(
-        "/deals/opportunities",
-        data={
-            "source": "facebook-marketplace",
-            "title": "Local camera",
-            "category": "electronics",
-            "base_price": "20.25",
-            "currency": "USD",
-            "inbound_shipping": "1.75",
-            "condition": "used_tested",
-        },
-        follow_redirects=False,
-    )
-    path = created.headers["location"].split("?", 1)[0]
-    analyzed = client.get(
-        path,
-        params={
-            "tax": "0",
-            "other_acquisition_cost": "0",
-            "expected_resale": "80",
-            "selling_fees": "8",
-            "outbound_shipping": "0",
-            "other_selling_cost": "0",
-            "one_way_miles": "10",
-            "vehicle_mpg": "20",
-            "gas_price": "4",
-            "additional_travel_cost": "1",
-            "round_trip_minutes": "45",
-        },
-    )
-    invalid = client.get(
-        path,
-        params={"one_way_miles": "10", "vehicle_mpg": "0", "gas_price": "4"},
-    )
-    conflict = client.get(
-        path,
-        params={"travel_cost": "5", "one_way_miles": "10"},
-    )
-    acquired = client.post(
-        f"{path}/acquire",
-        data={
-            "acquisition_cost": "18.00",
-            "acquired_at": "2026-09-17",
-            "acquisition_source": "Facebook Marketplace",
-        },
-        follow_redirects=False,
-    )
-
-    assert analyzed.status_code == 200
-    assert "20 miles" in analyzed.text
-    assert "Estimated fuel used" in analyzed.text and "gallons" in analyzed.text
-    assert "USD 4.00" in analyzed.text
-    assert "USD 5.00" in analyzed.text
-    assert "USD 27.00" in analyzed.text
-    assert "USD 45.00" in analyzed.text
-    assert "45 minutes" in analyzed.text
-    assert invalid.status_code == conflict.status_code == 400
-    assert 'value="0"' in invalid.text
-    assert "vehicle MPG must be greater than 0" in invalid.text
-    assert "cannot be combined" in conflict.text
-    record = store.get(acquired.headers["location"].split("/inventory/", 1)[1].split("?", 1)[0])
-    assert record.acquisition_cost_cents == 1800
-    assert "fuel" not in record.notes.casefold()
-
-
-def test_manual_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp_path):
-    client, store = _client(monkeypatch, tmp_path)
-    web_app.research_store.clear()
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("snapshot reference URLs must never be requested")
@@ -1607,7 +1438,6 @@ def test_manual_research_snapshot_history_detail_immutability_and_link(monkeypat
     client.post(f"{path}/comparables", data=comp | {"evidence_type": "sold"})
     client.post(f"{path}/comparables", data=comp | {"evidence_type": "active_asking"})
     assumptions = {
-        "save_token": "1" * 32,
         "tax": "2",
         "expected_resale": "80",
         "selling_fees": "8",
@@ -1622,8 +1452,10 @@ def test_manual_research_snapshot_history_detail_immutability_and_link(monkeypat
         "additional_travel_cost": "1",
         "round_trip_minutes": "45",
     }
-    saved = client.post(f"{path}/snapshot", data=assumptions, follow_redirects=False)
-    retry = client.post(f"{path}/snapshot", data=assumptions, follow_redirects=False)
+    client.post(f"{path}/plan", data=assumptions)
+    token = {"save_token": "1" * 32}
+    saved = client.post(f"{path}/snapshot", data=token, follow_redirects=False)
+    retry = client.post(f"{path}/snapshot", data=token, follow_redirects=False)
     snapshot_path = saved.headers["location"].split("?", 1)[0]
     detail = client.get(snapshot_path)
     history = client.get("/deals/history")
@@ -1646,19 +1478,10 @@ def test_manual_research_snapshot_history_detail_immutability_and_link(monkeypat
     assert "20 miles" in detail.text and "45 minutes" in detail.text
     assert "User-provided source fact" in detail.text
     assert "Snapshot camera" in history.text
-    cards = client.get("/deals")
-    assert cards.status_code == 200
-    assert "From latest saved evaluation" in cards.text
-    assert "Low confidence" in cards.text
-    assert "Promising" in cards.text or "Exceptional potential" in cards.text
-    assert 'aria-label="Deal Score"' in cards.text
-    assert f'href="{path}">Evaluate deal</a>' in cards.text
 
-    rows = next(iter(web_app.research_store._sessions.values()))
-    for row in list(rows[next(iter(rows))]):
-        web_app.research_store.remove(
-            next(iter(web_app.research_store._sessions)), next(iter(rows)), row.comparable_id
-        )
+    for record in Comparables(store).list("P0001"):
+        client.post(f"{path}/comparables/{record.comparable_id}/remove", data={"yes": "yes"})
+    assert Comparables(store).list("P0001") == []
     assert "https://example.test/comp" in client.get(snapshot_path).text
 
     item = store.add(
@@ -1749,3 +1572,5 @@ def test_ebay_snapshot_captures_normalized_api_facts_without_raw_secrets(monkeyp
     assert "authorization" not in serialized.casefold()
     assert "oauth" not in serialized.casefold()
     assert "raw_response" not in serialized.casefold()
+    results = client.get("/deals?q=camera")
+    assert "From latest saved evaluation" in results.text

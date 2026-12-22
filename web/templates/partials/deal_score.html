@@ -1,0 +1,4 @@
+{# A Deal Score with the reasons behind it, the same for a live listing and a possible purchase. #}
+{% macro explained(score) %}<p class="score-value"><strong>{{ score.value }} / 10</strong> <span>{{ score.label }}, {{ score.confidence.value|lower }} confidence</span></p>
+<dl class="detail-list">{% for component in score.components %}<div><dt>{{ component.name }}</dt><dd>{{ component.assessment|capitalize }}<small>{{ component.explanation }}</small></dd></div>{% endfor %}</dl>
+<details><summary>Why this confidence?</summary><ul>{% for reason in score.confidence_reasons %}<li>{{ reason|capitalize }}</li>{% endfor %}</ul></details>{% endmacro %}

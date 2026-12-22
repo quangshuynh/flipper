@@ -37,6 +37,7 @@
 {% if record.listed_at %}<div><dt>Listed since</dt><dd>{{ record.listed_at[:10] }}</dd></div>{% endif %}
 {% if record.marketplace %}<div><dt>Linked marketplace</dt><dd>{{ record.marketplace }}{% if record.marketplace_item_id %}<small>Listing {{ record.marketplace_item_id }}</small>{% endif %}</dd></div>{% endif %}
 {% if record.marketplace_sku %}<div><dt>SKU</dt><dd>{{ record.marketplace_sku }}</dd></div>{% endif %}
+{% if came_from %}{% set asked = came_from.opportunity().opportunity.base_price %}<div><dt>Researched as</dt><dd><a href="/deals/opportunities/{{ came_from.prospect_id }}">{{ came_from.prospect_id }}</a><small>The seller asked {{ asked.amount|money(asked.currency) }}</small></dd></div>{% endif %}
 {% if row.linked_sale_id %}<div><dt>Sale</dt><dd><a href="/sales/{{ row.linked_sale_id }}">{{ row.linked_sale_id }}</a></dd></div>{% endif %}
 </dl>
 </section>
