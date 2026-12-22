@@ -19,8 +19,10 @@ from enum import StrEnum
 from fractions import Fraction
 
 from inventory.store import InventoryStore
+from marketplace.channels import channel_label
 from reports.portfolio import month_results, stock_value
 from reports.service import ProfitState, SalesReport, load_sales_report, utc_date
+from research.values import ItemValues
 
 _ATTEMPTS = 3
 _RECONCILED = {"fees", "shipping", "refunds", "adjustments"}
@@ -123,6 +125,31 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
         "is {status}, but still has a reason for being archived.",
     ),
     (
+        Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, listing.listing_id, listing.platform
+        FROM marketplace_listings AS listing JOIN inventory_items AS item
+          ON item.internal_id = listing.inventory_internal_id
+        WHERE listing.ended_on IS NULL AND item.status = 'acquired'""",
+        "is not marked as listed, although listing {listing_id} on {platform} is still active.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT listing.listing_id AS subject FROM marketplace_listings AS listing
+        WHERE listing.asking_price_cents IS NOT (
+            SELECT price_cents FROM listing_prices
+            WHERE listing_internal_id = listing.internal_id ORDER BY internal_id DESC LIMIT 1)""",
+        "has another asking price than its last recorded price change.",
+    ),
+    (
+        Severity.NOTICE,
+        """SELECT item.inventory_id AS subject, item.status, listing.listing_id, listing.platform
+        FROM marketplace_listings AS listing JOIN inventory_items AS item
+          ON item.internal_id = listing.inventory_internal_id
+        WHERE listing.ended_on IS NULL AND item.status IN ('sold', 'archived')""",
+        "is {status}, but listing {listing_id} on {platform} is still active. Take it down there, "
+        "then end it here.",
+    ),
+    (
         Severity.NOTICE,
         """SELECT item.inventory_id AS subject FROM inventory_items AS item
         WHERE item.status = 'sold' AND NOT EXISTS (
@@ -150,6 +177,10 @@ _NUMBERED = (
     ("sale_costs", "cost_id", "sale_cost_id_sequence"),
     ("item_expenses", "expense_id", "expense_id_sequence"),
     ("sale_returns", "return_id", "return_id_sequence"),
+    ("marketplace_listings", "listing_id", "listing_id_sequence"),
+    ("listing_offers", "offer_id", "offer_id_sequence"),
+    ("prospects", "prospect_id", "prospect_id_sequence"),
+    ("market_comparables", "comparable_id", "comparable_id_sequence"),
 )
 
 
@@ -198,10 +229,11 @@ def _contradictions(connection: sqlite3.Connection) -> list[Finding]:
     found = []
     for severity, query, sentence in _CONTRADICTIONS:
         sql = query.format(open_sale=_OPEN_SALE, not_voided=_NOT_VOIDED)
-        found += [
-            Finding(severity, row["subject"], sentence.format(**dict(row)))
-            for row in connection.execute(sql)
-        ]
+        for row in connection.execute(sql):
+            facts = dict(row)
+            if "platform" in facts:
+                facts["platform"] = channel_label(facts["platform"])
+            found.append(Finding(severity, facts["subject"], sentence.format(**facts)))
     return found
 
 
@@ -373,14 +405,15 @@ def _check_totals(
         by_month[sale.month, sale.state] += sale.profit or 0
     inventory = store.list()
     months = month_results(report.rows, inventory)
+    in_stock = [item.internal_id for item in inventory if item.status in {"acquired", "listed"}]
     costs = _item_costs(connection)
-    in_stock = sum(
-        (costs[item.internal_id][0] or Fraction(0))
-        for item in inventory
-        if item.status in {"acquired", "listed"}
-    )
+    # The rows come oldest first, so the newest value of each item is the one that stays.
+    values = {
+        row["inventory_internal_id"]: Fraction(row["value_cents"], 100)
+        for row in connection.execute("SELECT * FROM market_values ORDER BY internal_id")
+    }
     zero = Decimal(0)
-    stock = stock_value(inventory, {}, today=utc_date(store.now()))
+    stock = stock_value(inventory, ItemValues(store).current_by_item(), today=utc_date(store.now()))
     pairs = [
         (
             "Total realized profit",
@@ -392,7 +425,16 @@ def _check_totals(
             by_state[ProfitState.PROVISIONAL],
             report.incomplete_recorded_profit_by_currency.get("USD", zero),
         ),
-        ("Money in current stock", in_stock, stock.cost_usd),
+        (
+            "Money in current stock",
+            sum((costs[key][0] or Fraction(0) for key in in_stock), Fraction(0)),
+            stock.cost_usd,
+        ),
+        (
+            "The estimated value of current stock",
+            sum((values.get(key, Fraction(0)) for key in in_stock), Fraction(0)),
+            stock.value_usd or zero,
+        ),
     ]
     for month in sorted({month for month, _state in by_month} | set(months)):
         result = months.get(month)

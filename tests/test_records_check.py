@@ -7,9 +7,14 @@ import pytest
 
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
+from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
+from marketplace.listings import MarketplaceListings
+from marketplace.offers import Offers
 from reports import service
 from reports.records_check import RecordsBusyError, Severity, check_records
+from research.prospects import Prospects
+from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, SaleFacts, SellingCosts
 
@@ -65,6 +70,26 @@ def books(tmp_path_factory):
         sold_at=datetime(2026, 11, 6, tzinfo=timezone.utc),
     )
     archive_item(store, "Q0007", reason="lost")
+    # Q0008: listed twice, with a price change and an offer. Q0009: valued twice.
+    listings = MarketplaceListings(store)
+    first = listings.start("Q0008", platform="ebay", asking_price="99", listed_on="2026-11-01")
+    listings.reprice(first.listing_id, "95", effective_on="2026-11-08")
+    listings.start("Q0008", platform="facebook", asking_price="90", listed_on="2026-11-02")
+    Offers(store).receive("Q0008", amount="80", received_on="2026-11-09", platform="facebook")
+    add_item(store, NewItem("Example part 9"))
+    values = ItemValues(store)
+    values.set_own("Q0009", value="75.10", valued_on="2026-11-01")
+    values.set_own("Q0009", value="70.05", valued_on="2026-12-01")
+    values.set_own("Q0008", value="88", valued_on="2026-12-01")
+    Prospects(store).create(
+        {
+            "source": "other",
+            "title": "Example part 10",
+            "category": "electronics",
+            "base_price": "10",
+            "condition": "unknown",
+        }
+    )
     return store.path
 
 
@@ -86,7 +111,7 @@ def test_books_with_every_kind_of_record_agree_with_the_second_calculation(store
     result = check_records(store)
     assert result.findings == ()
     assert result.ok
-    assert (result.items, result.sales) == (8, 7)
+    assert (result.items, result.sales) == (9, 7)
 
 
 def test_an_empty_database_is_fine(tmp_path):
@@ -105,6 +130,16 @@ def test_a_mistake_in_the_shared_calculation_is_caught(store, monkeypatch):
 
     assert {"S000001", "S000002", "Totals"} <= {item.subject for item in problems}
     assert any("realized profit of 2026-10" in item.text for item in problems)
+
+
+def test_a_wrong_value_of_the_stock_is_caught(store, monkeypatch):
+    monkeypatch.setattr(ItemValues, "current_by_item", lambda self: {})
+    [problem] = check_records(store).problems
+    assert problem.subject == "Totals"
+    assert problem.text == (
+        "The estimated value of current stock is reported as USD 0.00, but the records add up to "
+        "USD 158.05."
+    )
 
 
 def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
@@ -166,6 +201,37 @@ def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
             Severity.PROBLEM,
             "Q0007",
             "still has a reason for being archived",
+        ),
+        (
+            "UPDATE inventory_items SET status = 'acquired' WHERE inventory_id = 'Q0008'",
+            Severity.PROBLEM,
+            "Q0008",
+            "is not marked as listed, although listing L000002 on Facebook Marketplace is still",
+        ),
+        (
+            "UPDATE marketplace_listings SET asking_price_cents = 1 WHERE listing_id = 'L000001'",
+            Severity.PROBLEM,
+            "L000001",
+            "another asking price than its last recorded price change",
+        ),
+        (
+            "UPDATE marketplace_listings SET inventory_internal_id = 1 "
+            "WHERE listing_id = 'L000001'",
+            Severity.NOTICE,
+            "Q0001",
+            "is sold, but listing L000001 on eBay is still active",
+        ),
+        (
+            "UPDATE offer_id_sequence SET last_value = 0",
+            Severity.PROBLEM,
+            "Database",
+            "The counter for offer ids is at 0, below the highest number in use, 1",
+        ),
+        (
+            "UPDATE prospect_id_sequence SET last_value = 0",
+            Severity.PROBLEM,
+            "Database",
+            "The counter for prospect ids is at 0, below the highest number in use, 1",
         ),
         (
             "UPDATE sale_id_sequence SET last_value = 3",
