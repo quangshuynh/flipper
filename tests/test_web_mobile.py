@@ -7,6 +7,7 @@ from pathlib import Path
 
 from inventory.store import InventoryStore
 import web.app as web_app
+import web.context as web_context
 from web.app import app
 from tests.web_client import local_client
 
@@ -205,6 +206,29 @@ def test_long_values_wrap_instead_of_widening_the_page():
         APP_CSS
     )
     assert ".attachment-grid img{display:block;max-width:100%;height:auto" in APP_CSS
+
+
+def test_updated_style_sheet_gets_a_new_address(monkeypatch, tmp_path):
+    client, _ = _client(monkeypatch, tmp_path)
+    for name in ("app.css", "operational.css"):
+        (tmp_path / name).write_bytes((WEB / "static" / name).read_bytes())
+    monkeypatch.setattr(web_context, "STATIC", tmp_path)
+
+    def addresses():
+        return re.findall(r'<link rel="stylesheet" href="([^"]+)">', client.get("/").text)
+
+    before = addresses()
+    assert [address.partition("?")[0] for address in before] == [
+        "/static/app.css",
+        "/static/operational.css",
+    ]
+    assert all(client.get(address).status_code == 200 for address in before)
+    assert addresses() == before
+
+    (tmp_path / "operational.css").write_text("main{color:red}", encoding="utf-8")
+    after = addresses()
+    assert after[0] == before[0]
+    assert after[1] != before[1]
 
 
 def test_destructive_actions_are_separated_and_keep_confirmation(monkeypatch, tmp_path):

@@ -6,12 +6,14 @@ no route module has to import the application itself.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 from uuid import uuid4
@@ -26,6 +28,7 @@ from inventory.store import InventoryStore
 from storage_config import StorageConfig, resolve_storage
 
 ROOT = Path(__file__).resolve().parent.parent
+STATIC = ROOT / "web" / "static"
 templates = Jinja2Templates(directory=ROOT / "web" / "templates")
 
 FORM_LIMIT_BYTES = 16_384
@@ -138,6 +141,23 @@ def _nav_class(context, name: str) -> str:
 
 
 templates.env.globals["nav_class"] = _nav_class
+
+
+@lru_cache(maxsize=32)
+def _content_hash(path: Path, _modified: int) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+@pass_context
+def _asset(context, name: str) -> str:
+    """The address of a style sheet or script. It changes with the file, so after an update no
+    browser goes on using the copy that it has kept."""
+    path = STATIC / name
+    version = _content_hash(path, path.stat().st_mtime_ns)
+    return f"{context['request'].url_for('static', path=name).path}?v={version}"
+
+
+templates.env.globals["asset"] = _asset
 
 
 # Requests and answers
