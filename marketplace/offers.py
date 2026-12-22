@@ -80,6 +80,11 @@ class OfferRecord:
         return self.status in UNDECIDED
 
     @property
+    def needs_answer(self) -> bool:
+        """Whether the owner has to answer. After a counter-offer it is the buyer's turn."""
+        return self.status == "open"
+
+    @property
     def agreed_cents(self) -> int | None:
         """The price both sides agreed on, or ``None`` unless the offer was accepted."""
         if self.status != "accepted":

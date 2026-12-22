@@ -126,6 +126,31 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
     )
 
 
+def test_a_counter_offer_waits_for_the_buyer(store):
+    page = f"/inventory/{_add(store)}"
+    offers = Offers(store)
+    first = offers.receive("Q0001", amount="730", received_on="2026-12-21", platform="ebay")
+    offers.counter(first.offer_id, amount="760", decided_on="2026-12-22")
+    step = _facts(store)[1]
+    assert step.text == (
+        "You asked for USD 760.00 instead of the USD 730.00 offered on eBay. "
+        "The buyer has not answered yet."
+    )
+    assert step.actions[0] == ("Open the offer", f"{page}/offers/{first.offer_id}")
+
+    second = offers.receive("Q0001", amount="720", received_on="2026-12-21", platform="mercari")
+    offers.counter(second.offer_id, amount="755", decided_on="2026-12-22")
+    step = _facts(store)[1]
+    assert step.text == "You made 2 counter-offers, and no buyer has answered yet."
+    assert step.actions[0] == ("Open the offers", f"{page}/selling#offers")
+
+    # Another one that nobody answered comes first, and is the only one that waits.
+    offers.receive("Q0001", amount="700", received_on="2026-12-22", platform="facebook")
+    step = _facts(store)[1]
+    assert step.text == "An offer of USD 700.00 on Facebook Marketplace is waiting for an answer."
+    assert step.actions[0] == ("Answer the offer", f"{page}/selling#offers")
+
+
 def test_an_item_marked_listed_by_an_older_version_asks_where_it_is_listed(store):
     _add(store)
     store.transition_status("Q0001", "listed")

@@ -35,9 +35,7 @@ class Shelf:
 
 def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
     # A counter-offer waits for the buyer, so there is nothing to do about it.
-    unanswered = [
-        offer for offer in Offers(store).list(undecided_only=True) if offer.status == "open"
-    ]
+    unanswered = [offer for offer in Offers(store).list(undecided_only=True) if offer.needs_answer]
     return Shelf(
         values=ItemValues(store).current_by_item(),
         files=store.attachment_counts(),

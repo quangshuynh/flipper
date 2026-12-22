@@ -56,7 +56,8 @@ def next_step(
     if record.status == "archived":
         return NextStep("Out of stock. Its costs and history are kept.")
 
-    waiting = [offer for offer in offers if offer.undecided]
+    waiting = [offer for offer in offers if offer.needs_answer]
+    countered = [offer for offer in offers if offer.undecided and not offer.needs_answer]
     accepted = next((offer for offer in offers if offer.agreed_cents is not None), None)
     record_sale = ("Record the sale", f"{page}/selling#record-sale")
     if accepted is not None:
@@ -74,6 +75,8 @@ def next_step(
             else f"{len(waiting)} offers are waiting for an answer. The highest is {highest}.",
             (("Answer the offer", f"{page}/selling#offers"), record_sale),
         )
+    if countered:
+        return _waiting_for_buyers(page, countered, record_sale)
     if active:
         return NextStep(
             f"{_where_listed(active, today)} No offer is waiting.",
@@ -86,6 +89,23 @@ def next_step(
         )
     return _before_listing(
         page, details=details, plan=plan, value=value, has_listing_text=has_listing_text
+    )
+
+
+def _waiting_for_buyers(
+    page: str, countered: Sequence[OfferRecord], record_sale: tuple[str, str]
+) -> NextStep:
+    if len(countered) > 1:
+        return NextStep(
+            f"You made {len(countered)} counter-offers, and no buyer has answered yet.",
+            (("Open the offers", f"{page}/selling#offers"), record_sale),
+        )
+    (offer,) = countered
+    return NextStep(
+        f"You asked for {format_money(offer.counter_cents)} instead of the "
+        f"{format_money(offer.amount_cents)} offered on {offer.label}. "
+        "The buyer has not answered yet.",
+        (("Open the offer", f"{page}/offers/{offer.offer_id}"), record_sale),
     )
 
 
