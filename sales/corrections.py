@@ -141,6 +141,9 @@ class SaleCorrections:
                 summary=f"Sale {sale.sale_id} voided{f': {text}' if text else ''}",
                 changes=_status_change(item["status"], status),
             )
+            from marketplace.listings import reopen_for_voided_sale
+
+            reopen_for_voided_sale(connection, sale.internal_id, at=at)
         return store.get_sale(sale_id)
 
     def restore(self, sale_id: str) -> SaleRecord:
@@ -166,6 +169,9 @@ class SaleCorrections:
                 summary=f"Sale {sale.sale_id} restored",
                 changes={"status": (item["status"], "sold")},
             )
+            from marketplace.listings import end_again_for_restored_sale
+
+            end_again_for_restored_sale(connection, sale.internal_id, on=sale.sold_on, at=at)
         return store.get_sale(sale_id)
 
     def record_return(self, sale_id: str, facts: ReturnFacts) -> ReturnRecord:
@@ -219,12 +225,7 @@ class SaleCorrections:
             if status == "sold":
                 # Older versions let an item go back on sale while its sale stayed attached. Such
                 # an item is already in stock, so only a sold one moves.
-                status = "acquired"
-                connection.execute(
-                    "UPDATE inventory_items SET status = ?, listed_at = NULL, sold_at = NULL "
-                    "WHERE internal_id = ?",
-                    (status, item["internal_id"]),
-                )
+                status = store.return_to_stock(connection, item)
             refund = (
                 f"refund {format_usd(facts.refund_cents)}"
                 if facts.refund_cents is not None

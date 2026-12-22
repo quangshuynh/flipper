@@ -121,8 +121,14 @@ class ManualSales:
         inventory_id: str,
         facts: SaleFacts,
         costs: SellingCosts = SellingCosts(),
+        *,
+        listing_id: str | None = None,
     ) -> SaleRecord:
-        """Record a completed sale and mark its item as sold, in one step."""
+        """Record a completed sale and mark its item as sold, in one step.
+
+        ``listing_id`` names the listing that sold, which is then closed as sold. Listings on
+        other marketplaces stay active, because they really are until the user removes them.
+        """
         store = self._store
         with store.transaction() as connection:
             item = store.item_row(connection, inventory_id)
@@ -175,6 +181,18 @@ class ManualSales:
                 if cents:
                     store.write_sale_cost(connection, sale, category=category, amount=_usd(cents))
             store.write_confirmations(connection, sale.internal_id, costs.reviewed)
+            if listing_id is not None:
+                from marketplace.listings import end_for_sale
+
+                end_for_sale(
+                    connection,
+                    listing_id,
+                    inventory_internal_id=item["internal_id"],
+                    sale_internal_id=sale.internal_id,
+                    sale_id=sale_id,
+                    on=facts.sold_on,
+                    at=at,
+                )
         return store.get_sale(sale_id)
 
     def _insert(

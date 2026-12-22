@@ -1,4 +1,4 @@
-"""Exact parsing for the amounts and dates people type.
+"""Exact parsing for the amounts, dates, and addresses people type.
 
 A blank amount is ``None``, which always means unknown. Zero must be typed to be recorded.
 """
@@ -8,10 +8,12 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from inventory.errors import InventoryValidationError
 
 MAX_USD_CENTS = 9_999_999_999
+URL_MAX = 2000
 _PLAIN_AMOUNT = re.compile(r"\d+(\.\d*)?|\.\d+")
 _GROUPED_AMOUNT = re.compile(r"\d{1,3}(,\d{3})+(\.\d*)?")
 
@@ -86,6 +88,25 @@ def clean_text(value: str | None, label: str, limit: int, *, multiline: bool = F
     if len(text) > limit:
         raise InventoryValidationError(f"{label} must be at most {limit} characters")
     return text
+
+
+def parse_url(value: str | None, label: str, *, limit: int = URL_MAX) -> str | None:
+    """Return a plain HTTPS address, or ``None`` when left blank. Pages show it as a link."""
+    url = (value or "").strip()
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+        valid = parts.scheme == "https" and parts.hostname and "@" not in parts.netloc
+    except ValueError:
+        valid = False
+    if not valid or len(url) > limit or not url.isprintable() or " " in url:
+        # The rejected text may contain a password, so the message does not repeat it.
+        raise InventoryValidationError(
+            f"{label} must be an HTTPS address of at most {limit} characters, without spaces and "
+            "without a user name or password"
+        )
+    return url
 
 
 def format_usd(cents: int) -> str:

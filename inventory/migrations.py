@@ -220,11 +220,85 @@ def _item_details(connection: sqlite3.Connection) -> None:
     )
 
 
+def _listings_and_offers(connection: sqlite3.Connection) -> None:
+    """v20: listings the user keeps on any marketplace, their price history, and offers."""
+    _sequence(connection, "listing_id_sequence")
+    connection.execute(
+        f"""CREATE TABLE marketplace_listings (
+            internal_id INTEGER PRIMARY KEY,
+            listing_id TEXT NOT NULL UNIQUE,
+            inventory_internal_id INTEGER NOT NULL,
+            platform TEXT NOT NULL CHECK (length(platform) BETWEEN 1 AND 60),
+            url TEXT CHECK (url IS NULL OR length(url) BETWEEN 1 AND 2000),
+            asking_price_cents INTEGER NOT NULL CHECK (asking_price_cents >= 0),
+            buyer_shipping_cents INTEGER CHECK (
+                buyer_shipping_cents IS NULL OR buyer_shipping_cents >= 0),
+            listed_on TEXT NOT NULL CHECK ({_date_check("listed_on")}),
+            ended_on TEXT CHECK ({_optional("ended_on", _date_check("ended_on"))}),
+            end_reason TEXT CHECK (end_reason IS NULL OR end_reason IN (
+                'sold', 'ended', 'expired', 'removed')),
+            sale_internal_id INTEGER,
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            CHECK ((ended_on IS NULL) = (end_reason IS NULL)),
+            CHECK (ended_on IS NULL OR ended_on >= listed_on),
+            CHECK (end_reason IS NOT 'sold' OR sale_internal_id IS NOT NULL),
+            {_item_link()},
+            FOREIGN KEY (sale_internal_id) REFERENCES sales(internal_id) ON DELETE RESTRICT
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX marketplace_listings_by_item ON marketplace_listings (inventory_internal_id)"
+    )
+    connection.execute(
+        f"""CREATE TABLE listing_prices (
+            internal_id INTEGER PRIMARY KEY,
+            listing_internal_id INTEGER NOT NULL,
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            effective_on TEXT NOT NULL CHECK ({_date_check("effective_on")}),
+            recorded_at TEXT NOT NULL CHECK ({_timestamp_check("recorded_at")}),
+            FOREIGN KEY (listing_internal_id) REFERENCES marketplace_listings(internal_id)
+                ON DELETE RESTRICT
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX listing_prices_by_listing ON listing_prices (listing_internal_id)"
+    )
+    _sequence(connection, "offer_id_sequence")
+    connection.execute(
+        f"""CREATE TABLE listing_offers (
+            internal_id INTEGER PRIMARY KEY,
+            offer_id TEXT NOT NULL UNIQUE,
+            inventory_internal_id INTEGER NOT NULL,
+            listing_internal_id INTEGER,
+            platform TEXT NOT NULL CHECK (length(platform) BETWEEN 1 AND 60),
+            amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+            status TEXT NOT NULL CHECK (status IN (
+                'open', 'countered', 'accepted', 'declined', 'expired', 'withdrawn')),
+            counter_cents INTEGER CHECK (counter_cents IS NULL OR counter_cents > 0),
+            received_on TEXT NOT NULL CHECK ({_date_check("received_on")}),
+            decided_on TEXT CHECK ({_optional("decided_on", _date_check("decided_on"))}),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            CHECK (status != 'countered' OR counter_cents IS NOT NULL),
+            {_item_link()},
+            FOREIGN KEY (listing_internal_id) REFERENCES marketplace_listings(internal_id)
+                ON DELETE RESTRICT
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX listing_offers_by_item ON listing_offers (inventory_internal_id)"
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
     (18, _sale_corrections),
     (19, _item_details),
+    (20, _listings_and_offers),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

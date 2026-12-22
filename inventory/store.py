@@ -196,6 +196,15 @@ class InventoryRecord:
         )
 
 
+def _first_active_listing(connection: sqlite3.Connection, internal_id: int) -> sqlite3.Row | None:
+    return connection.execute(
+        """SELECT listing_id, listed_on FROM marketplace_listings
+        WHERE inventory_internal_id = ? AND ended_on IS NULL
+        ORDER BY listed_on, internal_id LIMIT 1""",
+        (internal_id,),
+    ).fetchone()
+
+
 def _usd(cents: int | None) -> Decimal | None:
     return None if cents is None else Decimal(cents) / 100
 
@@ -1620,12 +1629,23 @@ class InventoryStore:
             raise InventoryValidationError(
                 f"cannot transition inventory item from {current} to {status}; allowed: {allowed}"
             )
+        listing = _first_active_listing(connection, row["internal_id"])
+        if status == "acquired" and listing is not None:
+            if current == "listed":
+                raise InventoryValidationError(
+                    f"{row['inventory_id']} still has active listing {listing['listing_id']}; "
+                    "end that listing, and the item is no longer listed"
+                )
+            status = "listed"  # brought back while a listing was still active
 
         now = self._utc_now()
         listed_at = row["listed_at"]
         sold_at = row["sold_at"]
         if current == "acquired" and status == "listed":
             listed_at = event_timestamp or now
+        elif current == "archived" and status == "listed":
+            listed_at = f"{listing['listed_on']}T12:00:00Z"
+            sold_at = None
         elif current == "listed" and status == "sold":
             sold_at = event_timestamp or now
         elif status == "acquired":
@@ -1652,6 +1672,24 @@ class InventoryStore:
                 summary=f"Status changed from {current} to {status}",
                 changes={"status": (current, status)},
             )
+
+    def return_to_stock(self, connection: sqlite3.Connection, item: sqlite3.Row) -> str:
+        """Put a sold item back in stock and return its status, without writing a history event.
+
+        It is listed as long as one of its other listings is still active, and acquired otherwise.
+        """
+        listing = _first_active_listing(connection, item["internal_id"])
+        status = "acquired" if listing is None else "listed"
+        connection.execute(
+            "UPDATE inventory_items SET status = ?, listed_at = ?, sold_at = NULL "
+            "WHERE internal_id = ?",
+            (
+                status,
+                None if listing is None else f"{listing['listed_on']}T12:00:00Z",
+                item["internal_id"],
+            ),
+        )
+        return status
 
     def mark_sold(
         self, connection: sqlite3.Connection, item: sqlite3.Row, sold_timestamp: str
