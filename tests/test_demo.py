@@ -46,7 +46,9 @@ from research.evidence import Comparables
 from research.prospects import Prospects
 from research.values import FROM_COMPARABLES, OWN_JUDGEMENT, ItemValues
 from sales.corrections import SaleCorrections
+from tests.test_item_pages import _text
 from tests.web_client import local_client
+from web.app import app
 from web.security import LOGIN_PATH
 
 TODAY = date(2026, 12, 22)
@@ -864,4 +866,25 @@ def test_every_command_in_the_guide_works_and_says_what_the_guide_says(
         own_environment.clear()  # every command is a program of its own
         own_environment.update(settings)
     shown = re.findall(r"^```text\n(.+?)^```", GUIDE, re.MULTILINE | re.DOTALL)
-    assert shown and all(block in said for block in shown)
+    assert shown and [block for block in shown if block not in said] == []
+
+
+def test_the_pages_in_the_guide_show_what_the_guide_says(demo, tmp_path, monkeypatch):
+    """The page of the offer before the walk, and the pages of the item and its sale after it."""
+    shutil.copytree(demo.folder, tmp_path / "data" / "demo")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "data" / "demo" / "inventory.db"))
+    browser = local_client(app)
+    offer = _text(browser.get("/deals/opportunities/P0004"))
+    assert "Asking price USD 295.00" in offer and "Loss USD 16.11" in offer
+    assert "Pay at most USD 261.56 That leaves you at least USD 20.00" in offer
+    assert all(f"USD {figure}" in GUIDE for figure in ("295.00", "16.11", "261.56", "20.00"))
+
+    for command in re.findall(r"^python main\.py (?!demo)(.+)$", GUIDE, re.MULTILINE):
+        assert main.main(shlex.split(command)) == 0, command
+    paths = re.findall(r"<http://127\.0\.0\.1:8001(/[^>]+)>", GUIDE)
+    pages = {path: _text(browser.get(path)) for path in paths}
+    assert len(pages) == 4
+    assert "Break even USD 326.92" in pages["/inventory/Q0019/pricing"]
+    assert "Realized profit USD 19.04" in pages["/sales/S000011"]
+    assert "Realized 8 USD 2,385.92" in pages["/insights"]
