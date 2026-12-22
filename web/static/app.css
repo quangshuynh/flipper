@@ -82,7 +82,8 @@ main{width:100%;max-width:1480px;margin:0 auto;padding:var(--space)}
 .activity span{overflow:hidden;color:var(--ink);text-overflow:ellipsis;white-space:nowrap}
 
 /* Badges and state stickers */
-.badge{display:inline-block;padding:.16rem .6rem;border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);color:var(--ink);font-size:.72rem;font-style:normal;font-weight:800;line-height:1.35;white-space:nowrap;text-transform:capitalize}
+.badge{display:inline-block;padding:.16rem .6rem;border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);color:var(--ink);font-size:.72rem;font-style:normal;font-weight:800;line-height:1.35;white-space:nowrap}
+.badge::first-letter{text-transform:uppercase}
 .badge.acquired,.badge.bought{background:var(--sky)}
 .badge.watching{background:var(--lavender)}
 .badge.listed{background:var(--yellow);border-color:var(--accent-edge);color:var(--on-accent)}
@@ -92,7 +93,7 @@ main{width:100%;max-width:1480px;margin:0 auto;padding:var(--space)}
 .badge.partially_reconciled,.badge.provisional{background:var(--provisional-soft);border-color:var(--provisional-ink);color:var(--provisional-ink)}
 .badge.incomplete,.badge.conflict,.badge.loss{background:var(--loss-soft);border-color:var(--loss-ink);color:var(--loss-ink)}
 .badge.missing_local,.badge.invalid_sku,.badge.warning{background:var(--warning-soft);border-color:var(--warning-ink);color:var(--warning-ink)}
-.badge.source{background:var(--sky);text-transform:none}.badge.unknown{border-style:dashed;background:var(--unknown-soft);color:var(--unknown-ink)}
+.badge.source{background:var(--sky)}.badge.unknown{border-style:dashed;background:var(--unknown-soft);color:var(--unknown-ink)}
 .q-chip{display:inline-flex;align-items:center;gap:.3rem;padding:.08rem .5rem;border:var(--stroke) solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:700 .78rem/1.4 var(--font-mono);letter-spacing:.02em;white-space:nowrap}
 .q-chip::before{content:"";width:.34rem;height:.34rem;border:1px solid var(--on-accent);border-radius:50%;background:var(--yellow)}
 .unknown-value{display:inline-block;padding:0 .45rem;border:1px dashed var(--unknown-ink);border-radius:6px;background:var(--unknown-soft);color:var(--unknown-ink);font-weight:700}
