@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acquisition import acquire_opportunity
+from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components
 from deals.categories import DealCategory, normalize_category
 from deals.comparables import (
     Comparable,
@@ -30,22 +31,11 @@ from deals.comparables import (
     ComparableType,
 )
 from deals.ebay import EBAY_CATEGORY_MAP, normalize_ebay_item, normalize_search_results
-from deals.economics import calculate_economics
 from deals.manual import MANUAL_CONDITIONS, create_manual_opportunity
 from deals.listing_state import ListingResearchMode
 from deals.outcomes import build_decision_outcome
-from deals.evaluation import ComparisonResult, DealEvaluation, compare
-from deals.models import (
-    ConfidenceEvidence,
-    CostComponent,
-    EvidenceLevel,
-    EvidenceProvenance,
-    ProvenanceKind,
-    RiskFactor,
-    Money as DealMoney,
-    SourceIdentity,
-    TimeToSale,
-)
+from deals.evaluation import ComparisonResult, compare
+from deals.models import Money as DealMoney, SourceIdentity
 from deals.research import EphemeralResearchStore
 from deals.snapshots import SnapshotPayloadError, build_snapshot_payload
 from deals.scoring import (
@@ -53,7 +43,6 @@ from deals.scoring import (
     present_deal_score,
     present_frozen_deal_score,
 )
-from deals.travel import TripEstimate, trip_from_values
 from ebay.compliance import app
 from ebay.discovery import DiscoveryConfig, EbayDiscoveryClient, EbayDiscoveryError
 from ebay.active_listings import ActiveListingsApiError, ActiveListingsClient
@@ -184,111 +173,11 @@ def _discovery() -> EbayDiscoveryClient:
     return EbayDiscoveryClient(DiscoveryConfig.from_environment())
 
 
-USER_ASSUMPTION = EvidenceProvenance(ProvenanceKind.USER_ASSUMPTION, "User assumption")
-
-
-def _estimated(value: str, currency: str) -> CostComponent:
-    return (
-        CostComponent.estimated(value, currency, provenance=USER_ASSUMPTION)
-        if value
-        else CostComponent.unknown()
-    )
-
-
 def _taxonomy(client) -> tuple[dict[str, tuple[str, ...]], str]:
     try:
         return client.category_ancestry(), client.config.marketplace_id
     except (AttributeError, EbayDiscoveryError):
         return {}, getattr(getattr(client, "config", None), "marketplace_id", "EBAY_US")
-
-
-TRIP_VALUE_NAMES = (
-    "one_way_miles",
-    "vehicle_mpg",
-    "gas_price",
-    "additional_travel_cost",
-    "round_trip_minutes",
-)
-
-
-def _travel_analysis(values: dict[str, str], currency: str):
-    component_supplied = any(
-        values.get(name, "")
-        for name in ("one_way_miles", "vehicle_mpg", "gas_price", "additional_travel_cost")
-    )
-    if values.get("travel_cost", "") and component_supplied:
-        raise ValueError("direct travel cost cannot be combined with component trip assumptions")
-    trip = None
-    if component_supplied or values.get("round_trip_minutes", ""):
-        trip = trip_from_values(
-            currency=currency,
-            one_way_miles=values.get("one_way_miles", ""),
-            vehicle_mpg=values.get("vehicle_mpg", ""),
-            gas_price_per_gallon=values.get("gas_price", ""),
-            additional_travel_cost=values.get("additional_travel_cost", ""),
-            round_trip_minutes=values.get("round_trip_minutes", ""),
-        )
-    travel_cost = (
-        trip.total_travel_cost
-        if trip is not None and component_supplied
-        else _estimated(values.get("travel_cost", ""), currency)
-    )
-    return travel_cost, trip
-
-
-def _deal_analysis(
-    opportunity, shipping, values: dict[str, str]
-) -> tuple[DealEvaluation, TripEstimate | None]:
-    if any(len(value) > 64 for value in values.values()):
-        raise ValueError("assumption value is too long")
-    minimum = values.get("minimum_sale_days", "")
-    maximum = values.get("maximum_sale_days", "")
-    time_to_sale = None
-    if minimum or maximum:
-        if not minimum or not maximum:
-            raise ValueError("both minimum and maximum sale days are required")
-        time_to_sale = TimeToSale(int(minimum), int(maximum), "user estimate", USER_ASSUMPTION)
-    currency = opportunity.base_price.currency
-    travel_cost, trip = _travel_analysis(values, currency)
-    economics = calculate_economics(
-        base_price=opportunity.base_price,
-        acquisition_tax=_estimated(values.get("tax", ""), currency),
-        inbound_shipping=shipping,
-        pickup_travel_cost=travel_cost,
-        other_acquisition_cost=_estimated(values.get("other_acquisition_cost", ""), currency),
-        expected_resale=_estimated(values.get("expected_resale", ""), currency),
-        selling_fees=_estimated(values.get("selling_fees", ""), currency),
-        outbound_shipping=_estimated(values.get("outbound_shipping", ""), currency),
-        other_selling_cost=_estimated(values.get("other_selling_cost", ""), currency),
-        time_to_sale=time_to_sale,
-    )
-    evidence_explanation = (
-        "Browse supplies active listings, not sold comparables."
-        if opportunity.base_price_provenance.kind is ProvenanceKind.SOURCE_API
-        else "Manual source facts do not establish sold comparable evidence."
-    )
-    risks = [RiskFactor("no-sold-evidence", evidence_explanation)]
-    if shipping.status.value == "unknown":
-        risks.append(RiskFactor("unknown-inbound-shipping", "Inbound shipping is unknown."))
-    if time_to_sale is None:
-        risks.append(RiskFactor("unknown-time-to-sale", "Time-to-sale is unknown."))
-    return (
-        DealEvaluation(
-            economics=economics,
-            time_to_sale=time_to_sale,
-            confidence=ConfidenceEvidence(
-                category_match=(
-                    EvidenceLevel.STRONG
-                    if opportunity.category_provenance.label == "eBay Taxonomy ancestry"
-                    else EvidenceLevel.WEAK
-                    if opportunity.category_provenance.kind is ProvenanceKind.SOURCE_API
-                    else None
-                )
-            ),
-            risks=tuple(risks),
-        ),
-        trip,
-    )
 
 
 def _safe_ebay_error(exc: Exception) -> str:
@@ -402,23 +291,6 @@ def _render_deal_detail(
         save_token=uuid4().hex,
         status_code=status_code,
     )
-
-
-def _snapshot_assumptions(values: dict[str, str], currency: str, trip) -> dict[str, CostComponent]:
-    result = {
-        "tax": _estimated(values.get("tax", ""), currency),
-        "other_acquisition_cost": _estimated(values.get("other_acquisition_cost", ""), currency),
-        "expected_resale": _estimated(values.get("expected_resale", ""), currency),
-        "selling_fees": _estimated(values.get("selling_fees", ""), currency),
-        "outbound_shipping": _estimated(values.get("outbound_shipping", ""), currency),
-        "other_selling_cost": _estimated(values.get("other_selling_cost", ""), currency),
-    }
-    result["travel_cost"] = (
-        trip.total_travel_cost
-        if trip is not None
-        else _estimated(values.get("travel_cost", ""), currency)
-    )
-    return result
 
 
 def _comparable_from_fields(fields: dict[str, str], category: DealCategory) -> Comparable:
@@ -728,7 +600,7 @@ def deals_page(
         frozen = snapshots.get(key)
         presentation = present_frozen_deal_score(frozen.payload) if frozen else None
         if presentation is None:
-            evaluation, _ = _deal_analysis(opportunity, shipping, {})
+            evaluation, _ = analyze_deal(opportunity, shipping, {})
             evidence = research_store.evidence_set(_research_session(request), key, as_of=_today())
             presentation = present_deal_score(
                 calculate_deal_score(
@@ -824,9 +696,9 @@ def manual_opportunity_detail(request: Request, opportunity_id: str):
             status_code=404,
         )
     try:
-        evaluation, trip = _deal_analysis(opportunity, shipping, values)
+        evaluation, trip = analyze_deal(opportunity, shipping, values)
     except ValueError as exc:
-        evaluation, trip = _deal_analysis(opportunity, shipping, {})
+        evaluation, trip = analyze_deal(opportunity, shipping, {})
         values["error_message"] = str(exc)
         return _render_deal_detail(
             request,
@@ -864,7 +736,7 @@ def deal_detail(request: Request, item_id: str):
             category_ancestry=ancestry,
             marketplace_id=marketplace,
         )
-        evaluation, trip = _deal_analysis(opportunity, shipping, values)
+        evaluation, trip = analyze_deal(opportunity, shipping, values)
     except (EbayDiscoveryError, ValueError):
         return _render(
             request,
@@ -925,24 +797,10 @@ def deal_compare(request: Request):
     entries = []
     for index, opportunity_key in enumerate(unique_ids):
         prefix = f"d{index}_"
-        values = {
-            name: request.query_params.get(prefix + name, "")
-            for name in (
-                "tax",
-                "travel_cost",
-                "other_acquisition_cost",
-                "expected_resale",
-                "selling_fees",
-                "outbound_shipping",
-                "other_selling_cost",
-                "minimum_sale_days",
-                "maximum_sale_days",
-                *TRIP_VALUE_NAMES,
-            )
-        }
+        values = {name: request.query_params.get(prefix + name, "") for name in ASSUMPTION_NAMES}
         try:
             opportunity, shipping, _ = _resolve_opportunity(request, opportunity_key)
-            evaluation, trip = _deal_analysis(opportunity, shipping, values)
+            evaluation, trip = analyze_deal(opportunity, shipping, values)
             evidence = research_store.evidence_set(
                 _research_session(request), opportunity_key, as_of=_today()
             )
@@ -1041,28 +899,14 @@ async def _save_snapshot(request: Request, opportunity_key: str):
     fields = await _post_fields(request)
     path = _opportunity_path(opportunity_key)
     token = fields.get("save_token", "")
-    values = {
-        name: fields.get(name, "")
-        for name in (
-            "tax",
-            "travel_cost",
-            "other_acquisition_cost",
-            "expected_resale",
-            "selling_fees",
-            "outbound_shipping",
-            "other_selling_cost",
-            "minimum_sale_days",
-            "maximum_sale_days",
-            *TRIP_VALUE_NAMES,
-        )
-    }
+    values = {name: fields.get(name, "") for name in ASSUMPTION_NAMES}
     try:
         opportunity, shipping, notes = _resolve_opportunity(request, opportunity_key)
-        evaluation, trip = _deal_analysis(opportunity, shipping, values)
+        evaluation, trip = analyze_deal(opportunity, shipping, values)
         evidence = research_store.evidence_set(
             _research_session(request), opportunity_key, as_of=_today()
         )
-        assumptions = _snapshot_assumptions(values, opportunity.base_price.currency, trip)
+        assumptions = assumption_components(values, opportunity.base_price.currency, trip)
         payload = build_snapshot_payload(
             opportunity=opportunity,
             shipping=shipping,
