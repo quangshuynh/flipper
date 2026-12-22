@@ -10,6 +10,7 @@ from starlette.routing import Mount
 
 import web.app as web_app
 import web.context as web_context
+import web.routes.results as results_pages
 import web.security as web_security
 from backup.fingerprint import database_state
 from ebay.compliance import ACCOUNT_DELETION_PATH, create_challenge_response
@@ -1264,7 +1265,7 @@ def test_browser_errors_are_generic(hosted, monkeypatch, password_hash):
     def failing(*_args, **_kwargs):
         raise ValueError(f"internal detail {hosted.database} {SECRET}")
 
-    monkeypatch.setattr(web_app, "build_summary_report", failing)
+    monkeypatch.setattr(results_pages, "load_sales_report", failing)
     client = TestClient(
         app,
         base_url=ORIGIN,

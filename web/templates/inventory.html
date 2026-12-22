@@ -6,9 +6,10 @@
 {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 {% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
 {% if total %}
-<form class="filters" method="get">
+<form class="filters is-long" method="get">
   <label>Search<input name="search" value="{{ search }}" placeholder="Q-number, title, or part number"></label>
   <label>Status<select name="status"><option value="">Any status</option>{% for value in ('acquired', 'listed', 'sold', 'archived') %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ value|capitalize }}</option>{% endfor %}</select></label>
+  <label>To do<select name="needs"><option value="">Any</option>{% for entry in needs %}<option value="{{ entry.key }}"{% if entry == need %} selected{% endif %}>{{ entry.action }}</option>{% endfor %}</select></label>
   <label>Category<select name="kind"><option value="">Any category</option>{% for key, spec in kinds.items() %}<option value="{{ key }}"{% if kind == key %} selected{% endif %}>{{ spec.label }}</option>{% endfor %}</select></label>
   <label>eBay link<select name="linkage"><option value="">Any</option><option value="linked"{% if linkage == 'linked' %} selected{% endif %}>Linked</option><option value="unlinked"{% if linkage == 'unlinked' %} selected{% endif %}>Not linked</option></select></label>
   <label>Sort<select name="sort">{% for key, text in sorts.items() %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
@@ -31,7 +32,7 @@
 <td data-label="Worth">{% if worth %}<span class="nowrap">{{ worth.value_cents|cents }}</span><small>{{ worth.valued_on }}</small>{% else %}—{% endif %}</td>
 <td class="nowrap" data-label="Held">{% if row.listed_age_days is not none %}{{ row.listed_age_days }}d listed{% elif row.days_held is not none %}{{ row.days_held }}d held{% else %}—{% endif %}</td>
 <td data-label="Files">{{ attachment_counts.get(record.internal_id, 0) }}</td>
-<td class="nowrap">{% if record.status in ('acquired', 'listed') %}<a class="button secondary small" href="/inventory/{{ record.inventory_id }}/listing">{{ 'Prepare listing' if record.status == 'acquired' else 'Listing text' }}</a>{% elif row.linked_sale_id %}<a href="/sales/{{ row.linked_sale_id }}">Review sale</a>{% else %}—{% endif %}</td>
+<td class="nowrap whole-row">{% if need %}<a class="button secondary small" href="/inventory/{{ record.inventory_id }}{{ need.place }}">{{ need.action }}</a>{% elif record.status in ('acquired', 'listed') %}<a class="button secondary small" href="/inventory/{{ record.inventory_id }}/listing">{{ 'Prepare listing' if record.status == 'acquired' else 'Listing text' }}</a>{% elif row.linked_sale_id %}<a href="/sales/{{ row.linked_sale_id }}">Review sale</a>{% else %}—{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody>

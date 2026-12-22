@@ -316,14 +316,13 @@ def test_web_application_starts_and_empty_states(monkeypatch, tmp_path):
     dashboard = client.get("/")
     inventory = client.get("/inventory")
     sales = client.get("/sales")
-    analytics = client.get("/analytics")
+    insights = client.get("/insights")
 
     assert dashboard.status_code == 200
-    assert "Active inventory" in dashboard.text
-    assert "No sales yet" in dashboard.text
+    assert "Start with one thing you want to sell" in dashboard.text
     assert "Your inventory is empty" in inventory.text
     assert "No sales yet" in sales.text
-    assert "No sales data available" in analytics.text
+    assert "Nothing to look back on yet" in insights.text
 
 
 def test_shared_shell_brand_favicon_navigation_and_active_state(monkeypatch, tmp_path):
@@ -410,17 +409,17 @@ def test_populated_dashboard_inventory_and_details(monkeypatch, tmp_path):
     listing = client.get("/inventory?search=ACTIVE-1&sort=cost_desc")
     detail = client.get(f"/inventory/{item.inventory_id}")
 
-    assert "USD 1,234.56 tied up" in dashboard.text
-    assert "USD 100.00" in dashboard.text
-    assert "USD 65.00" in dashboard.text
-    assert "1 incomplete" in dashboard.text
+    # What is in stock cost this much. The sold laptop is no longer part of it.
+    assert "<span>It cost you</span><strong>USD 1,234.56</strong>" in dashboard.text
+    assert "USD 100.00 for Laptop 1" in dashboard.text
+    assert "<span>Provisional</span><strong>USD 65.00</strong>" in dashboard.text
+    assert "sale has unknown costs, so its profit is not final" in dashboard.text
     assert "Active workstation" in listing.text
     assert "Laptop 1" not in listing.text
     assert sale.sale_id in detail.text
     assert "Tested and clean" in detail.text
-    assert "Workflow" in dashboard.text
-    assert 'href="/deals/history"' in dashboard.text
-    assert 'href="/insights"' in dashboard.text
+    assert 'href="/deals/opportunities/new"' in dashboard.text
+    assert 'href="/insights#months"' in dashboard.text
 
 
 def test_inventory_page_does_not_load_sale_only_reporting_data(monkeypatch, tmp_path):
@@ -492,7 +491,7 @@ def test_inventory_actual_sourcing_travel_web_flow_and_origin(monkeypatch, tmp_p
     assert store.get_sourcing_travel(item.inventory_id) is None
 
 
-def test_sales_states_components_missing_categories_and_analytics(monkeypatch, tmp_path):
+def test_sales_states_components_missing_categories_and_months(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
     _, incomplete = _sold(store, 1)
     store.add_sale_cost(
@@ -508,7 +507,7 @@ def test_sales_states_components_missing_categories_and_analytics(monkeypatch, t
     listing = client.get("/sales")
     detail = client.get(f"/sales/{incomplete.sale_id}")
     complete_detail = client.get(f"/sales/{complete.sale_id}")
-    analytics = client.get("/analytics")
+    insights = client.get("/insights")
 
     assert "incomplete" in listing.text
     assert "fully reconciled" in listing.text
@@ -523,8 +522,8 @@ def test_sales_states_components_missing_categories_and_analytics(monkeypatch, t
     assert "Realized profit" in complete_detail.text
     assert "Realized margin" in complete_detail.text
     assert "Recorded profit (provisional)" not in complete_detail.text
-    assert "2026-09" in analytics.text
-    assert "USD 150.00" in analytics.text
+    assert "September 2026" in insights.text
+    assert "USD 150.00" in insights.text
 
 
 def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch, tmp_path):
@@ -673,8 +672,9 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
     )
     assert "The profit is provisional until then." in inventory.text
     assert "Provisional, some costs are unknown" in inventory.text
-    assert "Recorded profit (includes provisional)" in dashboard.text
-    assert "Fully reconciled realized profit" in dashboard.text
+    # The whole price of a free item, and still not a result that was realized.
+    assert "<span>Provisional</span><strong>USD 75.00</strong>" in dashboard.text
+    assert "<span>Realized in total</span><strong>Nothing final yet</strong>" in dashboard.text
 
 
 def test_mixed_currency_metrics_are_separate_and_profit_unavailable(monkeypatch, tmp_path):
@@ -683,11 +683,16 @@ def test_mixed_currency_metrics_are_separate_and_profit_unavailable(monkeypatch,
     _sold(store, 2, gross="90.00", currency="USD")
 
     dashboard = client.get("/")
+    insights = client.get("/insights")
     sales = client.get("/sales")
 
-    assert "EUR 80.00" in dashboard.text
-    assert "USD 90.00" in dashboard.text
-    assert "Unavailable" in dashboard.text
+    assert "EUR 80.00 for Laptop 1" in dashboard.text
+    assert "USD 90.00 for Laptop 2" in dashboard.text
+    assert "1 sale has no result" in dashboard.text
+    assert "EUR 80.00" in insights.text and "USD 90.00" in insights.text
+    assert "other currency than the cost" in insights.text
+    for page in (dashboard, insights):
+        assert "170.00" not in page.text  # the two amounts were not added up
     assert "No currency conversion" in sales.text
 
 

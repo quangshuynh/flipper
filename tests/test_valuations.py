@@ -262,9 +262,10 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     detail = client.get(f"/sales/{sale.sale_id}").text
     assert "Estimate vs actual" in detail
     assert "incomplete" in detail
-    analytics = client.get("/analytics").text
-    assert "One comparable item" in analytics
-    assert "USD 10.00" in analytics
+    insights = re.sub(r"<[^>]+>", "", client.get("/insights").text)
+    assert "One sold item had an estimate from when you bought it" in insights
+    assert "to sell for USD 100.10, and the buyer paid USD 110.10" in insights
+    assert "That is USD 10.00 more, or 10.0%" in insights
     # The page can speak of "the buyer", but nothing about who that is can be stored with a sale.
     with sqlite3.connect(database) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(sales)")}

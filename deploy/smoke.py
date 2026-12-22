@@ -34,7 +34,6 @@ PRIVATE_PAGES = (
     "/inventory",
     "/sales",
     "/insights",
-    "/analytics",
     "/analyze",
     "/settings",
 )

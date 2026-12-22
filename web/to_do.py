@@ -1,0 +1,303 @@
+"""What is waiting for the owner, and where each of it is done.
+
+The dashboard counts these things, and the inventory list can be narrowed down to them. Both use
+the checks in this module, so a number always leads to exactly the things it counted.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from inventory.amounts import format_money
+from inventory.archive import WRITE_OFF_REASONS
+from inventory.store import InventoryRecord, InventoryStore
+from marketplace.listings import ListingRecord, MarketplaceListings
+from marketplace.offers import OfferRecord, Offers
+from reports.portfolio import STALE_VALUE_DAYS, is_stale
+from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
+from research.values import ItemValues, ValueRecord
+
+_NAMED = 4  # so many numbers are named before "and 7 more" says it better
+
+
+@dataclass(frozen=True)
+class Shelf:
+    """What the checks look at, read once for all items. Every key is an item's internal ID."""
+
+    values: Mapping[int, ValueRecord]
+    files: Mapping[int, int]
+    listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
+    offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
+    today: date
+
+
+def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
+    # A counter-offer waits for the buyer, so there is nothing to do about it.
+    unanswered = [
+        offer for offer in Offers(store).list(undecided_only=True) if offer.status == "open"
+    ]
+    return Shelf(
+        values=ItemValues(store).current_by_item(),
+        files=store.attachment_counts(),
+        listings=_by_item(MarketplaceListings(store).list(active_only=True)),
+        offers=_by_item(unanswered),
+        today=today,
+    )
+
+
+def _by_item(records: Iterable) -> dict[int, list]:
+    found: dict[int, list] = {}
+    for record in records:
+        found.setdefault(record.inventory_internal_id, []).append(record)
+    return found
+
+
+# What an item can be waiting for
+
+
+@dataclass(frozen=True)
+class Need:
+    key: str  # its name in the address of the inventory list
+    action: str  # what to do about it, for the filter of that list and for the link in each row
+    place: str  # where that is done, below /inventory/Q0001
+    applies: Callable[[InventoryRecord, Shelf], bool]
+
+
+def _in_stock(item: InventoryRecord) -> bool:
+    return item.status in ACTIVE_INVENTORY_STATUSES
+
+
+def _has_unanswered_offer(item: InventoryRecord, shelf: Shelf) -> bool:
+    return bool(shelf.offers.get(item.internal_id))
+
+
+def _is_gone_but_listed(item: InventoryRecord, shelf: Shelf) -> bool:
+    return not _in_stock(item) and bool(shelf.listings.get(item.internal_id))
+
+
+def _has_no_price(item: InventoryRecord, shelf: Shelf) -> bool:
+    """Also for a written-off item, whose loss is unknown until then.
+
+    A sold item is left out, because its sale already names everything that it still needs.
+    """
+    lost = item.status == "archived" and item.archive_reason in WRITE_OFF_REASONS
+    return item.cost_basis.recorded is None and (_in_stock(item) or lost)
+
+
+def _needs_value(item: InventoryRecord, shelf: Shelf) -> bool:
+    value = shelf.values.get(item.internal_id)
+    return _in_stock(item) and (value is None or is_stale(value, shelf.today))
+
+
+def _has_no_files(item: InventoryRecord, shelf: Shelf) -> bool:
+    return _in_stock(item) and not shelf.files.get(item.internal_id)
+
+
+def _has_no_ebay_link(item: InventoryRecord, shelf: Shelf) -> bool:
+    """Whether Flipper could not recognize this item in a sale or a listing from eBay.
+
+    An item that is only listed somewhere else needs no such link. When nobody noted where it is
+    listed, it may well be on eBay, unless its marketplace field names another one.
+    """
+    if item.status != "listed":
+        return False
+    marketplace = (item.marketplace or "").casefold()
+    noted = shelf.listings.get(item.internal_id)
+    on_ebay = (
+        any(listing.platform == "ebay" for listing in noted)
+        if noted
+        else marketplace in {"", "ebay"}
+    )
+    linked = item.ebay_listing_id and item.marketplace_sku
+    return on_ebay and not linked
+
+
+NEEDS = {
+    need.key: need
+    for need in (
+        Need("answer", "Answer the offer", "/selling#offers", _has_unanswered_offer),
+        Need("ending", "End the listing", "/selling#listings", _is_gone_but_listed),
+        Need("price", "Add the price", "/costs", _has_no_price),
+        Need("value", "Find its value", "/research", _needs_value),
+        Need("files", "Add photos", "#files-title", _has_no_files),
+        Need("ebay", "Link it to eBay", "/edit", _has_no_ebay_link),
+    )
+}
+
+
+# The list on the dashboard
+
+
+@dataclass(frozen=True)
+class Task:
+    """One line: how many, what about them, which ones, and where it is done."""
+
+    count: int
+    text: str
+    detail: str
+    path: str
+    urgent: bool = False  # somebody else is waiting, or something gone can still be bought
+
+
+def to_do(
+    inventory: Sequence[InventoryRecord], sales: Iterable[SaleReportRow], shelf: Shelf
+) -> tuple[Task, ...]:
+    """Everything that waits, most pressing first. What is done does not appear."""
+    waiting = {
+        key: [item for item in inventory if need.applies(item, shelf)]
+        for key, need in NEEDS.items()
+    }
+    tasks = (
+        _offers(waiting["answer"], shelf),
+        _listings(waiting["ending"], shelf),
+        _unlisted([item for item in inventory if item.status == "acquired"]),
+        _items(
+            "price", waiting["price"], "item has no purchase price", "items have no purchase price"
+        ),
+        _sales([row for row in sales if row.unknown_costs]),
+        _values(waiting["value"], shelf),
+        _items(
+            "files",
+            waiting["files"],
+            "item has no photos or files",
+            "items have no photos or files",
+        ),
+        _items(
+            "ebay",
+            waiting["ebay"],
+            "listed item is not linked to eBay",
+            "listed items are not linked to eBay",
+        ),
+    )
+    return tuple(task for task in tasks if task is not None)
+
+
+def _offers(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
+    offers = [offer for item in items for offer in shelf.offers[item.internal_id]]
+    if not offers:
+        return None
+    if len(offers) == 1:
+        (offer,) = offers
+        return Task(
+            1,
+            "offer is waiting for your answer",
+            f"{format_money(offer.amount_cents)} for {offer.inventory_id}, on {offer.label}",
+            f"/inventory/{offer.inventory_id}/offers/{offer.offer_id}",
+            urgent=True,
+        )
+    return Task(
+        len(offers),
+        "offers are waiting for your answer",
+        _names([item.inventory_id for item in items]),
+        _place("answer", items),
+        urgent=True,
+    )
+
+
+def _listings(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
+    listings = [listing for item in items for listing in shelf.listings[item.internal_id]]
+    if not listings:
+        return None
+    text = (
+        "listing is still online for an item that is gone"
+        if len(listings) == 1
+        else "listings are still online for items that are gone"
+    )
+    detail = (
+        f"{items[0].inventory_id} on {' and '.join(listing.label for listing in listings)}"
+        if len(items) == 1
+        else _names([item.inventory_id for item in items])
+    )
+    return Task(len(listings), text, detail, _place("ending", items), urgent=True)
+
+
+def _unlisted(items: Sequence[InventoryRecord]) -> Task | None:
+    if not items:
+        return None
+    if len(items) == 1:
+        # Its overview knows the next step, which depends on what is already known about it.
+        return Task(
+            1, "item is not listed yet", _named(items[0]), f"/inventory/{items[0].inventory_id}"
+        )
+    return Task(
+        len(items),
+        "items are not listed yet",
+        _names([item.inventory_id for item in items]),
+        "/inventory?status=acquired",
+    )
+
+
+def _sales(rows: Sequence[SaleReportRow]) -> Task | None:
+    if not rows:
+        return None
+    if len(rows) == 1:
+        sale_id = rows[0].sale.sale_id
+        return Task(
+            1,
+            "sale has unknown costs, so its profit is not final",
+            f"{sale_id}: {', '.join(rows[0].unknown_costs)}",
+            f"/sales/{sale_id}",
+        )
+    return Task(
+        len(rows),
+        "sales have unknown costs, so their profit is not final",
+        _names([row.sale.sale_id for row in rows]),
+        "/sales?state=unknown_costs",
+    )
+
+
+def _values(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
+    if not items:
+        return None
+    old = [item for item in items if item.internal_id in shelf.values]
+    if len(items) == 1:
+        detail = (
+            f"{items[0].inventory_id}, last valued on "
+            f"{shelf.values[items[0].internal_id].valued_on}"
+            if old
+            else _named(items[0])
+        )
+        text = "item needs a newer value" if old else "item has no value yet"
+        return Task(1, text, detail, _place("value", items))
+    if not old:
+        text, detail = "items have no value yet", _names([item.inventory_id for item in items])
+    elif len(old) == len(items):
+        text = f"items have a value older than {STALE_VALUE_DAYS} days"
+        detail = _names([item.inventory_id for item in items])
+    else:
+        text = "items need a value"
+        without = len(items) - len(old)
+        detail = (
+            f"{without} {'has' if without == 1 else 'have'} none, {len(old)} "
+            f"{'is' if len(old) == 1 else 'are'} older than {STALE_VALUE_DAYS} days"
+        )
+    return Task(len(items), text, detail, _place("value", items))
+
+
+def _items(key: str, items: Sequence[InventoryRecord], one: str, many: str) -> Task | None:
+    if not items:
+        return None
+    single = len(items) == 1
+    detail = _named(items[0]) if single else _names([item.inventory_id for item in items])
+    return Task(len(items), one if single else many, detail, _place(key, items))
+
+
+def _place(key: str, items: Sequence[InventoryRecord]) -> str:
+    """Straight to the right page of a single item, or to the list of exactly these items."""
+    if len(items) == 1:
+        return f"/inventory/{items[0].inventory_id}{NEEDS[key].place}"
+    return f"/inventory?needs={key}"
+
+
+def _named(item: InventoryRecord) -> str:
+    return f"{item.inventory_id}, {item.title}"
+
+
+def _names(numbers: Sequence[str]) -> str:
+    if len(numbers) == 1:
+        return numbers[0]
+    if len(numbers) <= _NAMED + 1:
+        return f"{', '.join(numbers[:-1])} and {numbers[-1]}"
+    return f"{', '.join(numbers[:_NAMED])} and {len(numbers) - _NAMED} more"

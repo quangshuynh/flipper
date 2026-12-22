@@ -5,12 +5,10 @@ from __future__ import annotations
 import mimetypes
 import sqlite3
 import threading
-from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
 from uuid import uuid4
 from urllib.parse import urlencode
 
@@ -56,13 +54,6 @@ from inventory.store import (
     ResearchSnapshotValidationError,
 )
 from reports.csv_export import EXPORTS, ExportError
-from reports.service import (
-    build_summary_report,
-    historical_insights,
-    inventory_report,
-    sales_report,
-    valuation_accuracy_report,
-)
 from research.buying_plan import BuyingPlans
 from research.evidence import Comparables, evidence_set
 from research.links import search_links
@@ -93,6 +84,7 @@ from web.routes import (
     pricing,
     prospects,
     research,
+    results,
     sales,
     selling,
 )
@@ -112,6 +104,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 # One central, deny-by-default boundary in front of every route; see web/security.py.
 app.middleware("http")(web_security.security_middleware)
 for pages in (
+    results,
     items,
     item_details,
     item_costs,
@@ -142,19 +135,6 @@ async def _lifespan(application):
 
 
 app.router.lifespan_context = _lifespan
-
-
-def _load_reports(store: InventoryStore):
-    inventory = store.list()
-    sales = store.list_sales()
-    inventory_view = inventory_report(inventory, sales, today=_today())
-    sales_view = sales_report(
-        inventory,
-        sales,
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-    )
-    return inventory_view, sales_view
 
 
 def _live_listing_results(store: InventoryStore):
@@ -386,53 +366,6 @@ async def logout(request: Request):
     return response
 
 
-@app.get("/", response_class=HTMLResponse)
-def dashboard(request: Request):
-    store = _store()
-    report = build_summary_report(store, today=_today())
-    snapshots = store.list_research_snapshots()
-    inventory_by_id = {row.record.inventory_id: row.record for row in report.inventory.rows}
-    recent_inventory = tuple(reversed(report.inventory.rows[-5:]))
-    recent_sales = tuple(reversed(report.sales.rows[-5:]))
-    attachment_counts = store.attachment_counts()
-    attention = {
-        "acquired": tuple(row for row in report.inventory.rows if row.record.status == "acquired"),
-        "unlinked": tuple(
-            row
-            for row in report.inventory.rows
-            if row.record.status == "listed"
-            and not (row.record.marketplace_item_id and row.record.marketplace_sku)
-        ),
-        "missing_attachments": tuple(
-            row
-            for row in report.inventory.rows
-            if row.record.status in {"acquired", "listed"}
-            and attachment_counts.get(row.record.internal_id, 0) == 0
-        ),
-        "unreconciled_sales": tuple(
-            row for row in report.sales.rows if row.reconciliation_state != "fully_reconciled"
-        ),
-    }
-    return _render(
-        request,
-        "dashboard.html",
-        section="dashboard",
-        title="Dashboard",
-        report=report,
-        recent_inventory=recent_inventory,
-        recent_sales=recent_sales,
-        attention=attention,
-        snapshot_count=len(snapshots),
-        realized_snapshot_count=sum(
-            1
-            for snapshot in snapshots
-            if snapshot.inventory_id
-            and snapshot.inventory_id in inventory_by_id
-            and inventory_by_id[snapshot.inventory_id].status == "sold"
-        ),
-    )
-
-
 @app.get("/exports/{dataset}.csv")
 def export_csv(request: Request, dataset: str):
     """Download a complete, read-only CSV projection of authoritative local records."""
@@ -457,48 +390,6 @@ def export_csv(request: Request, dataset: str):
             "Content-Disposition": f'attachment; filename="flipper-{dataset}.csv"',
             "X-Content-Type-Options": "nosniff",
         },
-    )
-
-
-@app.get("/analytics", response_class=HTMLResponse)
-def analytics_page(request: Request):
-    store = _store()
-    inventory, sales = _load_reports(store)
-    valuations = valuation_accuracy_report(store)
-    sales_by_month: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-    profit_by_month: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-    for row in sales.rows:
-        month = row.sale.sold_at[:7]
-        sales_by_month[month][row.sale.currency] += row.sale.gross_amount
-        if row.economics is not None:
-            profit_by_month[month][row.sale.currency] += row.economics.recorded_profit
-    return _render(
-        request,
-        "analytics.html",
-        section="analytics",
-        title="Analytics",
-        inventory=inventory,
-        sales=sales,
-        sales_by_month={key: dict(value) for key, value in sorted(sales_by_month.items())},
-        profit_by_month={key: dict(value) for key, value in sorted(profit_by_month.items())},
-        valuations=valuations,
-    )
-
-
-@app.get("/insights", response_class=HTMLResponse)
-def insights_page(request: Request, range: str = "all"):
-    presets = {"all": None, "30": 30, "90": 90, "365": 365}
-    selected = range if range in presets else "all"
-    end = _today() if presets[selected] is not None else None
-    start = end - timedelta(days=presets[selected] - 1) if end is not None else None
-    insights = historical_insights(_store(), start=start, end=end)
-    return _render(
-        request,
-        "insights.html",
-        section="insights",
-        title="Historical Insights",
-        insights=insights,
-        selected_range=selected,
     )
 
 

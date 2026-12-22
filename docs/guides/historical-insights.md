@@ -1,40 +1,92 @@
-# Historical reseller insights
+# Insights
 
-Open **Insights** in the local web application to review factual aggregate outcomes from completed
-sales. The page provides an overall summary plus neutral tables by acquisition source and normalized
-Flipper category. It is descriptive history only: it does not rank groups, recommend purchases, or
-forecast results.
+**Insights** shows what your stock is worth today, what each month earned, how good your estimates
+were, and how your completed sales compare by source and by category. It describes your records. It
+does not rank anything, recommend a purchase, or predict a result.
 
-## Eligibility and date ranges
+## Three kinds of results
 
-A completed item is one with an authoritative durable sale record. Gross revenue uses the sale's
-recorded native currency and is never converted. The all-time, 30-day, 90-day, and 365-day views
-filter inclusively on the UTC `sold_at` date; acquisition date is not used for the filter.
+| Name | What it is | How it is shown |
+| --- | --- | --- |
+| **Realized** | The result of a sale with every cost known | A final amount |
+| **Provisional** | The result of a sale with a cost that is still unknown | *At most* a profit, or *at least* a loss, because the missing cost can only make it worse |
+| **Unrealized** | The value of what is in stock compared with what it cost, before selling costs | A difference that nobody has paid yet |
 
-Realized profit and ROI require both fully reconciled accounting and a USD sale, because acquisition
-cost is recorded in USD and Flipper does not perform currency conversion. Sales with incomplete or
-partially reconciled fees, shipping, refunds, or adjustments remain in completed and revenue counts,
-but are explicitly counted as incomplete and excluded from profit and ROI. Fully reconciled non-USD
-sales are separately identified as currency-incompatible. Missing values are never replaced with
-zero; a known zero remains eligible.
+The three are never added up. What is unknown is left out, counted, and named, and it never counts
+as zero. A zero that you entered is a known amount. Other currencies are listed but never
+converted, so a sale in euros of an item that cost US dollars has no result.
 
-## Metric definitions
+## In stock today
 
-- Realized profit reuses Flipper's authoritative sale economics: gross revenue minus acquisition
-  cost, actual sourcing travel, and reducing sale components, plus recorded credits.
-- Realized ROI is realized profit divided by positive recorded cost basis. Results with a zero or
-  negative denominator do not produce an ROI.
-- Holding time is the number of whole days from the authoritative acquisition date through the UTC
-  sale date. Invalid chronology is unavailable.
-- Typical values use exact `Decimal` medians. Every grouped result and every median exposes its
-  sample count, with samples below three visibly noted as small.
+The amounts are those of the [dashboard](reports-dashboard.md#where-your-money-is). Below them:
 
-Actual sourcing travel is already part of authoritative realized-profit accounting and is included
-exactly once. Modeled travel and research expectations are not included.
+- **Held on average** counts the days since you got each item. The note says how many items it
+  leaves out because their purchase date is unknown.
+- **Listed** and **Not listed yet** say how long those items have been online or waiting, on average.
+- Every count leads to the list of the items that it counts.
 
-## Grouping
+The share of your stock that sells in a month is not shown. That needs to know what was in stock
+when an earlier month began, and the records do not say that.
 
-Source grouping uses the acquisition source stored on inventory. Category grouping uses only a
-normalized category from research explicitly linked to the inventory item. Items without one clear
-linked category remain **Unknown**; titles are never reclassified for analytics. Groups are ordered
-by completed count and then name, not by profit or ROI.
+## Earned by month
+
+The drawing covers the last twelve months. The table below it has the same months as numbers, newest
+first, and the total of all months. Months before that are under **Earlier months** if something
+happened in them.
+
+- A solid blue bar is the realized profit of a month, less what you had paid for items that were
+  thrown away or lost in it. A loss goes down from the zero line.
+- A narrower dashed bar beside it is the provisional profit. The two are never stacked.
+- A month without a solid bar has no final result, which is not the same as a result of zero. That
+  one is a flat mark on the zero line.
+
+Point at a month to read its amounts. A sale belongs to the month in which it was sold. When it
+comes back later, the refund and its costs change that month and not the one of the return. An item
+that was thrown away or lost belongs to the month in which you archived it.
+
+Below the table is a link to the sales that still have unknown costs. Their profit becomes final
+once you confirm or enter them.
+
+## How good your estimates were
+
+This compares the resale value that was estimated when you bought an item with what its buyer paid.
+`python main.py acquire` saves such an estimate together with the purchase, and
+`python main.py inventory attach-valuation` adds one to an item that you already have. The first
+estimate of an item is the one that counts. Values from the **Research** tab are not compared here.
+
+**Off by, on average** ignores the direction of the errors. **In the middle** and **On average** say
+whether the estimates were too high or too low. Errors in both directions cancel out there, so
+*neither too high nor too low* does not mean that every estimate was right.
+
+## Completed sales
+
+The time range changes everything below it and nothing above it. It ends today and goes by the day of
+the sale, and both its first and its last day count.
+
+| Term | Meaning |
+| --- | --- |
+| Median profit | The realized profit in the middle. One unusual sale does not move it. |
+| Median return | Profit compared with what the item cost, again the one in the middle. An item that cost nothing has no return. |
+| Time to sell | Whole days from getting the item to selling it |
+| Margin | Profit compared with what buyers paid |
+
+**Where the money went** has a line for each kind of result in each currency: what buyers paid, what
+the items cost, what selling them cost, and what was left. What an item cost includes the sales tax,
+shipping, repairs, and [trips](acquisition.md#record-actual-sourcing-travel) recorded for it.
+
+A sale whose item came back is not a completed sale, so it has no part in the medians, the time to
+sell, or the number of items sold. What it cost you is still part of the realized profit.
+
+**By source** uses the source as you entered it. **By category** uses the category that you chose for
+the item. An item that is still a general item takes the category of the
+[research](research-history.md) linked to it, if all of that research agrees. Flipper does not guess
+a category from a title, so some items stay **Unknown**. Groups are ordered by their number of
+sales, then by name, and fewer than three sales are marked as a small sample.
+
+## Days and rounding
+
+Days and months are counted in UTC, like in every report. Only the question which month is still
+running follows your own calendar. Medians and averages are rounded for display to a cent, a day,
+or a tenth of a percent, and nothing is calculated from a rounded amount.
+
+The page that used to be at `/analytics` is part of Insights, and its address leads here.

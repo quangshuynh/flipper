@@ -8,7 +8,7 @@ from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from reports.service import historical_insights
 from sales.corrections import ReturnFacts, SaleCorrections
-import web.app as web_app
+import web.routes.results as results_pages
 from web.app import app
 from tests.web_client import local_client
 
@@ -261,26 +261,32 @@ def test_sales_are_added_up_per_currency_and_state_of_their_profit(tmp_path):
 def test_insights_web_empty_partial_complete_and_safe_ranges(monkeypatch, tmp_path):
     database = tmp_path / "web.db"
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(database))
-    monkeypatch.setattr(web_app, "_today", lambda: date(2026, 9, 17))
+    monkeypatch.setattr(results_pages, "today", lambda: date(2026, 9, 17))
     client = local_client(app)
     store = InventoryStore(database)
 
     empty = client.get("/insights")
     assert empty.status_code == 200
-    assert "Historical realized data" in empty.text
-    assert "No historical outcomes in this period" in empty.text
-    assert 'href="/inventory"' in empty.text
-    assert "No completed sales in this period" in empty.text
+    assert "Nothing to look back on yet" in empty.text
+    assert 'href="/inventory/new"' in empty.text
+
+    _sell(store, 2, sold_at="2026-06-01T00:00:00Z")
+    outside = client.get("/insights?range=30")
+    assert "No sale in this period" in outside.text
+    assert 'href="/insights?range=all#sales"' in outside.text
+    # The range narrows down the completed sales and nothing above them.
+    assert "June 2026" in outside.text
 
     _, complete = _sell(store, 1, sold_at="2026-09-17T00:00:00Z")
-    _sell(store, 2, sold_at="2026-06-01T00:00:00Z")
     _complete(store, complete.sale_id)
     response = client.get("/insights?range=30")
     invalid = client.get("/insights?range=not-a-range")
 
     assert response.status_code == 200
     assert "2026-08-19 through 2026-09-17" in response.text
-    assert "1 fully reconciled USD item" in response.text
+    assert "From 1 sale with a final result" in response.text
+    assert "From 1 of 2 sales with a final result" in invalid.text
     assert "By source" in response.text and "By category" in response.text
     assert "Small sample" in response.text
+    assert 'option value="30" selected' in response.text
     assert 'option value="all" selected' in invalid.text

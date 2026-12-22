@@ -1,0 +1,22 @@
+{# What the dashboard and Insights share: the figures over everything, and the drawing of the months. #}
+{% import "partials/values.html" as v %}
+
+{# Each figure links to the place behind it, except on the page that is that place. No line of a
+   note ends between a currency and its amount. #}
+{% macro cells(figures, linked=true) %}{% for figure in figures %}{% if linked %}<a href="{{ figure.path }}"{% else %}<div{% endif %}{% if figure.tone %} class="is-{{ figure.tone }}"{% endif %}><span>{{ figure.question }}</span><strong>{% if figure.amount %}{{ figure.amount }}{% else %}{{ v.unknown(figure.missing) }}{% endif %}</strong><small>{{ figure.note|replace("USD ", "USD\u00a0") }}</small></{{ 'a' if linked else 'div' }}>{% endfor %}{% endmacro %}
+
+{# The inner drawing ends at the zero line and cuts the bar there, so only its far end is round. #}
+{% macro _bar(chart, column, bar, kind) %}<svg x="{{ column.left }}%" y="{{ chart.zero_y if bar.loss else 0 }}" width="{{ chart.step }}%" height="{{ chart.names_y - chart.zero_y if bar.loss else chart.zero_y }}"><rect class="month-bar is-{{ kind }}" y="{{ -6 if bar.loss else bar.y }}" height="{{ bar.height + 6 }}" rx="4"/></svg>{% endmacro %}
+
+{% macro drawing(chart) %}<figure class="month-chart">
+<svg class="month-scale" width="{{ chart.axis_width }}" height="{{ chart.height }}" aria-hidden="true">{% for tick in chart.ticks %}<text x="100%" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.text }}</text>{% endfor %}</svg>
+<svg class="month-plot" width="100%" height="{{ chart.height }}" role="img" aria-label="{{ chart.description }}">
+{% for tick in chart.ticks %}<line class="strip-grid" x1="0" x2="100%" y1="{{ tick.y }}" y2="{{ tick.y }}"/>{% endfor %}
+{% for column in chart.columns %}<g class="month{% if column.result and column.provisional %} has-both{% endif %}"><title>{{ column.text }}</title><rect class="month-slot" x="{{ column.left }}%" width="{{ chart.step }}%" height="{{ chart.height }}"/>
+{% if column.result %}{{ _bar(chart, column, column.result, 'result') }}{% endif %}{% if column.provisional %}{{ _bar(chart, column, column.provisional, 'provisional') }}{% endif %}
+<text class="month-name{% if column.is_now %} is-now{% endif %}{% if column.makes_way %} makes-way{% endif %}" x="{{ column.x }}%" y="{{ chart.names_y }}" text-anchor="middle">{{ column.name }}</text>{% if column.year or column.narrow_year %}<text class="month-name{% if not column.narrow_year %} makes-way{% elif not column.year %} steps-in{% endif %}" x="{{ column.x }}%" y="{{ chart.names_y + 15 }}" text-anchor="middle">{{ column.year or column.narrow_year }}</text>{% endif %}</g>
+{% endfor %}
+<line class="month-zero" x1="0" x2="100%" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}"/>
+{% for amount in chart.amounts %}<text class="month-amount{% if amount.makes_way %} makes-way{% endif %}{% if amount.edge %} is-{{ amount.edge }}{% endif %}" x="{{ amount.x }}%" y="{{ amount.y }}" text-anchor="middle">{{ amount.text }}</text>{% endfor %}
+</svg>
+</figure>{% endmacro %}

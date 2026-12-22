@@ -53,6 +53,7 @@ from web.context import (
 from web.item_page import CORRECTABLE, explain, find_item, item_page
 from web.item_summary import item_figures
 from web.next_step import next_step
+from web.to_do import NEEDS, load_shelf
 
 router = APIRouter()
 
@@ -76,13 +77,17 @@ def inventory_page(
     sort: str = "acquired_desc",
     linkage: str = "",
     kind: str = "",
+    needs: str = "",
 ):
     store = open_store()
     every_row = inventory_report(store.list(), store.list_sales(), today=today()).rows
     described = ItemDetailsRepository(store).by_item()
+    shelf = load_shelf(store, today=today())
     rows = list(every_row)
     if status:
         rows = [row for row in rows if row.record.status == status]
+    if (need := NEEDS.get(needs)) is not None:
+        rows = [row for row in rows if need.applies(row.record, shelf)]
     if kind:
         rows = [
             row
@@ -102,9 +107,6 @@ def inventory_page(
         rows = [row for row in rows if not row.record.ebay_listing_id]
     selected_sort = sort if sort in _SORTS else "acquired_desc"
     rows = _sorted(rows, selected_sort)
-    active: dict[int, list] = {}
-    for listing in MarketplaceListings(store).list(active_only=True):
-        active.setdefault(listing.inventory_internal_id, []).append(listing)
     return render(
         request,
         "inventory.html",
@@ -113,8 +115,8 @@ def inventory_page(
         rows=rows,
         total=len(every_row),
         details=described,
-        values=ItemValues(store).current_by_item(),
-        listings=active,
+        values=shelf.values,
+        listings=shelf.listings,
         kinds={spec.key: spec for spec in CATEGORIES},
         conditions=CONDITIONS,
         status=status,
@@ -123,7 +125,9 @@ def inventory_page(
         sorts=_SORTS,
         kind=kind,
         linkage=linkage if linkage in {"linked", "unlinked"} else "",
-        attachment_counts=store.attachment_counts(),
+        need=need,
+        needs=NEEDS.values(),
+        attachment_counts=shelf.files,
         message=request.query_params.get("message", ""),
         error_message=request.query_params.get("error_message", ""),
     )

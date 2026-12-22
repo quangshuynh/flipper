@@ -57,6 +57,7 @@ _CORRECTABLE = (*CORRECTABLE, SaleCostValidationError, SaleCostNotFoundError)
 # What the list can be narrowed down to. Older links use these names too.
 STATES = {
     "": "All sales",
+    "unknown_costs": "Some cost is unknown",
     "incomplete": "No selling cost confirmed yet",
     "partially_reconciled": "Some selling costs confirmed",
     "fully_reconciled": "Every selling cost confirmed",
@@ -78,6 +79,8 @@ def _find(store: InventoryStore, sale_id: str) -> SaleRecord:
 def _shown(row: SaleReportRow, state: str) -> bool:
     if state == "returned":
         return row.sale.returned
+    if state == "unknown_costs":
+        return bool(row.unknown_costs)
     return not state or row.reconciliation_state == state
 
 

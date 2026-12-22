@@ -2,39 +2,81 @@
 .demo-note{margin:0 0 1rem;padding:.45rem .9rem;border:var(--stroke) dashed var(--ink);border-radius:var(--radius-sm);background:var(--yellow);color:var(--ink);font-size:.85rem;font-weight:650}
 .notice{padding:.8rem 1rem;border:var(--stroke) solid var(--profit-ink);border-radius:var(--radius-sm);background:var(--profit-soft);color:var(--profit-ink);font-weight:650}.notice.error{border-color:var(--loss-ink);background:var(--loss-soft);color:var(--loss-ink)}
 
-/* Dashboard */
-.dash-hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem;margin-bottom:1rem}
-.dash-hero .panel{margin:0}
-.dash-welcome{position:relative;overflow:hidden;background:var(--sky)}
-.dash-welcome h2{max-width:28ch;margin:.2rem 0 .5rem;font:900 clamp(1.45rem,2.4vw,2rem)/1.08 var(--font-display);letter-spacing:-.02em}
-.dash-welcome{padding-right:7rem}.dash-welcome p{max-width:52ch;margin:0 0 1rem;color:var(--ink-2)}
-.dash-welcome .form-actions{position:relative;z-index:1}
-.dash-welcome::after{content:"";position:absolute;right:-2.4rem;bottom:-2.4rem;width:7.5rem;height:7.5rem;border:var(--stroke) solid var(--accent-edge);border-radius:50%;background:var(--yellow);box-shadow:inset 0 0 0 1.1rem var(--paper),inset 0 0 0 calc(1.1rem + var(--stroke)) var(--accent-edge)}
-.dash-attention .attention-grid{grid-template-columns:1fr 1fr;gap:.6rem}.dash-attention .attention-grid a{min-height:84px;padding:.75rem .9rem}.dash-attention .attention-grid strong{font-size:1.6rem}.dash-attention .panel-head p{margin-bottom:.8rem}
-.dash-money{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:1rem;align-items:start;margin-bottom:1rem}.dash-money>.panel{margin:0}
-.status-strip{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:0}
-.status-strip div{display:grid;gap:.15rem;padding:.75rem .8rem;border:var(--stroke) solid var(--line);border-radius:var(--radius-sm);background:var(--paper)}
-.status-strip dt{order:2;color:var(--ink-2);font-size:.75rem;font-weight:750}
-.status-strip dd{order:1;margin:0;font:900 1.6rem/1 var(--font-display)}
-.status-strip div:nth-child(1){background:var(--sky)}.status-strip div:nth-child(2){background:var(--warning-soft)}.status-strip div:nth-child(3){background:var(--paper)}.status-strip div:nth-child(4){border-style:dashed;background:var(--unknown-soft)}
-.status-foot{margin:.8rem 0 0;color:var(--muted);font-size:.85rem}
-.money-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1rem}
-.money-card{min-width:0;padding:1.1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
-.money-card header{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:.8rem}
-.money-headlines{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin-bottom:.8rem}
-.currency-grid .money-headlines div{display:block;min-width:0;padding:.75rem .8rem;border:var(--stroke) solid var(--line);border-radius:var(--radius-sm)}
-.money-headlines dt{color:var(--ink-2);font-size:.72rem;font-weight:850;letter-spacing:.05em;text-transform:uppercase}
-.currency-grid .money-headlines dd{margin:.25rem 0 0;text-align:left;font:900 clamp(1.1rem,1.8vw,1.5rem)/1.1 var(--font-display);overflow-wrap:anywhere}
-.money-headlines small{display:block;margin-top:.2rem;color:var(--ink-2);font:500 .74rem/1.3 var(--font-body)}
-.currency-grid .money-headlines .revenue{background:var(--sky)}.currency-grid .money-headlines .realized{background:var(--profit-soft)}.currency-grid .money-headlines .provisional{background:var(--provisional-soft)}
-.money-card dl.detail-list div:first-child{border-top:0}.currency-grid .money-card{background:var(--paper);border-color:var(--line)}
-.attention-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.75rem}
-.attention-grid a{position:relative;display:grid;align-content:start;gap:.3rem;min-height:118px;padding:1rem 1.1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius-sm);background:var(--paper);color:var(--ink);text-decoration:none}
-.attention-grid a::after{content:"\2192";position:absolute;right:1rem;bottom:.8rem;font-weight:900}
-.attention-grid a:nth-child(1){background:var(--sky)}.attention-grid a:nth-child(2){background:var(--warning-soft)}.attention-grid a:nth-child(3){background:var(--provisional-soft)}.attention-grid a:nth-child(4){background:var(--loss-soft)}
-.attention-grid a:hover{box-shadow:var(--shadow-lift)}
-.attention-grid strong{color:var(--ink);font:900 2rem/1 var(--font-display)}
-.attention-grid a.is-clear strong{color:var(--muted)}
+/* The dashboard and Insights: what is waiting, the figures over everything, and the months */
+.to-do{display:grid;margin:-.3rem 0 -.4rem;padding:0;list-style:none}
+.to-do a{display:grid;grid-template-columns:2.4rem minmax(0,1fr) minmax(0,1fr);gap:.1rem .9rem;align-items:center;min-height:46px;padding:.35rem 0;color:var(--ink);text-decoration:none}
+.to-do li+li a{border-top:1px solid var(--line-soft)}
+.to-do a:hover span{text-decoration:underline}
+.to-do strong{justify-self:center;min-width:2rem;padding:.1rem .5rem;border:var(--stroke) solid transparent;border-radius:var(--pill);font:900 1.15rem/1.35 var(--font-display);font-variant-numeric:tabular-nums;text-align:center}
+.to-do .is-urgent{border-color:var(--accent-edge);background:var(--yellow);color:var(--on-accent)}
+.to-do span{font-weight:700}
+.to-do small{color:var(--muted);font-size:.88rem}
+.to-do-done{margin:0 0 .9rem;font:900 1.3rem/1.2 var(--font-display)}
+.start p{max-width:68ch}
+.panel-head:has(>a:not(.button)){align-items:baseline}
+.lead{max-width:88ch;margin:-.6rem 0 1.4rem;color:var(--ink-2)}
+
+/* A panel that opens with its figures, from edge to edge, and explains them below */
+.report{--edge:1.35rem;overflow:hidden}
+.report>.figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 calc(-1*var(--edge)) 1.2rem;border-width:1px 0;border-color:var(--line-soft);border-radius:0}
+.report>.figures.in-pairs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.report>.figures :is(a,div){padding:1rem var(--edge) 1.1rem}
+.report>.figures>div{display:grid;align-content:start;gap:.2rem;min-width:0;background:var(--paper)}
+.figures .is-none strong{color:var(--muted);font:700 1.1rem/1.75 var(--font-body);letter-spacing:0}
+.figures.has-side{grid-template-columns:minmax(9rem,.55fr) repeat(3,minmax(0,1fr))}
+.report>.has-side:has(+.has-side){margin-bottom:0;border-bottom:0}
+.has-side>a:first-child{align-content:center;background:var(--sky)}
+.has-side h3{margin:0}
+.has-side .is-wide{grid-column:span 3;align-content:center}
+.has-side .is-wide p{margin:0;max-width:62ch}
+.report>.table-wrap{margin:0 calc(-1*var(--edge)) 1rem;border-top:1px solid var(--line-soft)}
+.report>:is(.figures,.table-wrap):last-child{margin-bottom:-1.35rem;border-bottom:0}
+.report>:is(p,dl):last-child{margin-bottom:0}
+.report>p{max-width:92ch}
+.report>details{margin-bottom:1rem}
+.report>details>.table-wrap{margin:.8rem calc(-1*var(--edge)) 0;border-block:1px solid var(--line-soft)}
+.report .inline-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1rem 1.2rem}
+.report .inline-stats div{position:relative;min-width:0}
+.report .inline-stats a::after{position:absolute;inset:0;content:""}
+.report .inline-stats small{display:block;margin-top:.15rem;color:var(--muted);line-height:1.4}
+.report .table-wrap:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+.report table{min-width:0}
+.report :is(th,td):first-child{padding-left:var(--edge)}
+.report :is(th,td):last-child{padding-right:var(--edge)}
+.report tbody tr:last-child th{border-bottom:0}
+.part{margin-top:2.2rem}
+.part-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem 1.5rem;margin-bottom:1rem}
+.part-head h2{margin:0;font:900 1.5rem/1.2 var(--font-display)}
+.part-head form{display:flex;align-items:center;gap:.6rem}
+.part-head label{font-weight:750}
+.part-head+p{margin:-.4rem 0 1rem;color:var(--ink-2)}
+.part h3{margin:0 0 1rem;font-size:1.14rem;font-weight:850}
+
+/* What each month earned: a solid bar for what is final, a hollow one beside it for the rest */
+.month-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 .5rem;margin:0 0 1.2rem}
+.month-chart svg{display:block}
+.month-plot{overflow:visible}
+.month-chart text{fill:var(--muted);font:500 12px/1 var(--font-body);font-variant-numeric:tabular-nums;pointer-events:none}
+.month-slot{fill:transparent}
+.month:hover .month-slot{fill:var(--paper-2)}
+.month-bar{x:calc(50% - 12px);width:24px;fill:var(--sky-deep);stroke:var(--ink);stroke-width:1.5}
+.month-bar.is-provisional{x:calc(50% - 8px);width:16px;fill:var(--paper);stroke:var(--muted);stroke-dasharray:4 3}
+.has-both .month-bar{x:calc(50% - 21px)}
+.has-both .month-bar.is-provisional{x:calc(50% + 5px)}
+.month-zero{stroke:var(--ink);stroke-width:1.5}
+.month-chart .month-amount{fill:var(--ink);font-weight:750}
+.month-chart .is-now{fill:var(--ink);font-weight:750}
+.month-name.steps-in{display:none}
+.chart-key{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;margin:0 0 .8rem;color:var(--ink-2)}
+.chart-key span{display:flex;align-items:baseline;gap:.5rem}
+.chart-key i{flex:none;width:.85rem;height:.85rem;border:var(--stroke) solid var(--ink);border-radius:3px;background:var(--sky-deep)}
+.chart-key .is-provisional{border:var(--stroke) dashed var(--muted);background:var(--paper)}
+.months small{display:inline-block;margin:0;white-space:nowrap}
+.months tbody th{white-space:nowrap}
+.table-wrap .months th:first-child{max-width:none}
+.months th .muted{font-weight:500}
+.months tfoot :is(th,td){border-top:var(--stroke) solid var(--line);border-bottom:0;background:none;color:var(--ink)}
+.months tfoot th{font-size:.92rem;letter-spacing:0;text-transform:none}
 .stacked-form{display:grid;gap:.7rem;min-width:260px;margin-top:.75rem}
 details summary{color:var(--ink);font-weight:800;cursor:pointer}
 
@@ -304,7 +346,17 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger li:has(>.card-actions){align-items:start;flex-direction:column}.ledger .card-actions{justify-content:flex-start}}
 @media(max-width:520px){.item-header h1{max-width:none}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
-@media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}.dash-hero,.dash-money{grid-template-columns:1fr}}
-@media(max-width:900px){.attention-grid{grid-template-columns:1fr 1fr}.deal-layout{grid-template-columns:1fr}.money-headlines{grid-template-columns:1fr}}
-@media(max-width:650px){.dash-welcome{padding-right:1rem}.deal-search,.deal-grid,.economics-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.deal-hero{grid-template-columns:1fr}.asking{justify-items:start;text-align:left}.card-actions{align-items:stretch;flex-direction:column}.status-strip{grid-template-columns:1fr 1fr}.dash-welcome::after{display:none}}
-@media(max-width:520px){.attention-grid{grid-template-columns:1fr 1fr;gap:.5rem}.attention-grid a{min-height:0;padding:.8rem .8rem 1.8rem;font-size:.86rem}.attention-grid strong{font-size:1.6rem}}
+@media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.deal-layout{grid-template-columns:1fr}}
+@media(max-width:650px){.deal-search,.deal-grid,.economics-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.deal-hero{grid-template-columns:1fr}.asking{justify-items:start;text-align:left}.card-actions{align-items:stretch;flex-direction:column}}
+@media(min-width:1280px){.months td:nth-child(4){white-space:nowrap}}
+@media(max-width:1280px){.report :is(th,td){padding-inline:.6rem}}
+@media(max-width:1060px){.report :where(.table-rows) :is(th,td){padding-inline:.35rem}}
+@media(max-width:1200px){.two-col.recent{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:800px),(min-width:901px) and (max-width:1060px){.report>.figures.in-pairs{grid-template-columns:1fr 1fr}.report>.figures.has-side{grid-template-columns:repeat(3,minmax(0,1fr))}.report>.has-side>a:first-child{display:flex;grid-column:1/-1;align-items:baseline;justify-content:space-between;padding-block:.8rem}}
+@media(min-width:901px) and (max-width:1060px){.report :is(td,tbody th,tfoot th){font-size:.86rem}.report :where(.months) :is(th,td){padding-inline:.4rem}.months small{white-space:normal}}
+@media(min-width:701px) and (max-width:1340px){.is-long~.table-wrap :is(th,td){padding-inline:.6rem}}
+@media(min-width:701px) and (max-width:1200px){.is-long~.table-wrap :is(th,td):last-child{position:sticky;right:0;background:var(--paper);box-shadow:inset 1px 0 0 var(--line-soft)}.is-long~.table-wrap thead th:last-child{background:var(--sky)}}
+@media(min-width:901px){.filters.is-long label:first-child{flex:1 1 11rem}.filters.is-long input{width:100%;min-width:0}.filters.is-long select{max-width:9.6rem}}
+@media(max-width:700px){.table-rows td.whole-row{grid-column:1/-1}.activity span{white-space:normal}.to-do a{grid-template-columns:2.4rem minmax(0,1fr);padding:.6rem 0}.to-do strong{grid-row:1/3;align-self:start}.to-do span{padding-top:.2rem}.to-do small{grid-column:2}.report>.figures,.report>.figures.has-side{grid-template-columns:minmax(0,1fr)}.has-side .is-wide{grid-column:auto}.month-bar{x:calc(50% - 5px);width:10px}.month-bar.is-provisional{x:calc(50% - 4px);width:8px;stroke-dasharray:3 2}.has-both .month-bar{x:calc(50% - 9px);width:9px}.has-both .month-bar.is-provisional{x:calc(50% + 2px);width:6px}.month-amount.makes-way{display:none}.month-amount.is-first{text-anchor:start;transform:translateX(-9px)}.month-amount.is-last{text-anchor:end;transform:translateX(9px)}.report .table-rows tr{display:block;padding:.8rem var(--edge)}.report .table-rows :is(th,td):nth-child(n){padding:0}.report .table-rows td{display:flow-root;margin-top:.15rem;text-align:right}.report .table-rows td:empty{display:none}.report .table-rows td::before{float:left;margin-right:1rem;font-size:.88rem}.report .table-rows th small{display:inline;margin-left:.5rem}.months,.months :is(tbody,tfoot){display:block}.months thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.months tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem 1rem;padding:.65rem var(--edge);border-top:1px solid var(--line-soft)}.months tbody tr:first-child{border-top:0}.months tfoot tr{border-top:var(--stroke) solid var(--line)}.table-wrap .months :is(th,td):nth-child(n){position:static;display:block;padding:0;border:0;background:none;box-shadow:none}.months td:nth-child(n){grid-column:1/-1;color:var(--muted);font-size:.88rem}.table-wrap .months td:nth-child(n):empty{display:none}.months td:nth-child(3),.months td[colspan]{grid-area:1/2;font-size:inherit;text-align:right}.months td:nth-child(3){color:inherit}.months td:nth-child(3) small{display:block}.months td[data-label]::before{content:attr(data-label) " "}}
+@media(max-width:520px){.report{--edge:1rem}.report>:is(.figures,.table-wrap):last-child{margin-bottom:-1rem}.month-name.makes-way{display:none}.month-name.steps-in{display:block}}
