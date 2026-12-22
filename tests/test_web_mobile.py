@@ -179,17 +179,13 @@ def test_numeric_fields_hint_the_right_phone_keyboard(monkeypatch, tmp_path):
 
 def test_dense_tables_scroll_inside_named_focusable_regions(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
-    _, sale = _seed(store)
+    _seed(store)
 
-    for path, label in (
-        ("/inventory", "Inventory table"),
-        ("/sales", "Sales table"),
-        (f"/sales/{sale.sale_id}", "Components and provenance"),
-    ):
+    for path, label in (("/inventory", "Inventory table"), ("/sales", "Sales table")):
         page = client.get(path).text
         assert f'class="panel table-wrap" tabindex="0" aria-label="{label}"' in page, path
     assert '<td class="nowrap" data-label="Bought">2026-08-01</td>' in client.get("/inventory").text
-    assert '<td class="nowrap">2026-09-01</td>' in client.get("/sales").text
+    assert '<td class="nowrap" data-label="Sold">2026-09-01</td>' in client.get("/sales").text
     assert ".table-wrap{overflow-x:auto;padding:0}" in APP_CSS
     assert ".table-wrap :is(th,td):first-child{position:sticky;left:0" in APP_CSS
     assert ".table-wrap:focus-visible{outline:3px solid" in APP_CSS

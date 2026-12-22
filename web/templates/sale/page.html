@@ -1,0 +1,72 @@
+{% extends "sale/frame.html" %}
+{% import "partials/values.html" as v %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/sale_receipt.html" as r %}
+{% set page = '/sales/' ~ sale.sale_id %}
+{% set state = 'voided' if sale.voided else 'returned' if sale.returned else 'provisional' if row.unknown_costs and not row.missing_categories else row.reconciliation_state %}
+{% block state %}<span class="badge {{ state }}">{{ state|replace('_', ' ') }}</span>{% endblock %}
+{% block actions %}<a class="button secondary" href="/inventory/{{ sale.inventory_id }}">Open {{ sale.inventory_id }}</a>{% endblock %}
+{# Messages about the costs stand with the costs, because that is where the page opens. #}
+{% block notices %}{% if not editing %}{{ super() }}{% endif %}{% endblock %}
+{% block sale %}
+{% if sale.voided %}<section class="next-step"><p>This sale was voided on {{ sale.voided_at|moment }} and counts nowhere.{% if sale.void_reason %} Reason: {{ sale.void_reason }}{% endif %}</p><form method="post" action="{{ page }}/restore"><button type="submit">Restore this sale</button></form></section>
+{% elif sale.returned %}<section class="next-step"><p>The buyer sent it back on {{ sale.returned_on }}{% if sale.return_reason %}: {{ sale.return_reason }}{% endif %}. What the sale cost you stays in your books, and {{ sale.inventory_id }} is back in your inventory.</p><form method="post" action="{{ page }}/returns/{{ sale.return_id }}/cancel"><button class="button secondary" type="submit">Cancel return {{ sale.return_id }}</button></form></section>{% endif %}
+{% if not sale.voided and row.unknown_costs and not editing %}<section class="next-step"><p><strong>Accounting incomplete.</strong> Final realized profit, margin, and ROI are unavailable until these are known: {{ row.unknown_costs|join(', ') }}.</p><div class="card-actions">{% if row.missing_categories %}<a class="button" href="{{ page }}?edit_accounting=true#accounting">Enter selling costs</a>{% endif %}{% if row.cost_basis.missing %}<a class="button{% if row.missing_categories %} secondary{% endif %}" href="/inventory/{{ sale.inventory_id }}/costs">Enter what you paid</a>{% endif %}</div></section>{% endif %}
+
+<div class="with-receipt">
+<section class="receipt{% if sale.voided %} is-void{% endif %}" aria-labelledby="receipt-title">
+<h2 id="receipt-title">{{ 'Not counted' if sale.voided else 'What it earned you' }}</h2>
+{{ r.receipt(row, receipt) }}
+</section>
+
+<div class="stack">
+<section class="panel" id="accounting" aria-labelledby="accounting-title">
+<div class="panel-head"><div><h2 id="accounting-title">Selling costs</h2><p>Each one is either recorded or confirmed as zero. Until then it is unknown.</p></div>{% if editing %}<a class="button secondary" href="{{ page }}#accounting">Done</a>{% elif not sale.voided %}<a class="button secondary" href="{{ page }}?edit_accounting=true#accounting">Edit selling costs</a>{% endif %}</div>
+{% if editing %}{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+{% if row.missing_categories and sale.currency == 'USD' %}<form class="form cost-entry" method="post" action="{{ page }}/costs#accounting" aria-label="Costs that are still unknown">{{ f.token() }}
+<p>Enter what you know. A blank field stays unknown, and 0 says that there was {{ 'nothing more' if receipt.selling|selectattr('confirmed', 'false')|selectattr('entries')|list else 'none' }}.</p>
+<div class="field-row">{% for line in receipt.selling if line.category in ('fees', 'shipping') and not line.confirmed %}{{ f.money('costs', 'fees' if line.category == 'fees' else 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees' if line.category == 'fees' else 'shipping_cost', ''), hint=hints.get(line.category, '')) }}{% endfor %}</div>
+{% if 'refunds' in row.missing_categories or 'adjustments' in row.missing_categories %}{{ f.check('costs', 'nothing_else', 'No refund and no other costs', entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
+<div class="form-actions"><button type="submit">Save selling costs</button></div></form>{% endif %}{% endif %}
+<div class="recon-grid">{% for line in receipt.selling %}<article class="recon-card {{ 'is-confirmed' if line.confirmed else 'is-unknown' }}">
+<header><h3>{{ line.label }}</h3><span class="badge {{ 'fully_reconciled' if line.confirmed else 'unknown' }}">{{ 'Confirmed' if line.confirmed else 'Not confirmed' }}</span></header>
+<strong>{% if line.amount is none %}{{ v.unknown() }}{% else %}{{ line.amount|money(sale.currency) }}{% endif %}</strong>
+{% if line.entries %}<ul class="ledger">{% for cost in line.entries %}<li><div>{% if line.entries|length > 1 %}<span class="nowrap">{{ (cost.amount if cost.effect == 'increase' else -cost.amount)|money(cost.currency) }}</span>{% endif %}{% if cost.note %} <span>{{ cost.note }}</span>{% endif %}<small>{{ cost.cost_id }}, {{ 'recorded by you' if cost.source == 'manual' else 'from eBay' }}{% if cost.related_cost_id %}, reverses {{ cost.related_cost_id }}{% endif %}</small></div>{% if editing and cost.source == 'manual' %}<form method="post" action="{{ page }}/costs/{{ cost.cost_id }}/remove"><button class="button secondary small" type="submit" aria-label="Remove {{ cost.cost_id }}, {{ line.label }}">Remove</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if line.entries and not line.confirmed %}<small>There may be more.</small>{% elif line.confirmed and not line.entries %}<small>There was none.</small>{% endif %}
+{% if editing %}<details{% if entered.get('category') == line.category %} open{% endif %}><summary>Add or change</summary>
+<form class="stacked-form" method="post" action="{{ page }}/accounting">{{ f.token() }}<input type="hidden" name="category" value="{{ line.category }}">
+<label>Amount ({{ sale.currency }})<input name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+{% if line.category == 'adjustments' %}<label>Effect<select name="effect"><option value="reduce">It cost me this</option><option value="increase">I got this back</option></select></label>{% endif %}
+<label>Note (optional)<input name="note" maxlength="500" autocomplete="off"></label>
+<button class="button secondary small" type="submit" name="action" value="record">Add and confirm</button></form>
+<div class="card-actions">{% if not line.confirmed %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="{{ 'confirm_existing' if line.entries else 'confirm_zero' }}">{{ 'Nothing more' if line.entries else 'There was none' }}</button></form>{% else %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="unknown">Not confirmed after all</button></form>{% endif %}</div>
+</details>{% endif %}
+</article>{% endfor %}</div>
+{% if editing %}<p class="muted">Shipping the buyer paid is part of what you received, and sales tax that the marketplace collected is left out. Neither belongs here.</p>{% endif %}
+</section>
+
+<section class="panel" aria-labelledby="facts-title"><div class="panel-head"><h2 id="facts-title">The sale</h2>{% if sale.is_manual and not sale.voided %}<a class="button secondary" href="{{ page }}/edit">Correct it</a>{% endif %}</div>
+<dl class="detail-list facts">
+<div><dt>Sold on</dt><dd>{{ sale.sold_on }}{% if row.days_held is not none %}<small>{{ 'the day you bought it' if row.days_held == 0 else row.days_held ~ (' day' if row.days_held == 1 else ' days') ~ ' after you bought it' }}</small>{% endif %}</dd></div>
+<div><dt>Where</dt><dd>{{ sale.marketplace }}</dd></div>
+<div><dt>Item</dt><dd><a href="/inventory/{{ sale.inventory_id }}">{{ sale.inventory_id }}</a></dd></div>
+{% if sale.is_manual %}<div><dt>Recorded</dt><dd>By you, {{ sale.imported_at|moment }}</dd></div>
+{% else %}<div><dt>Recorded</dt><dd>Imported, {{ sale.imported_at|moment }}</dd></div><div><dt>SKU</dt><dd>{{ sale.marketplace_sku }}</dd></div>
+<div><dt>Sales tax collected by {{ sale.marketplace }}</dt><dd>{% if sale.marketplace_tax is not none %}<span class="value-primary">{{ sale.marketplace_tax|money(sale.currency) }}</span><small class="value-note">Excluded from seller revenue and profit</small>{% else %}{{ v.unknown() }}{% endif %}</dd></div>{% endif %}
+</dl>
+{% if sale.manual_note %}<p class="preserve">{{ sale.manual_note }}</p>{% endif %}
+</section>
+
+{% if sale.is_open %}<section class="panel" aria-labelledby="changes-title"><h2 id="changes-title">If something went wrong</h2>
+<ul class="ledger"><li><div><strong>The buyer sent it back</strong><small>What you lost on the sale stays in your books, and the item is in stock again.</small></div><a class="button secondary small" href="{{ page }}/return">Record a return</a></li>
+<li><div><strong>The buyer kept it and got money back</strong><small>That is a refund. It lowers what you earned.</small></div><a class="button secondary small" href="{{ page }}?edit_accounting=true#accounting">Add a refund</a></li></ul>
+<details><summary>This sale never happened</summary><form class="form" method="post" action="{{ page }}/void"><p class="muted">Voiding takes it out of every total and puts {{ sale.inventory_id }} back in stock. You can restore it at any time.</p>{{ f.field('void', 'reason', 'Why', maxlength=500, optional=true) }}<div class="form-actions"><button class="button secondary" type="submit">Void this sale</button></div></form></details>
+</section>{% endif %}
+{% set cancelled = returns|rejectattr('active')|list %}
+{% if cancelled %}<section class="panel" aria-labelledby="cancelled-title"><h2 id="cancelled-title">Cancelled returns</h2><ul class="ledger is-void">{% for record in cancelled %}<li><div><strong>{{ record.return_id }}</strong><small>{{ record.returned_on }}{% if record.reason %}, {{ record.reason }}{% endif %}</small></div></li>{% endfor %}</ul></section>{% endif %}
+
+{% if valuation_row %}{% set final = row.profit_state == 'realized' %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">Estimate vs actual</h2><dl class="detail-list"><div><dt>Estimated resale</dt><dd>{{ valuation_row.baseline.expected_resale_value|money(valuation_row.baseline.currency) }}</dd></div><div><dt>Actual gross</dt><dd>{{ sale.gross_amount|money(sale.currency) }}</dd></div>{% if valuation_row.comparison %}<div><dt>Resale error</dt><dd>{{ valuation_row.comparison.resale_error|money(valuation_row.comparison.currency) }}</dd></div><div><dt>Estimated gross profit</dt><dd>{{ valuation_row.comparison.estimated_profit|money(valuation_row.comparison.currency) }}</dd></div><div><dt>{% if final %}Realized actual profit{% else %}Recorded actual profit (provisional){% endif %}</dt><dd>{{ valuation_row.comparison.recorded_actual_profit|money(valuation_row.comparison.currency) }}<small>The estimate was made before selling costs, so the two profits cannot be compared.</small></dd></div>{% else %}<div><dt>Comparison</dt><dd>Unavailable: currencies differ or acquisition cost is unknown; conversion and missing values are not inferred.</dd></div>{% endif %}</dl></section>{% endif %}
+{% if linked_snapshots %}<section class="panel"><div class="panel-head"><div><h2>Decision vs. Outcome</h2><p>Compare explicitly linked saved research with this realized result.</p></div></div>{% for snapshot in linked_snapshots %}<p><a class="button secondary" href="/deals/history/{{ snapshot.snapshot_id }}">Open saved decision from {{ snapshot.saved_at|moment }}</a></p>{% endfor %}</section>{% endif %}
+</div>
+</div>
+{% endblock %}

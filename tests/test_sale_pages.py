@@ -1,0 +1,632 @@
+"""What a sale earned: how it adds up, and correcting it in the browser."""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from itertools import product
+
+import pytest
+
+from inventory.costs import CostLedger, PurchaseCosts
+from inventory.errors import InventoryValidationError
+from inventory.events import ItemHistory
+from inventory.store import InventoryStore
+from marketplace.fee_profiles import FeeProfiles
+from marketplace.pricing import ItemPricing, parse_pricing
+from reports.service import load_sale_row
+from sales.corrections import SaleCorrections, parse_return_facts
+from sales.recording import (
+    ManualSales,
+    SellingCosts,
+    add_selling_costs,
+    parse_sale_facts,
+    parse_selling_costs,
+)
+from tests.test_item_pages import _add, _follow, _press, _text, _token
+from tests.web_client import local_client
+from web.app import app
+from web.sale_receipt import sale_receipt
+
+ALL_KNOWN = {"fees": "30.30", "shipping_cost": "5.47", "nothing_else": "yes"}
+
+
+@pytest.fixture
+def browser(monkeypatch, tmp_path):
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "sales.db"))
+    return local_client(app, follow_redirects=False)
+
+
+@pytest.fixture
+def store(browser, tmp_path):
+    return InventoryStore(tmp_path / "sales.db")
+
+
+def _sell(store, title="Ryzen 7 7700X", *, paid="132", price="205", shipping="0", costs=None):
+    """Buy and sell one item. ``costs`` is what the seller filled in about selling it."""
+    item = _add(store, title, paid=paid, acquired_on="2026-04-25")
+    facts = {
+        "marketplace": "ebay",
+        "sold_on": "2026-05-20",
+        "price": price,
+        "buyer_shipping": shipping,
+    }
+    return ManualSales(store).record(
+        item, parse_sale_facts(facts), parse_selling_costs(costs or {})
+    )
+
+
+def _import(store, *, currency="USD", **fields):
+    item = _add(store, "Imported SSD", paid="40", acquired_on="2026-04-25")
+    return store.import_sale(
+        inventory_id=item,
+        marketplace="eBay",
+        external_order_id="12-34567-89012",
+        external_line_item_id="1001",
+        marketplace_sku=item,
+        quantity=1,
+        gross_amount=Decimal("100"),
+        currency=currency,
+        sold_at=datetime(2026, 5, 20, 18, tzinfo=timezone.utc),
+        **fields,
+    )[0]
+
+
+def _receipt(store, sale_id):
+    sale = store.get_sale(sale_id)
+    row = load_sale_row(store, sale)
+    return row, sale_receipt(row, store.list_sale_costs(sale_id))
+
+
+def _amounts(lines):
+    return {line.label: line.amount for line in lines}
+
+
+# How it adds up
+
+
+def test_every_line_from_the_payment_down_to_the_profit(store):
+    sale = _sell(store, price="205", shipping="12.50", costs=ALL_KNOWN)
+    CostLedger(store).add_expense(
+        sale.inventory_id, category="repair", amount="8", incurred_on="2026-04-28"
+    )
+    row, receipt = _receipt(store, sale.sale_id)
+
+    assert _amounts(receipt.paid) == {
+        "Price": Decimal("205"),
+        "Shipping the buyer paid": Decimal("12.50"),
+    }
+    assert _amounts(receipt.selling) == {
+        "Marketplace fees": Decimal("-30.30"),
+        "Shipping you paid": Decimal("-5.47"),
+        "Refunds": 0,
+        "Other costs and credits": 0,
+    }
+    assert not receipt.is_open
+    assert receipt.received == Decimal("181.73")
+    assert _amounts(receipt.item) == {
+        "Purchase price": Decimal("-132"),
+        "Repairs and other costs": Decimal("-8"),
+    }
+    assert row.realized_profit == Decimal("41.73")
+
+
+def test_unknown_missing_and_zero_are_three_different_things(store):
+    sale = _sell(store, costs={"fees": "0"})
+    store.add_sale_cost(sale.sale_id, category="shipping_cost", amount=Decimal("5.47"))
+    _, receipt = _receipt(store, sale.sale_id)
+    fees, shipping, refunds, other = receipt.selling
+
+    assert (fees.amount, fees.confirmed) == (0, True)
+    assert (shipping.amount, shipping.confirmed) == (Decimal("-5.47"), False)
+    assert (refunds.amount, refunds.confirmed) == (None, False)
+    assert (other.amount, other.confirmed) == (None, False)
+    assert receipt.is_open
+
+
+def _credit(store, sale, amount, effect):
+    store.add_sale_cost(
+        sale.sale_id, category="other_adjustment", amount=Decimal(amount), effect=effect
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([], None),
+        ([("4.10", "reduce")], Decimal("-4.10")),
+        ([("4.10", "increase")], Decimal("4.10")),
+        ([("4.10", "reduce"), ("10", "increase")], Decimal("5.90")),
+        ([("4.10", "reduce"), ("4.10", "increase")], Decimal("0")),
+    ],
+)
+def test_adjustments_can_be_missing_or_add_money(store, entries, expected):
+    sale = _sell(store)
+    for amount, effect in entries:
+        _credit(store, sale, amount, effect)
+    row, receipt = _receipt(store, sale.sale_id)
+
+    assert receipt.selling[-1].amount == expected
+    assert receipt.received == Decimal("205") + (expected or 0)
+    assert row.economics.recorded_profit == receipt.received - 132
+
+
+@pytest.mark.parametrize(
+    ("split", "expense", "fees", "adjustment"),
+    product((True, False), (None, "8.35", "-3.20"), (None, "0", "17.05"), (None, "2.20", "-9")),
+)
+def test_the_lines_always_add_up_to_the_profit_in_every_report(
+    store, split, expense, fees, adjustment
+):
+    sale = _sell(store, price="149.99", shipping="7.31" if split else "0")
+    item = sale.inventory_id
+    if split:
+        CostLedger(store).set_purchase_costs(
+            item, PurchaseCosts(13200, itemized=True, tax_cents=1056)
+        )
+    if expense is not None:
+        CostLedger(store).add_expense(
+            item,
+            category="rebate" if expense.startswith("-") else "repair",
+            amount=expense.lstrip("-"),
+            incurred_on="2026-04-28",
+        )
+    if fees is not None:
+        add_selling_costs(store, sale.sale_id, parse_selling_costs({"fees": fees}))
+    if adjustment is not None:
+        effect = "increase" if adjustment.startswith("-") else "reduce"
+        _credit(store, sale, adjustment.lstrip("-"), effect)
+    row, receipt = _receipt(store, sale.sale_id)
+    lines = [*receipt.paid, *receipt.selling, *receipt.item]
+
+    assert sum(line.amount or 0 for line in lines) == row.economics.recorded_profit
+    assert receipt.received + sum(line.amount or 0 for line in receipt.item) == (
+        row.economics.recorded_profit
+    )
+    if split:
+        assert _amounts(receipt.item)["Shipping to you"] is None
+        assert "inbound shipping" in row.unknown_costs
+
+
+def test_a_payment_without_a_split_is_shown_as_one_amount(store):
+    sale = _import(store)
+    assert _amounts(_receipt(store, sale.sale_id)[1].paid) == {"Paid by the buyer": 100}
+
+
+def test_a_payment_that_is_only_partly_explained_shows_the_rest(store):
+    sale = _import(store, item_revenue=Decimal("91.93"))
+    assert _amounts(_receipt(store, sale.sale_id)[1].paid) == {
+        "Price": Decimal("91.93"),
+        "Shipping the buyer paid": None,
+        "Rest of the payment": Decimal("8.07"),
+    }
+
+
+def test_a_returned_sale_leaves_out_what_the_item_cost(store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    facts = {"returned_on": "2026-05-28", "refund": "205", "fee_credit": "29.90"}
+    SaleCorrections(store).record_return(
+        sale.sale_id, parse_return_facts({**facts, "return_shipping": "0"})
+    )
+    row, receipt = _receipt(store, sale.sale_id)
+
+    assert receipt.item == ()
+    assert receipt.received == row.realized_profit == Decimal("-5.87")
+
+
+# Entering costs after the sale
+
+
+def test_costs_are_completed_together_or_not_at_all(store):
+    sale = _sell(store)
+    with pytest.raises(InventoryValidationError, match="enter at least one amount"):
+        add_selling_costs(store, sale.sale_id, SellingCosts())
+    add_selling_costs(store, sale.sale_id, SellingCosts(fees_cents=3030, shipping_cents=0))
+
+    assert store.reconciliation_status(sale.sale_id) == (
+        "partially_reconciled",
+        ("refunds", "adjustments"),
+    )
+    assert [cost.amount for cost in store.list_sale_costs(sale.sale_id)] == [Decimal("30.3")]
+    newest = ItemHistory(store).list(sale.inventory_id)[0]
+    assert newest.summary == "S000001: fees, shipping confirmed as reviewed"
+
+    # The same payout entered again in another window is not counted twice.
+    with pytest.raises(InventoryValidationError, match="marketplace fees: already confirmed"):
+        add_selling_costs(
+            store, sale.sale_id, SellingCosts(fees_cents=3030, shipping_cents=1, nothing_else=True)
+        )
+    assert store.reconciliation_status(sale.sale_id)[1] == ("refunds", "adjustments")
+    assert len(store.list_sale_costs(sale.sale_id)) == 1
+
+
+def test_costs_need_a_sale_that_counts_and_is_in_dollars(store):
+    foreign = _import(store, currency="EUR")
+    with pytest.raises(InventoryValidationError, match="was paid in EUR"):
+        add_selling_costs(store, foreign.sale_id, SellingCosts(fees_cents=100))
+    sale = _sell(store)
+    SaleCorrections(store).void(sale.sale_id)
+    with pytest.raises(InventoryValidationError, match="is voided; restore it"):
+        add_selling_costs(store, sale.sale_id, SellingCosts(fees_cents=100))
+
+
+# The list
+
+
+def test_an_empty_list_says_how_a_sale_gets_there(browser):
+    page = _text(browser.get("/sales"))
+    assert "No sales yet When you sell something, open it in your inventory" in page
+    assert "Sales on eBay can also be imported." in page
+
+
+def test_the_list_names_the_item_and_shows_what_is_unknown(browser, store):
+    _sell(store, "Ryzen 7 7700X", costs=ALL_KNOWN)
+    _sell(store, "RTX 4080 <Founders>", costs={"shipping_cost": "18"})
+    page = browser.get("/sales")
+    text = _text(page)
+
+    assert "RTX 4080 &lt;Founders&gt;" in page.text
+    assert text.index("RTX 4080") < text.index("Ryzen 7 7700X S000001, Q0001, eBay")
+    assert "2026-05-20 USD 205.00 USD -35.77 USD 132.00 USD 37.23 realized, 18.2% margin" in text
+    assert "USD -18.00 some costs unknown USD 132.00 USD 55.00 provisional" in text
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("", {"S000001", "S000002", "S000003"}),
+        ("incomplete", {"S000002"}),
+        ("fully_reconciled", {"S000001"}),
+        ("partially_reconciled", {"S000003"}),
+        ("returned", {"S000003"}),
+    ],
+)
+def test_the_list_can_be_narrowed_down(browser, store, state, expected):
+    _sell(store, "Sold", costs=ALL_KNOWN)
+    _sell(store, "Open")
+    back = _sell(store, "Back", costs=ALL_KNOWN)
+    SaleCorrections(store).record_return(
+        back.sale_id, parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    page = browser.get("/sales", params={"state": state})
+    assert {name for name in ("S000001", "S000002", "S000003") if name in page.text} == expected
+
+
+def test_a_filter_without_a_match_is_not_an_empty_list(browser, store):
+    _sell(store)
+    page = _text(browser.get("/sales?state=returned"))
+    assert "No sale matches Returned by the buyer: none of your sales. Show all sales" in page
+    assert "No sales yet" not in page
+    assert browser.get("/sales?state=nonsense").status_code == 200
+
+
+def test_voided_sales_are_kept_apart(browser, store):
+    sale = _sell(store)
+    SaleCorrections(store).void(sale.sale_id, reason="Wrong item")
+    page = _text(browser.get("/sales"))
+    assert "1 voided sale These count nowhere." in page
+    assert "S000001, Q0001, eBay, 2026-05-20, voided: Wrong item" in page
+
+
+# One sale
+
+
+def test_a_final_sale_says_so_and_an_open_one_names_what_is_missing(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    _sell(store, costs={"fees": "30.30"})
+    final = _text(browser.get("/sales/S000001"))
+    unfinished = _text(browser.get("/sales/S000002"))
+
+    assert "Left after selling costs USD 169.23 Purchase price USD -132.00" in final
+    assert "Realized profit USD 37.23 Realized margin 18.2% Return on its cost 28.2%" in final
+    assert "Every cost is confirmed, so this result is final." in final
+    assert "Accounting incomplete" not in final
+    assert "until these are known: shipping you paid, refunds, other costs" in unfinished
+    assert "Shipping you paid Unknown Refunds Unknown" in unfinished
+    assert "Left after known selling costs USD 174.70" in unfinished
+    assert "Recorded profit (provisional) USD 42.70" in unfinished
+    assert "USD 0.00" not in unfinished
+
+
+def test_a_loss_and_an_unknown_purchase_price(browser, store):
+    _sell(store, price="100", costs=ALL_KNOWN)
+    _sell(store, paid=None, costs=ALL_KNOWN)
+    assert "Realized loss USD 67.77" in _text(browser.get("/sales/S000001"))
+    unknown = _text(browser.get("/sales/S000002"))
+    assert "Purchase price Unknown" in unknown
+    assert "Profit Unavailable The profit needs what you paid for the item." in unknown
+    assert "until these are known: purchase price" in unknown
+
+
+def test_a_cost_of_the_item_that_is_unknown_keeps_the_sale_provisional(browser, store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    CostLedger(store).set_purchase_costs(
+        sale.inventory_id, PurchaseCosts(13200, itemized=True, shipping_cents=0)
+    )
+    page = browser.get("/sales/S000001")
+    text = _text(page)
+    assert "Purchase tax Unknown Shipping to you USD 0.00" in text
+    assert "until these are known: purchase tax" in text
+    assert '<span class="badge provisional">provisional</span>' in page.text
+    assert "fully reconciled" not in text
+    assert f'href="/inventory/{sale.inventory_id}/costs">Enter what you paid</a>' in page.text
+
+
+def test_a_sale_in_another_currency_shows_no_profit_and_no_dollar_form(browser, store):
+    _import(store, currency="EUR", buyer_shipping=Decimal("8.07"), item_revenue=Decimal("91.93"))
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    text = _text(page)
+    assert "No currency conversion: this sale was paid in EUR" in text
+    assert "Left after known selling costs EUR 100.00 Purchase price USD -40.00" in text
+    assert "Profit Unavailable" in text
+    assert 'action="/sales/S000001/costs' not in page.text
+    assert "Amount (EUR)" in text
+
+    _press(browser, "/sales/S000001/accounting", category="fees", action="record", amount="13.05")
+    assert store.list_sale_costs("S000001")[0].currency == "EUR"
+
+
+def test_the_missing_costs_are_entered_in_one_form(browser, store):
+    sale = _sell(store)
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    fields = {"form_token": _token(page), "fees": "30.30", "shipping_cost": ""}
+    first = _press(browser, "/sales/S000001/costs", **fields)
+    again = _press(browser, "/sales/S000001/costs", **fields)
+
+    # It stays with the costs until they are complete, and a double click counts once.
+    assert first.headers["location"] == again.headers["location"]
+    assert first.headers["location"].endswith("edit_accounting=true#accounting")
+    assert store.reconciliation_status(sale.sale_id)[1] == ("shipping", "refunds", "adjustments")
+    assert len(store.list_sale_costs(sale.sale_id)) == 1
+    after = _follow(browser, first)
+    assert "Selling costs saved." in _text(after)
+    assert 'name="fees"' not in after.text
+
+    fields = {"form_token": _token(after), "shipping_cost": "0", "nothing_else": "yes"}
+    done = _press(browser, "/sales/S000001/costs", **fields)
+    assert done.headers["location"].endswith("#content")
+    text = _text(_follow(browser, done))
+    assert "Selling costs saved. Every cost is confirmed, so the result is final." in text
+    assert "Realized profit USD 42.70" in text
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"fees": "", "shipping_cost": ""}, "Enter at least one amount"),
+        ({"fees": "1,5", "shipping_cost": "4", "nothing_else": "yes"}, "must be a dollar amount"),
+        ({"fees": "-3"}, "must be a dollar amount"),
+    ],
+)
+def test_a_mistake_in_the_costs_keeps_what_was_typed(browser, store, fields, problem):
+    _sell(store)
+    page = _press(browser, "/sales/S000001/costs", **fields)
+    assert page.status_code == 400
+    assert problem in _text(page)
+    assert store.list_sale_costs("S000001") == []
+    assert store.reconciliation_status("S000001")[0] == "incomplete"
+    typed = [fields[name] for name in ("fees", "shipping_cost") if fields.get(name)]
+    assert all(f'value="{value}"' in page.text for value in typed)
+    assert ('value="yes" checked' in page.text) == ("nothing_else" in fields)
+
+
+def test_more_can_be_added_while_a_cost_is_open(browser, store):
+    sale = _sell(store)
+    store.add_sale_cost(sale.sale_id, category="marketplace_fee", amount=Decimal("25"))
+    page = _text(browser.get("/sales/S000001?edit_accounting=true"))
+    assert "0 says that there was nothing more." in page
+    assert "More marketplace fees (USD)" in page
+    assert "There may be more." in page
+    _press(browser, "/sales/S000001/costs", fees="5.30")
+    receipt = _receipt(store, "S000001")[1]
+    assert (receipt.selling[0].amount, receipt.selling[0].confirmed) == (Decimal("-30.30"), True)
+
+
+def test_the_form_says_what_the_fees_should_come_to(browser, store):
+    ebay = FeeProfiles(store).from_preset("ebay_no_store")
+    sale = _sell(store, price="349.99", shipping="10")
+    ItemPricing(store)  # an item without a plan uses the fees of the marketplace it sold on
+    page = _text(browser.get("/sales/S000001?edit_accounting=true"))
+    assert f"Your “{ebay.name}” fees would come to about USD" in page
+    assert "Enter what was really charged." in page
+
+    item = _add(store, "Planned", paid="10", acquired_on="2026-04-25")
+    ItemPricing(store).save(
+        item, parse_pricing({"fee_profile": "", "shipping_cost": "8.50", "buyer_shipping": "0"})
+    )
+    facts = {"marketplace": "Mercari", "sold_on": "2026-05-20", "price": "20"}
+    ManualSales(store).record(item, parse_sale_facts({**facts, "buyer_shipping": "0"}))
+    planned = _text(browser.get("/sales/S000002?edit_accounting=true"))
+    assert "You planned USD 8.50 for the label, box, and packing." in planned
+    assert "would come to about" not in planned
+    assert store.list_sale_costs(sale.sale_id) == []
+
+
+def test_one_cost_can_be_added_confirmed_and_opened_again(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+
+    def change(**fields):
+        return _press(browser, "/sales/S000001/accounting", **fields)
+
+    credit = change(
+        category="adjustments",
+        action="record",
+        amount="2.50",
+        effect="increase",
+        note="Promotion",
+    )
+    assert "Amount added, and this cost is confirmed." in _text(_follow(browser, credit))
+    refund = change(category="refunds", action="record", amount="10", effect="increase")
+    assert refund.status_code == 303
+    row, receipt = _receipt(store, "S000001")
+    # Only an adjustment can add money. A refund always takes it away.
+    assert [line.amount for line in receipt.selling[2:]] == [Decimal("-10"), Decimal("2.5")]
+    assert row.realized_profit == Decimal("29.73")
+
+    reopened = change(category="refunds", action="unknown")
+    text = _text(_follow(browser, reopened))
+    assert "Open again. The profit is provisional until you confirm it." in text
+    assert "Refunds so far USD -10.00" in text
+    change(category="refunds", action="confirm_existing")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("29.73")
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"category": "fees", "action": "record", "amount": "0"}, "Enter a positive amount"),
+        ({"category": "fees", "action": "record", "amount": ""}, "Amount is required"),
+        ({"category": "fees", "action": "record", "amount": "3.999"}, "two decimal places"),
+        ({"category": "marketplace_tax", "action": "record", "amount": "3"}, "Invalid accounting"),
+        ({"category": "fees", "action": "delete"}, "Invalid accounting action"),
+    ],
+)
+def test_a_wrong_amount_changes_nothing_and_says_why(browser, store, fields, problem):
+    _sell(store)
+    answer = _press(browser, "/sales/S000001/accounting", **fields)
+    assert problem in _text(_follow(browser, answer))
+    assert store.list_sale_costs("S000001") == []
+    assert store.reconciliation_status("S000001")[0] == "incomplete"
+
+
+def test_removing_an_amount_opens_its_cost_again(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    _sell(store, costs=ALL_KNOWN)
+    imported = _import(store)
+    answer = _press(browser, "/sales/S000001/costs/C000001/remove")
+    text = _text(_follow(browser, answer))
+    assert "C000001 removed. Confirm the rest, or enter the right amount." in text
+    assert "Marketplace fees Unknown" in text
+    assert _receipt(store, "S000001")[0].realized_profit is None
+
+    # A cost is only reachable through its own sale.
+    other = _press(browser, "/sales/S000001/costs/C000003/remove")
+    assert "was not found on S000001" in _text(_follow(browser, other))
+    missing = _press(browser, f"/sales/{imported.sale_id}/costs/C000099/remove")
+    assert "C000099" in _text(_follow(browser, missing))
+    assert len(store.list_sale_costs("S000002")) == 2
+
+
+def test_a_sale_entered_by_hand_can_be_corrected(browser, store):
+    sale = _sell(store)
+    form = browser.get("/sales/S000001/edit")
+    assert 'value="205.00"' in form.text and 'value="2026-05-20"' in form.text
+    fields = {"marketplace": "Mercari", "sold_on": "2026-05-21", "price": "199.5"}
+
+    missing = _press(browser, "/sales/S000001/edit", **fields, buyer_shipping="", note="boxed")
+    assert missing.status_code == 400
+    assert "Shipping the buyer paid is required" in _text(missing)
+    assert 'value="199.5"' in missing.text and "boxed" in missing.text
+    assert store.get_sale("S000001") == sale
+
+    saved = _press(browser, "/sales/S000001/edit", **fields, buyer_shipping="0", note="boxed")
+    text = _text(_follow(browser, saved))
+    assert "S000001 corrected." in text
+    assert "Price USD 199.50" in text and "boxed" in text and "Mercari" in text
+    assert "S000001: edited" in ItemHistory(store).list(sale.inventory_id)[0].summary
+
+
+def test_facts_from_a_marketplace_cannot_be_edited(browser, store):
+    _import(store)
+    answer = browser.get("/sales/S000001/edit")
+    assert "its price and date come from eBay" in _text(_follow(browser, answer))
+    assert "Correct it" not in _text(browser.get("/sales/S000001"))
+    refused = _press(
+        browser,
+        "/sales/S000001/edit",
+        marketplace="eBay",
+        sold_on="2026-05-20",
+        price="1",
+        buyer_shipping="0",
+    )
+    assert refused.status_code == 400
+    assert store.get_sale("S000001").gross_amount == 100
+
+
+# Returns, voids, and undoing them
+
+
+def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    form = browser.get("/sales/S000001/return")
+    text = _text(form)
+    assert "The buyer paid USD 205.00 in total." in text
+    assert "USD 30.30 of fees are recorded." in text
+    fields = {
+        "form_token": _token(form),
+        "returned_on": "2026-05-28",
+        "refund": "205",
+        "fee_credit": "29.90",
+        "return_shipping": "0",
+        "reason": "Did not fit the case",
+    }
+    first = _press(browser, "/sales/S000001/return", **fields)
+    again = _press(browser, "/sales/S000001/return", **fields)
+    assert first.headers["location"] == again.headers["location"]
+    page = _text(_follow(browser, first))
+    assert "Return R000001 recorded. Q0001 is in stock again." in page
+    assert "The buyer sent it back on 2026-05-28: Did not fit the case." in page
+    assert "Realized loss USD 5.87" in page
+    assert "The item came back, so what it cost you is not counted here." in page
+    assert "If something went wrong" not in page
+    assert store.get("Q0001").status == "acquired"
+    assert "is already returned" in _text(_follow(browser, browser.get("/sales/S000001/return")))
+
+    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    page = _text(_follow(browser, cancelled))
+    assert "R000001 cancelled. The sale stands again as it was." in page
+    assert "Realized profit USD 37.23" in page
+    assert "Cancelled returns R000001 2026-05-28, Did not fit the case" in page
+    assert store.get(sale.inventory_id).status == "sold"
+    twice = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    assert "error_message=" in twice.headers["location"]
+
+
+def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    page = _press(
+        browser, "/sales/S000001/return", returned_on="2026-05-28", refund="999", reason="Broken"
+    )
+    assert page.status_code == 400
+    assert 'value="999"' in page.text and 'value="Broken"' in page.text
+    assert store.get_sale("S000001").is_open
+
+
+def test_a_return_of_another_sale_cannot_be_cancelled_from_here(browser, store):
+    _sell(store, "One")
+    _sell(store, "Two")
+    SaleCorrections(store).record_return(
+        "S000002", parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    answer = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    assert "R000001 belongs to another sale." in _text(_follow(browser, answer))
+    assert store.get_sale("S000002").returned
+    unknown = _press(browser, "/sales/S000001/returns/R000009/cancel")
+    assert "error_message=" in unknown.headers["location"]
+
+
+def test_a_sale_that_never_happened_can_be_voided_and_restored(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    voided = _press(browser, "/sales/S000001/void", reason="Buyer never paid")
+    page = browser.get("/sales/S000001")
+    text = _text(page)
+    assert "S000001 voided. Q0001 is in stock again." in _text(_follow(browser, voided))
+    assert "counts nowhere. Reason: Buyer never paid" in text
+    assert "Not counted Price USD 205.00" in text
+    assert "Left after selling costs USD 169.23 A voided sale has no result." in text
+    assert "Realized" not in text and "is final" not in text
+    assert "/void" not in page.text and "Edit selling costs" not in text
+    assert store.get("Q0001").status == "acquired"
+    assert "is voided" in _text(_follow(browser, browser.get("/sales/S000001/edit")))
+    assert "is already voided" in _text(_follow(browser, browser.get("/sales/S000001/return")))
+
+    restored = _press(browser, "/sales/S000001/restore")
+    text = _text(_follow(browser, restored))
+    assert "S000001 restored. It counts again." in text
+    assert "Realized profit USD 37.23" in text
+    assert "error_message=" in _press(browser, "/sales/S000001/restore").headers["location"]
+
+
+def test_a_sale_that_does_not_exist_is_not_found(browser, store):
+    for path in ("", "/edit", "/return"):
+        assert browser.get(f"/sales/S000404{path}").status_code == 404
+    for path in ("costs", "accounting", "costs/C000001/remove", "void", "restore"):
+        assert _press(browser, f"/sales/S000404/{path}").status_code == 404

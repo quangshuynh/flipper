@@ -139,6 +139,11 @@ class PricingPlan:
         profit = net_profit_cents(estimate, self.cost_cents)
         return Outcome(estimate, profit, return_on_investment(profit, self.cost_cents))
 
+    def fees_on(self, price_cents: int, buyer_shipping_cents: int | None) -> int | None:
+        """The fees to expect on a sale with its real price and shipping, to check a payout."""
+        selling = replace(self.selling, buyer_shipping_cents=buyer_shipping_cents)
+        return estimate_sale(price_cents, selling).total_fees_cents
+
     def on_marketplace(self, platform: str, profiles: Sequence[FeeProfile]) -> PricingPlan:
         """The same plan with the fees of the marketplace a price was asked or offered on.
 

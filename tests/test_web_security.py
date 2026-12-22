@@ -101,6 +101,15 @@ EXPECTED_ROUTES = {
     ("GET", "/sales"): READ,
     ("GET", "/sales/{sale_id}"): READ,
     ("POST", "/sales/{sale_id}/accounting"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/{cost_id}/remove"): MUTATION,
+    ("GET", "/sales/{sale_id}/edit"): READ,
+    ("POST", "/sales/{sale_id}/edit"): MUTATION,
+    ("GET", "/sales/{sale_id}/return"): READ,
+    ("POST", "/sales/{sale_id}/return"): MUTATION,
+    ("POST", "/sales/{sale_id}/returns/{return_id}/cancel"): MUTATION,
+    ("POST", "/sales/{sale_id}/void"): MUTATION,
+    ("POST", "/sales/{sale_id}/restore"): MUTATION,
     ("GET", "/exports/{dataset}.csv"): READ,
     ("GET", "/analytics"): READ,
     ("GET", "/insights"): READ,
@@ -146,6 +155,8 @@ SAMPLE_PARAMETERS = {
     "comparable_id": "M000001",
     "preset_key": "ebay_no_store",
     "profile_id": "1",
+    "cost_id": "C000001",
+    "return_id": "R000001",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
@@ -186,6 +197,15 @@ SAMPLE_FORMS = {
     "/inventory/{inventory_id}/notes": {"notes": "attacker note"},
     "/inventory/{inventory_id}/sourcing-travel": {"round_trip_miles": "10", "fuel_cost": "5"},
     "/sales/{sale_id}/accounting": {"category": "fees", "action": "record", "amount": "9.99"},
+    "/sales/{sale_id}/costs": {"fees": "9.99", "shipping_cost": "1.00", "nothing_else": "yes"},
+    "/sales/{sale_id}/edit": {
+        "marketplace": "eBay",
+        "sold_on": "2026-09-02",
+        "price": "1.00",
+        "buyer_shipping": "0",
+    },
+    "/sales/{sale_id}/return": {"returned_on": "2026-09-10", "refund": "100.00"},
+    "/sales/{sale_id}/void": {"reason": "Injected"},
     "/deals/history/{snapshot_id}/link": {"inventory_id": "Q0001"},
     "/deals/ebay/{item_id}/acquire": {
         "acquisition_cost": "1.00",

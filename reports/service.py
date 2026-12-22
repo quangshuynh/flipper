@@ -30,7 +30,7 @@ SELLING_COST_NAMES = {
     "fees": "marketplace fees",
     "shipping": "shipping you paid",
     "refunds": "refunds",
-    "adjustments": "other adjustments",
+    "adjustments": "other costs and credits",
 }
 
 

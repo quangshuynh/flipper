@@ -319,7 +319,7 @@ def test_web_application_starts_and_empty_states(monkeypatch, tmp_path):
     assert "Active inventory" in dashboard.text
     assert "No sales yet" in dashboard.text
     assert "Your inventory is empty" in inventory.text
-    assert "No sales found" in sales.text
+    assert "No sales yet" in sales.text
     assert "No sales data available" in analytics.text
 
 
@@ -510,9 +510,9 @@ def test_sales_states_components_missing_categories_and_analytics(monkeypatch, t
     assert "incomplete" in listing.text
     assert "fully reconciled" in listing.text
     assert "USD 66.50" in detail.text
-    assert "fees, shipping, refunds, adjustments" in detail.text
-    assert "manual" in detail.text
-    assert "label" in detail.text
+    assert "marketplace fees, shipping you paid, refunds, other costs and credits" in detail.text
+    assert "C000001, recorded by you" in detail.text
+    assert "<span>label</span>" in detail.text
     assert "Accounting incomplete" in detail.text
     assert "Recorded profit (provisional)" in detail.text
     assert "Recorded margin (provisional)" in detail.text
@@ -541,16 +541,16 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
         '<small class="value-note">Excluded from seller revenue and profit</small>' in detail.text
     )
     assert "USD 3.98Excluded" not in detail.text
-    assert '<span class="value-primary">−USD 0.00</span>' in detail.text
-    assert '<small class="value-note">Missing categories remain unknown</small>' in detail.text
-    assert "USD 0.00Missing categories" not in detail.text
-    assert "Complete reconciliation" in detail.text
+    # Nobody has entered a cost yet. That is unknown, and never shown as a zero.
+    assert "USD 0.00" not in detail.text
+    assert detail.text.count("recon-card is-unknown") == 4
+    assert "Enter selling costs" in detail.text
 
     editor = client.get(f"/sales/{sale.sale_id}?edit_accounting=true")
     assert editor.status_code == 200
     assert "Marketplace fees" in editor.text
-    assert "Seller-paid shipping expense" in editor.text
-    assert "Buyer-paid shipping is revenue" in editor.text
+    assert "Shipping you paid" in editor.text
+    assert "Shipping the buyer paid is part of what you received" in editor.text
     assert 'value="marketplace_tax"' not in editor.text
     assert 'value="buyer_shipping"' not in editor.text
 
@@ -587,7 +587,8 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
         ("marketplace_fee", Decimal("12.24")),
         ("shipping_cost", Decimal("5")),
     ]
-    assert "Confirm reviewed" in client.get(f"/sales/{sale.sale_id}?edit_accounting=true").text
+    editor = client.get(f"/sales/{sale.sale_id}?edit_accounting=true").text
+    assert editor.count('value="unknown"') == 3 and editor.count('value="confirm_zero"') == 1
     assert store.reconciliation_status(sale.sale_id) == (
         "partially_reconciled",
         ("adjustments",),
@@ -656,13 +657,17 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
         ("fees", "shipping", "refunds", "adjustments"),
     )
     assert "USD 75.00" in detail.text
-    assert "USD 0.00" in detail.text
+    # The purchase price is a known zero. The selling costs are unknown.
+    assert detail.text.count("USD 0.00") == 1
+    assert detail.text.count("recon-card is-unknown") == 4
     assert "Recorded profit (provisional)" in detail.text
     assert "Recorded margin (provisional)" in detail.text
-    assert "Missing categories remain unknown" in detail.text
+    assert "Until then it is unknown" in detail.text
     assert "Final realized profit, margin, and ROI are unavailable" in detail.text
     assert "provisional" in listing.text and "100.0% margin" in listing.text
-    assert "missing categories unknown" in listing.text
+    assert (
+        '<td data-label="Selling costs"><span class="unknown-value">Unknown</span>' in listing.text
+    )
     assert "The profit is provisional until then." in inventory.text
     assert "Provisional, some costs are unknown" in inventory.text
     assert "Recorded profit (includes provisional)" in dashboard.text

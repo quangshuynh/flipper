@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -264,5 +265,10 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     analytics = client.get("/analytics").text
     assert "One comparable item" in analytics
     assert "USD 10.00" in analytics
-    assert "buyer" not in detail.lower()
-    assert "address" not in detail.lower()
+    # The page can speak of "the buyer", but nothing about who that is can be stored with a sale.
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(sales)")}
+    assert {name for name in columns if re.search("buyer|address|email|phone|name", name)} == {
+        "buyer_shipping_minor",
+        "buyer_shipping_scale",
+    }

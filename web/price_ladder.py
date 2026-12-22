@@ -102,6 +102,24 @@ def whose_fees(plan: PricingPlan, platform: str) -> str:
     return f"With the fees of {plan.profile.name}"
 
 
+def expected_fees(
+    plan: PricingPlan,
+    platform: str,
+    profiles: Sequence[FeeProfile],
+    price_cents: int | None,
+    buyer_shipping_cents: int | None,
+) -> str:
+    """Say what the fees of a sale should come to, so that a wrong amount stands out."""
+    if price_cents is None:
+        return ""
+    there = plan.on_marketplace(platform, profiles)
+    cents = there.fees_on(price_cents, buyer_shipping_cents)
+    if cents is None:
+        return ""
+    whose = f"Your “{there.profile.name}” fees" if there.profile is not None else "Your fees"
+    return f"{whose} would come to about {format_money(cents)}. Enter what was really charged."
+
+
 def _targets(plan: PricingPlan):
     yield "Break even", plan.break_even
     if (target := plan.for_target_profit) is not None:

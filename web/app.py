@@ -69,16 +69,12 @@ from inventory.store import (
     InventoryStore,
     ResearchSnapshotNotFoundError,
     ResearchSnapshotValidationError,
-    SaleCostValidationError,
-    SaleNotFoundError,
 )
 from reports.csv_export import EXPORTS, ExportError
 from reports.service import (
     build_summary_report,
     historical_insights,
     inventory_report,
-    load_sale_row,
-    load_sales_report,
     sales_report,
     valuation_accuracy_report,
 )
@@ -104,6 +100,7 @@ from web.routes import (
     listing_text,
     pricing,
     research,
+    sales,
 )
 
 load_dotenv(ROOT / ".env")
@@ -127,6 +124,7 @@ for pages in (
     research,
     pricing,
     listing_text,
+    sales,
     fees,
     data,
 ):
@@ -587,22 +585,6 @@ def dashboard(request: Request):
     )
 
 
-@app.get("/sales", response_class=HTMLResponse)
-def sales_page(request: Request, state: str = ""):
-    report = load_sales_report(_store())
-    rows = list(reversed(report.rows))
-    if state:
-        rows = [row for row in rows if row.reconciliation_state == state]
-    return _render(
-        request,
-        "sales.html",
-        section="sales",
-        title="Sales",
-        rows=rows,
-        state=state,
-    )
-
-
 @app.get("/exports/{dataset}.csv")
 def export_csv(request: Request, dataset: str):
     """Download a complete, read-only CSV projection of authoritative local records."""
@@ -628,125 +610,6 @@ def export_csv(request: Request, dataset: str):
             "X-Content-Type-Options": "nosniff",
         },
     )
-
-
-@app.get("/sales/{sale_id}", response_class=HTMLResponse)
-def sale_detail(
-    request: Request,
-    sale_id: str,
-    message: str = "",
-    error_message: str = "",
-    edit_accounting: bool = False,
-):
-    store = _store()
-    try:
-        sale = store.get_sale(sale_id)
-        item = store.get(sale.inventory_id)
-    except (SaleNotFoundError, InventoryNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail="Sale not found") from exc
-    costs = store.list_sale_costs(sale.sale_id)
-    baseline = store.baseline_valuation(item.inventory_id)
-    valuation_row = (
-        next(
-            (
-                result
-                for result in valuation_accuracy_report(store).rows
-                if result.inventory.internal_id == item.internal_id
-            ),
-            None,
-        )
-        if baseline is not None
-        else None
-    )
-    row = load_sale_row(store, sale)
-    # Display-only grouping of recorded components; accounting rules live in the report above.
-    category_rows = []
-    for category, label in (
-        ("fees", "Marketplace fees"),
-        ("shipping", "Seller-paid shipping"),
-        ("refunds", "Refunds"),
-        ("adjustments", "Other adjustments"),
-    ):
-        parts = [cost for cost in costs if cost.category == _ACCOUNTING_CATEGORIES[category]]
-        same_currency = all(cost.currency == sale.currency for cost in parts)
-        category_rows.append(
-            {
-                "label": label,
-                "count": len(parts),
-                "confirmed": category not in row.missing_categories,
-                "net_reduction": sum(
-                    (cost.amount if cost.effect == "reduce" else -cost.amount for cost in parts),
-                    Decimal(0),
-                )
-                if same_currency
-                else None,
-            }
-        )
-    return _render(
-        request,
-        "sale_detail.html",
-        category_rows=category_rows,
-        section="sales",
-        title=sale.sale_id,
-        message=message,
-        error_message=error_message,
-        row=row,
-        costs=costs,
-        edit_accounting=edit_accounting,
-        valuation_row=valuation_row,
-        linked_snapshots=store.list_research_snapshots(item.inventory_id),
-    )
-
-
-_ACCOUNTING_CATEGORIES = {
-    "fees": "marketplace_fee",
-    "shipping": "shipping_cost",
-    "refunds": "refund",
-    "adjustments": "other_adjustment",
-}
-
-
-@app.post("/sales/{sale_id}/accounting")
-async def sale_accounting_update(request: Request, sale_id: str):
-    """Record or confirm one existing sale-accounting category."""
-    fields = await _post_fields(request)
-    category = fields.get("category", "")
-    action = fields.get("action", "")
-    if category not in _ACCOUNTING_CATEGORIES or action not in {
-        "record",
-        "confirm_zero",
-        "confirm_existing",
-        "unknown",
-    }:
-        return _redirect(f"/sales/{sale_id}", error_message="Invalid accounting action.")
-    store = _store()
-    try:
-        if action == "record":
-            amount = Decimal(fields.get("amount", ""))
-            if not amount.is_finite() or amount <= 0:
-                raise SaleCostValidationError(
-                    "Enter a positive amount, or use Confirm zero when the reviewed amount is zero."
-                )
-            effect = fields.get("effect", "reduce") if category == "adjustments" else "reduce"
-            store.add_sale_cost(
-                sale_id,
-                category=_ACCOUNTING_CATEGORIES[category],
-                amount=amount,
-                note=fields.get("note", ""),
-                effect=effect,
-            )
-            store.set_reconciliation_confirmation(sale_id, category, confirmed=True)
-        else:
-            store.set_reconciliation_confirmation(sale_id, category, confirmed=action != "unknown")
-    except (ArithmeticError, SaleCostValidationError, SaleNotFoundError, ValueError) as exc:
-        return _redirect(f"/sales/{sale_id}", error_message=str(exc), edit_accounting="true")
-    messages = {
-        "record": "Accounting component recorded and category confirmed.",
-        "confirm_zero": "Category confirmed as zero or not applicable.",
-        "confirm_existing": "Existing accounting components confirmed as reviewed.",
-        "unknown": "Category reset to unknown.",
-    }
-    return _redirect(f"/sales/{sale_id}", message=messages[action])
 
 
 @app.get("/analytics", response_class=HTMLResponse)

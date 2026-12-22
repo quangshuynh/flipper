@@ -95,9 +95,19 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .recon-card small{color:var(--muted)}
 .recon-card.is-confirmed{border-color:var(--profit-edge)}
 .recon-card.is-unknown{border-style:dashed}
+.recon-card{align-content:start}
+.recon-card header .badge{flex:none}
+.recon-card .ledger{margin:0}
+.recon-card .ledger li{padding:.35rem 0}
+.recon-card details{margin-top:.35rem;border-top:1px solid var(--line-soft);padding-top:.5rem}
+.recon-card details>.stacked-form{margin:.6rem 0}
+.stack .recon-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cost-entry{margin:.9rem 0 1.2rem}
+.cost-entry>p{margin:0;max-width:62ch}
+.facts>div:first-child{border-top:0}
 @media(max-width:1100px){.recon-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:650px){.metrics.metrics-3{grid-template-columns:1fr}}
-@media(max-width:420px){.recon-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.recon-grid,.stack .recon-grid{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:901px) and (pointer:fine){.button.small{min-height:34px;padding:.3rem .8rem;font-size:.82rem}}
 
 /* Inventory */
@@ -172,7 +182,8 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt .receipt-sum dt{color:var(--ink);font-weight:750}
 .receipt .receipt-total{margin-top:.3rem;border-top:var(--stroke) solid var(--line)}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
-.receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
+.receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display);white-space:nowrap}
+.receipt.is-void dl{opacity:.65}
 .receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
 .receipt>details{margin-top:.9rem}

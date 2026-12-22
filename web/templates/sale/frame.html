@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block header_class %} item-header{% endblock %}
+{% block kicker %}<p class="item-kicker"><span class="q-chip">{{ sale.sale_id }}</span> {% block state %}{% endblock %}</p>{% endblock %}
+{% block heading %}{{ item.title }}{% endblock %}
+{% block content %}
+{% block notices %}
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+{% endblock %}
+{% block sale %}{% endblock %}
+{% endblock %}

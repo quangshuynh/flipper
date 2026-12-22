@@ -110,6 +110,52 @@ def _check_order(item: sqlite3.Row, sold_on: str) -> None:
         )
 
 
+def _write_costs(
+    store: InventoryStore, connection: sqlite3.Connection, sale: SaleRecord, costs: SellingCosts
+) -> None:
+    for category, cents in (
+        ("marketplace_fee", costs.fees_cents),
+        ("shipping_cost", costs.shipping_cents),
+    ):
+        if cents:
+            store.write_sale_cost(connection, sale, category=category, amount=_usd(cents))
+
+
+def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) -> SaleRecord:
+    """Record what became known after the sale, for sales entered by hand and imported ones.
+
+    Every amount given completes its category, so 0 says that there was nothing, or nothing more
+    than what is already recorded. A cost that is left out stays as it is. An amount for a category
+    that is complete already is refused, because it would most likely be the same one again.
+    """
+    if not costs.reviewed:
+        raise InventoryValidationError(
+            "enter at least one amount, with 0 where there was none; nothing was changed"
+        )
+    with store.transaction() as connection:
+        sale = store.sale_in(connection, sale_id)
+        if sale.voided:
+            raise InventoryValidationError(
+                f"{sale.sale_id} is voided; restore it before changing its costs"
+            )
+        if sale.currency != "USD":
+            raise InventoryValidationError(
+                f"{sale.sale_id} was paid in {sale.currency}; enter each cost in that currency"
+            )
+        complete = store.confirmed_categories(connection, sale.internal_id)
+        for name, category, cents in (
+            ("marketplace fees", "fees", costs.fees_cents),
+            ("shipping you paid", "shipping", costs.shipping_cents),
+        ):
+            if cents and category in complete:
+                raise InventoryValidationError(
+                    f"{name}: already confirmed for {sale.sale_id}, so nothing was changed"
+                )
+        _write_costs(store, connection, sale, costs)
+        store.review(connection, sale, costs.reviewed, confirmed=True)
+    return store.get_sale(sale_id)
+
+
 class ManualSales:
     """Records and corrects sales that were entered by hand."""
 
@@ -174,12 +220,7 @@ class ManualSales:
                 changes={"status": (item["status"], "sold")},
             )
             sale = store.sale_in(connection, sale_id)
-            for category, cents in (
-                ("marketplace_fee", costs.fees_cents),
-                ("shipping_cost", costs.shipping_cents),
-            ):
-                if cents:
-                    store.write_sale_cost(connection, sale, category=category, amount=_usd(cents))
+            _write_costs(store, connection, sale, costs)
             store.write_confirmations(connection, sale.internal_id, costs.reviewed)
             if listing_id is not None:
                 from marketplace.listings import end_for_sale

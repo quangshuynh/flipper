@@ -94,7 +94,7 @@ def test_blank_costs_stay_unknown_and_are_named(store):
     assert sale.gross_amount == Decimal("435")
     assert (sale.item_revenue, sale.buyer_shipping) == (Decimal("420"), Decimal("15"))
     assert row.profit_state is ProfitState.PROVISIONAL
-    assert row.unknown_costs == ("marketplace fees", "refunds", "other adjustments")
+    assert row.unknown_costs == ("marketplace fees", "refunds", "other costs and credits")
     assert row.economics.recorded_profit == Decimal("120.15")
 
 
