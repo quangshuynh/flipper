@@ -16,6 +16,7 @@ from reports.service import (
     inventory_report,
     load_sale_row,
     load_sales_report,
+    sales_totals,
 )
 from sales.corrections import (
     ReturnFacts,
@@ -274,7 +275,8 @@ def test_a_full_return_costs_only_what_was_really_lost(store):
     report = load_sales_report(store)
     insights = historical_insights(store).overall
     stock = inventory_report(store.list(), store.list_sales(), today=item_day("2026-12-01"))
-    assert report.fully_reconciled_profit_by_currency == {"USD": Decimal("-31.35")}
+    [totals] = sales_totals(report.rows)
+    assert (totals.state, totals.profit) == (ProfitState.REALIZED, Decimal("-31.35"))
     assert report.average_days_held is None
     assert (insights.completed_count, insights.returned_count) == (0, 1)
     assert insights.total_realized_profit_usd == insights.returned_result_usd == Decimal("-31.35")

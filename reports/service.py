@@ -118,26 +118,12 @@ class SaleReportRow:
 
 @dataclass(frozen=True)
 class SalesReport:
-    """Aggregates per currency.
-
-    ``fully_reconciled_profit_by_currency`` holds realized profit and
-    ``incomplete_recorded_profit_by_currency`` holds provisional profit, as defined by
-    :attr:`SaleReportRow.profit_state`.
-    """
+    """Every sale with its result. :func:`sales_totals` adds the amounts up."""
 
     rows: tuple[SaleReportRow, ...]
-    gross_by_currency: dict[str, Decimal]
-    acquisition_cost_usd: Decimal | None
-    reducing_by_currency: dict[str, Decimal]
-    increasing_by_currency: dict[str, Decimal]
-    recorded_profit_by_currency: dict[str, Decimal]
-    fully_reconciled_profit_by_currency: dict[str, Decimal]
-    incomplete_recorded_profit_by_currency: dict[str, Decimal]
-    aggregate_margin_by_currency: dict[str, Decimal | None]
     reconciliation_counts: dict[str, int]
     average_days_held: Decimal | None
     median_days_held: Decimal | None
-    other_item_costs_usd: Decimal
 
 
 @dataclass(frozen=True)
@@ -384,18 +370,10 @@ def sales_report(
     selected = [sale for sale in sales if _in_date_range(utc_date(sale.sold_at), start, end)]
 
     rows: list[SaleReportRow] = []
-    gross: dict[str, Decimal] = defaultdict(Decimal)
-    reducing: dict[str, Decimal] = defaultdict(Decimal)
-    increasing: dict[str, Decimal] = defaultdict(Decimal)
-    recorded_profit: dict[str, Decimal] = defaultdict(Decimal)
-    fully_reconciled_profit: dict[str, Decimal] = defaultdict(Decimal)
-    incomplete_recorded_profit: dict[str, Decimal] = defaultdict(Decimal)
     reconciliation_counts = Counter(
         {"incomplete": 0, "partially_reconciled": 0, "fully_reconciled": 0}
     )
     held_days: list[int] = []
-    acquisition_cost: Decimal | None = Decimal(0)
-    other_item_costs = Decimal(0)
 
     for sale in selected:
         item = inventory_by_id[sale.inventory_internal_id]
@@ -410,21 +388,12 @@ def sales_report(
         )
         state, missing = _reconciliation_state(sale.internal_id, confirmations)
         reconciliation_counts[state] += 1
-        gross[sale.currency] += sale.gross_amount
-        reducing[sale.currency] += reducing_total
-        increasing[sale.currency] += increasing_total
         basis = _NOT_CHARGED if sale.returned else item.cost_basis
-        if basis.purchase_price is None:
-            acquisition_cost = None
-        elif acquisition_cost is not None:
-            acquisition_cost += basis.purchase_price
         awaits_refund = _awaits_refund(sale, components, missing)
         economics = None if awaits_refund else _sale_economics(basis, sale, components)
         margin = None
-        if economics is not None:
-            other_item_costs += economics.additional_cost + economics.sourcing_travel_cost
-            if sale.gross_amount > 0:
-                margin = economics.recorded_profit / sale.gross_amount
+        if economics is not None and sale.gross_amount > 0:
+            margin = economics.recorded_profit / sale.gross_amount
         days_held = (
             _days_between(date.fromisoformat(item.acquired_at), utc_date(sale.sold_at))
             if item.acquired_at is not None and not sale.returned
@@ -432,46 +401,26 @@ def sales_report(
         )
         if days_held is not None:
             held_days.append(days_held)
-        row = SaleReportRow(
-            sale=sale,
-            acquisition_cost_usd=basis.purchase_price,
-            reducing_costs=reducing_total,
-            increasing_credits=increasing_total,
-            economics=economics,
-            margin=margin,
-            reconciliation_state=state,
-            missing_categories=missing,
-            days_held=days_held,
-            cost_basis=basis,
-            awaits_refund=awaits_refund,
-        )
-        rows.append(row)
-        if economics is not None:
-            recorded_profit[sale.currency] += economics.recorded_profit
-            target = (
-                fully_reconciled_profit
-                if row.profit_state is ProfitState.REALIZED
-                else incomplete_recorded_profit
+        rows.append(
+            SaleReportRow(
+                sale=sale,
+                acquisition_cost_usd=basis.purchase_price,
+                reducing_costs=reducing_total,
+                increasing_credits=increasing_total,
+                economics=economics,
+                margin=margin,
+                reconciliation_state=state,
+                missing_categories=missing,
+                days_held=days_held,
+                cost_basis=basis,
+                awaits_refund=awaits_refund,
             )
-            target[sale.currency] += economics.recorded_profit
-
-    margins: dict[str, Decimal | None] = {}
-    for currency, profit in recorded_profit.items():
-        margins[currency] = profit / gross[currency] if gross[currency] > 0 else None
+        )
     return SalesReport(
         rows=tuple(rows),
-        gross_by_currency=dict(gross),
-        acquisition_cost_usd=acquisition_cost,
-        reducing_by_currency=dict(reducing),
-        increasing_by_currency=dict(increasing),
-        recorded_profit_by_currency=dict(recorded_profit),
-        fully_reconciled_profit_by_currency=dict(fully_reconciled_profit),
-        incomplete_recorded_profit_by_currency=dict(incomplete_recorded_profit),
-        aggregate_margin_by_currency=margins,
         reconciliation_counts=dict(reconciliation_counts),
         average_days_held=_mean(held_days),
         median_days_held=Decimal(str(median(held_days))) if held_days else None,
-        other_item_costs_usd=other_item_costs,
     )
 
 

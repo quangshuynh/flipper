@@ -1,5 +1,6 @@
 import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -143,6 +144,30 @@ def test_a_mistake_in_the_shared_calculation_is_caught(store, monkeypatch):
 
     assert {"S000001", "S000002", "Totals"} <= {item.subject for item in problems}
     assert any("realized profit of 2026-10" in item.text for item in problems)
+
+
+@pytest.mark.parametrize(
+    ("figure", "name"),
+    [
+        ("gross", "The amount that buyers paid"),
+        ("item_costs_usd", "The cost of the items"),
+        ("selling_costs", "The cost of selling"),
+        ("profit", "The profit"),
+    ],
+)
+def test_a_mistake_in_the_totals_of_the_insights_page_is_caught(store, monkeypatch, figure, name):
+    real = service._totals
+
+    def one_cent_off(currency, state, rows):
+        totals = real(currency, state, rows)
+        if state is not service.ProfitState.REALIZED:
+            return totals
+        return replace(totals, **{figure: getattr(totals, figure) + Decimal("0.01")})
+
+    monkeypatch.setattr(service, "_totals", one_cent_off)
+    [problem] = check_records(store).problems
+    assert problem.subject == "Totals"
+    assert problem.text.startswith(f"{name} in all realized sales is reported as USD ")
 
 
 def test_a_wrong_value_of_the_stock_is_caught(store, monkeypatch):

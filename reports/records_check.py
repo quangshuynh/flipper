@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -21,7 +22,13 @@ from fractions import Fraction
 from inventory.store import InventoryStore
 from marketplace.channels import channel_label
 from reports.portfolio import month_results, stock_value
-from reports.service import ProfitState, SalesReport, load_sales_report, utc_date
+from reports.service import (
+    ProfitState,
+    SalesReport,
+    load_sales_report,
+    sales_totals,
+    utc_date,
+)
 from research.values import ItemValues
 
 _ATTEMPTS = 3
@@ -66,11 +73,15 @@ class RecordsCheck:
 
 @dataclass(frozen=True)
 class _Expected:
-    """One sale worked out from raw rows. ``profit`` is ``None`` when it cannot be known."""
+    """One sale worked out from raw rows. ``None`` stands for what cannot be known."""
 
     sale_id: str
     month: str
+    currency: str
     state: ProfitState
+    paid: Fraction
+    item_cost: Fraction | None
+    selling_cost: Fraction
     profit: Fraction | None
 
 
@@ -374,7 +385,14 @@ def _expected_sales(connection: sqlite3.Connection) -> dict[str, _Expected]:
             state = ProfitState.REALIZED if final else ProfitState.PROVISIONAL
             profit = revenue - selling[key] - cost
         expected[row["sale_id"]] = _Expected(
-            row["sale_id"], f"{utc_date(row['sold_at']):%Y-%m}", state, profit
+            sale_id=row["sale_id"],
+            month=f"{utc_date(row['sold_at']):%Y-%m}",
+            currency=row["currency"],
+            state=state,
+            paid=revenue,
+            item_cost=cost,
+            selling_cost=selling[key],
+            profit=profit,
         )
     return expected
 
@@ -449,10 +467,8 @@ def _check_totals(
     report: SalesReport,
 ) -> list[Finding]:
     """Every total must equal the sum of the sales behind it, however it is grouped."""
-    by_state: dict[ProfitState, Fraction] = defaultdict(Fraction)
     by_month: dict[tuple[str, ProfitState], Fraction] = defaultdict(Fraction)
     for sale in expected.values():
-        by_state[sale.state] += sale.profit or 0
         by_month[sale.month, sale.state] += sale.profit or 0
     inventory = store.list()
     months = month_results(report.rows, inventory)
@@ -466,16 +482,6 @@ def _check_totals(
     zero = Decimal(0)
     stock = stock_value(inventory, ItemValues(store).current_by_item(), today=utc_date(store.now()))
     pairs = [
-        (
-            "Total realized profit",
-            by_state[ProfitState.REALIZED],
-            report.fully_reconciled_profit_by_currency.get("USD", zero),
-        ),
-        (
-            "Total provisional profit",
-            by_state[ProfitState.PROVISIONAL],
-            report.incomplete_recorded_profit_by_currency.get("USD", zero),
-        ),
         (
             "Money in current stock",
             sum((costs[key][0] or Fraction(0) for key in in_stock), Fraction(0)),
@@ -495,15 +501,60 @@ def _check_totals(
         ):
             shown = getattr(result, f"{name}_usd") if result is not None else zero
             pairs.append((f"The {name} profit of {month}", by_month[month, state], shown))
-    return [
-        Finding(
-            Severity.PROBLEM,
-            "Totals",
-            f"{name} is reported as {_dollars(shown)}, but the records add up to {_dollars(ours)}.",
-        )
+    return _sale_totals(expected, report) + [
+        _wrong_total(name, Fraction(ours), shown)
         for name, ours, shown in pairs
         if not _equal(Fraction(ours), shown)
     ]
+
+
+def _sale_totals(expected: dict[str, _Expected], report: SalesReport) -> list[Finding]:
+    """The table of all sales, with a line for every currency and kind of result."""
+    kinds = {
+        ProfitState.REALIZED: "realized sales",
+        ProfitState.PROVISIONAL: "provisional sales",
+        ProfitState.UNAVAILABLE: "sales without a result",
+    }
+    groups: dict[tuple[str, ProfitState], list[_Expected]] = defaultdict(list)
+    for sale in expected.values():
+        groups[sale.currency, sale.state].append(sale)
+    table = {(line.currency, line.state): line for line in sales_totals(report.rows)}
+    found = []
+    for (currency, state), sales in groups.items():
+        line = table.get((currency, state))
+        if line is None:
+            continue  # every sale behind it was already reported as missing or different
+        for name, ours, shown, unit in (
+            ("The amount that buyers paid", _sum(s.paid for s in sales), line.gross, currency),
+            ("The cost of the items", _sum(s.item_cost for s in sales), line.item_costs_usd, "USD"),
+            (
+                "The cost of selling",
+                _sum(s.selling_cost for s in sales),
+                line.selling_costs - line.credits,
+                currency,
+            ),
+            ("The profit", _sum(s.profit for s in sales), line.profit, currency),
+        ):
+            if not _equal(ours, shown):
+                found.append(_wrong_total(f"{name} in all {kinds[state]}", ours, shown, unit))
+    return found
+
+
+def _sum(amounts: Iterable[Fraction | None]) -> Fraction | None:
+    """An amount that nobody knows makes the total unknown."""
+    known = list(amounts)
+    return None if None in known else sum(known, Fraction(0))
+
+
+def _wrong_total(
+    name: str, ours: Fraction | None, shown: Decimal | None, currency: str = "USD"
+) -> Finding:
+    return Finding(
+        Severity.PROBLEM,
+        "Totals",
+        f"{name} is reported as {_money(shown, currency)}, but the records add up to "
+        f"{_money(ours, currency)}.",
+    )
 
 
 def _equal(ours: Fraction | None, shown: Decimal | None) -> bool:
@@ -512,12 +563,14 @@ def _equal(ours: Fraction | None, shown: Decimal | None) -> bool:
     return ours == Fraction(shown)
 
 
-def _dollars(amount: Fraction | Decimal) -> str:
+def _money(amount: Fraction | Decimal | None, currency: str = "USD") -> str:
     """Two decimals, or every stored one when the difference is smaller than a cent."""
+    if amount is None:
+        return "unknown"
     exact = Fraction(amount)
     value = Decimal(exact.numerator) / exact.denominator
-    return f"USD {value:,.2f}" if value == round(value, 2) else f"USD {value:,f}"
+    return f"{currency} {value:,.2f}" if value == round(value, 2) else f"{currency} {value:,f}"
 
 
 def _state(state: ProfitState, profit: Fraction | Decimal | None) -> str:
-    return f"{state} profit" + ("" if profit is None else f" of {_dollars(profit)}")
+    return f"{state} profit" + ("" if profit is None else f" of {_money(profit)}")

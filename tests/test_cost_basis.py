@@ -17,6 +17,7 @@ from reports.service import (
     historical_insights,
     load_sale_row,
     load_sales_report,
+    sales_totals,
 )
 from tests.schema_helpers import database_at_version
 from tests.web_client import local_client
@@ -248,14 +249,13 @@ def test_an_unknown_part_keeps_a_fully_reviewed_sale_provisional(store):
     sale = sell(store)
 
     row = load_sale_row(store, sale)
-    report = load_sales_report(store)
+    [totals] = sales_totals(load_sales_report(store).rows)
 
     assert row.reconciliation_state == "fully_reconciled"
     assert row.profit_state is ProfitState.PROVISIONAL
     assert row.unknown_costs == ("purchase tax",)
     assert row.realized_profit is None
-    assert report.fully_reconciled_profit_by_currency == {}
-    assert report.incomplete_recorded_profit_by_currency == {"USD": Decimal("190")}
+    assert (totals.state, totals.profit) == (ProfitState.PROVISIONAL, Decimal("190"))
     assert historical_insights(store).overall.incomplete_accounting_count == 1
 
     ledger.set_purchase_costs("Q0001", PurchaseCosts(20000, True, 1650, 1000))
@@ -277,7 +277,8 @@ def test_every_profit_view_agrees_when_all_kinds_of_cost_exist(store, monkeypatc
     expected = Decimal("115.00")
 
     assert load_sale_row(store, sale).realized_profit == expected
-    assert load_sales_report(store).fully_reconciled_profit_by_currency == {"USD": expected}
+    [totals] = sales_totals(load_sales_report(store).rows)
+    assert (totals.state, totals.profit) == (ProfitState.REALIZED, expected)
     assert historical_insights(store).overall.total_realized_profit_usd == expected
     assert valuation_accuracy_report(store).rows == ()
 

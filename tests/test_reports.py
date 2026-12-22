@@ -3,7 +3,13 @@ from decimal import Decimal
 
 import main
 from inventory.store import InventoryStore
-from reports.service import build_summary_report, inventory_report, sales_report
+from reports.service import (
+    ProfitState,
+    build_summary_report,
+    inventory_report,
+    sales_report,
+    sales_totals,
+)
 
 
 def _add_item(
@@ -53,7 +59,7 @@ def test_empty_reports_are_exact_and_safe(tmp_path):
     assert report.inventory.active_capital_usd == Decimal(0)
     assert report.inventory.average_active_acquisition_cost_usd is None
     assert report.sales.rows == ()
-    assert report.sales.gross_by_currency == {}
+    assert sales_totals(report.sales.rows) == ()
     assert report.sales.average_days_held is None
 
 
@@ -105,14 +111,13 @@ def test_sales_aggregate_exact_economics_reconciliation_margin_and_days(tmp_path
         store.list_reconciliation_confirmations(),
     )
 
-    assert report.gross_by_currency == {"USD": Decimal("150")}
-    assert report.acquisition_cost_usd == Decimal("20")
-    assert report.reducing_by_currency == {"USD": Decimal("14.55")}
-    assert report.increasing_by_currency == {"USD": Decimal("1.25")}
-    assert report.recorded_profit_by_currency == {"USD": Decimal("116.70")}
-    assert report.fully_reconciled_profit_by_currency == {"USD": Decimal("76.70")}
-    assert report.incomplete_recorded_profit_by_currency == {"USD": Decimal("40")}
-    assert report.aggregate_margin_by_currency == {"USD": Decimal("0.778")}
+    realized, provisional = sales_totals(report.rows)
+    assert (realized.state, realized.gross) == (ProfitState.REALIZED, Decimal("100"))
+    assert (realized.item_costs_usd, realized.selling_costs) == (Decimal("10"), Decimal("14.55"))
+    assert (realized.credits, realized.profit) == (Decimal("1.25"), Decimal("76.70"))
+    assert realized.margin == Decimal("0.767")
+    assert (provisional.state, provisional.gross) == (ProfitState.PROVISIONAL, Decimal("50"))
+    assert (provisional.item_costs_usd, provisional.profit) == (Decimal("10"), Decimal("40"))
     assert report.reconciliation_counts == {
         "incomplete": 0,
         "partially_reconciled": 1,
@@ -148,8 +153,8 @@ def test_unknown_acquisition_makes_accounting_and_holding_time_unavailable(tmp_p
     assert report.rows[0].acquisition_cost_usd is None
     assert report.rows[0].economics is None
     assert report.rows[0].days_held is None
-    assert report.acquisition_cost_usd is None
-    assert report.recorded_profit_by_currency == {}
+    [totals] = sales_totals(report.rows)
+    assert (totals.item_costs_usd, totals.profit) == (None, None)
 
 
 def test_zero_gross_and_mixed_currency_do_not_invent_profit_or_margin(tmp_path):
@@ -164,9 +169,10 @@ def test_zero_gross_and_mixed_currency_do_not_invent_profit_or_margin(tmp_path):
         store.list_reconciliation_confirmations(),
     )
 
-    assert report.gross_by_currency == {"USD": Decimal(0), "EUR": Decimal("80")}
-    assert report.recorded_profit_by_currency == {"USD": Decimal("-10")}
-    assert report.aggregate_margin_by_currency == {"USD": None}
+    usd, eur = sales_totals(report.rows)
+    assert (usd.currency, usd.gross, usd.profit) == ("USD", Decimal(0), Decimal("-10"))
+    assert (eur.currency, eur.gross, eur.profit) == ("EUR", Decimal("80"), None)
+    assert (usd.margin, eur.margin) == (None, None)
     eur = next(row for row in report.rows if row.sale.currency == "EUR")
     assert eur.economics is None
     assert eur.margin is None

@@ -24,7 +24,7 @@ from marketplace.listings import MarketplaceListings
 from marketplace.pricing import ItemPricing
 from reports.portfolio import load_portfolio
 from reports.records_check import check_records
-from reports.service import ProfitState, load_sales_report
+from reports.service import ProfitState, load_sales_report, sales_totals
 from sales.corrections import ReturnFacts, SaleCorrections
 
 FIXTURE = Path(__file__).parent / "fixtures" / "inventory_v15.sql"
@@ -82,7 +82,11 @@ def test_old_profits_are_what_they_were(database):
         # Adopted from eBay without a purchase price.
         "S000003": (ProfitState.UNAVAILABLE, None),
     }
-    assert report.fully_reconciled_profit_by_currency == {"USD": Decimal("34.49")}
+    assert [(totals.state, totals.profit) for totals in sales_totals(report.rows)] == [
+        (ProfitState.REALIZED, Decimal("34.49")),
+        (ProfitState.PROVISIONAL, Decimal("19.3816")),
+        (ProfitState.UNAVAILABLE, None),
+    ]
 
 
 def test_an_old_price_still_counts_as_everything_that_was_paid(database):
