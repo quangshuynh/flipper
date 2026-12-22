@@ -3,7 +3,7 @@
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -17,6 +17,7 @@ from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.pricing import ItemPricing
 from research.buying_plan import BuyingPlans, buying_fields, parse_buying
+from research.evidence import Comparables, parse_comparable
 from research.prospects import ProspectNotFoundError, Prospects
 from sales.profitability import PurchaseLimit
 
@@ -200,6 +201,38 @@ def test_unknown_shipping_of_the_seller_is_named_too(store):
     assert plan.at_asking.cost_cents is None
 
 
+def test_the_profit_per_day_follows_the_expected_time_to_sell(store):
+    plan = _saved(store, minimum_sale_days="4", maximum_sale_days="8")
+    assert (plan.sale_time.minimum_days, plan.sale_time.maximum_days) == (4, 8)
+    # 29.56 over eight days, or over four.
+    assert plan.daily_profit(plan.at_asking) == (Decimal("3.695"), Decimal("7.39"))
+    assert plan.daily_profit(replace(plan.at_asking, profit_cents=None)) is None
+
+    plan = _saved(store)
+    assert plan.sale_time is None
+    assert plan.daily_profit(plan.at_asking) is None
+
+
+def test_the_deal_score_uses_the_prices_found_and_the_saved_plan(store):
+    comparables = Comparables(store)
+    today = date(2026, 12, 22)
+    unplanned = BuyingPlans(store).get(_prospect(store))
+    for price in ("780", "790", "800"):
+        fields = {
+            "evidence_type": "sold",
+            "price": price,
+            "observed_date": "2026-12-22",
+            "event_date": "2026-12-20",
+        }
+        comparables.add("P0001", parse_comparable(fields, today=today))
+    found = comparables.list("P0001")
+    assert not unplanned.deal_score(found, as_of=today).available
+
+    plan = BuyingPlans(store).save("P0001", parse_buying(FORM, currency="USD"))
+    assert not plan.deal_score([], as_of=today).available
+    assert plan.deal_score(found, as_of=today).available
+
+
 def test_part_of_a_trip_is_unknown_and_not_free(store):
     plan = _saved(store, travel_cost="", one_way_miles="10")
     assert plan.missing == ("cost of the trip",)
@@ -249,6 +282,16 @@ def test_fees_and_targets_of_the_last_plan_are_suggested_for_the_next(store, pla
     abroad = plans.get(_prospect(store, currency="CAD"))
     assert (abroad.profile, abroad.suggested_by) == (None, None)
     assert abroad.inputs.target_profit_cents is None
+
+
+def test_nothing_is_suggested_for_one_that_was_already_bought(store, plans):
+    _saved(store, target_profit="80")
+    number = _prospect(store)
+    assert plans.get(number).suggested_by == "P0001"
+    _buy(store, number)
+    plan = plans.get(number)
+    assert not plan.is_saved
+    assert (plan.suggested_by, plan.inputs.target_profit_cents) == (None, None)
 
 
 # Storing it

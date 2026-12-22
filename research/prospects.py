@@ -29,6 +29,7 @@ from deals.manual import (
     create_manual_opportunity,
     validate_reference_url,
 )
+from deals.models import SourceIdentity
 from inventory.amounts import clean_text, parse_usd, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 
@@ -52,6 +53,15 @@ PASSED = "passed"
 BOUGHT = "bought"
 PROSPECT_STATUSES: dict[str, str] = {WATCHING: "Watching", PASSED: "Passed", BOUGHT: "Bought"}
 PROSPECT_NOTE_MAX = 2_000
+PROSPECT_SOURCES: dict[str, str] = {
+    SourceIdentity.FACEBOOK_MARKETPLACE.value: "Facebook Marketplace",
+    SourceIdentity.EBAY.value: "eBay",
+    SourceIdentity.MERCARI.value: "Mercari",
+    SourceIdentity.CRAIGSLIST.value: "Craigslist",
+    SourceIdentity.LOCAL.value: "Local seller",
+    SourceIdentity.ESTATE_SALE.value: "Estate sale",
+    SourceIdentity.OTHER.value: "Somewhere else",
+}
 USD = "USD"
 
 
@@ -74,9 +84,18 @@ class ProspectRecord:
     updated_at: str
     decided_at: str | None  # when it was passed on or bought
 
+    @property
+    def research_key(self) -> str:
+        """The name under which copies of its research are saved."""
+        return research_key(self.prospect_id)
+
     def opportunity(self) -> ManualOpportunity:
         """Return the prospect in the form that the deal calculations take."""
         return create_manual_opportunity(dict(self.fields))
+
+
+def research_key(prospect_id: str) -> str:
+    return f"manual:{prospect_id}"
 
 
 def parse_currency(value: str | None) -> str:
@@ -89,12 +108,12 @@ def parse_currency(value: str | None) -> str:
 
 def parse_source_url(value: str | None) -> str | None:
     """Return a link for the owner to open later. Flipper itself never requests it."""
-    text = clean_text(value, "source URL", MAX_URL_LENGTH)
+    text = clean_text(value, "link", MAX_URL_LENGTH)
     try:
         return validate_reference_url(text)
     except ValueError as exc:
         raise InventoryValidationError(
-            "source URL must start with https:// and contain no user name or password"
+            "the link must start with https:// and contain no user name or password"
         ) from exc
 
 
@@ -113,6 +132,8 @@ def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
     everywhere else, and the stored form always rebuilds the same opportunity.
     """
     form = {name: (fields.get(name) or "").strip() for name in PROSPECT_FIELDS}
+    if not form["source"]:
+        raise InventoryValidationError("say where you found it")
     try:
         category = normalize_category(form["category"]).slug
     except ValueError as exc:
@@ -197,6 +218,7 @@ def mark_bought(
     """Link a prospect to the item just created from it, inside the caller's transaction.
 
     The comparables move along, because from now on they are evidence of what the item is worth.
+    Saved copies of its research are linked to the item, to compare them with how it turns out.
     Their own dates stay as they were: nobody looked those prices up again. A reason for passing
     on it earlier no longer holds. The caller writes the history event for the new item.
     """
@@ -211,6 +233,11 @@ def mark_bought(
         """UPDATE market_comparables SET prospect_internal_id = NULL, inventory_internal_id = ?
         WHERE prospect_internal_id = ?""",
         (inventory_internal_id, prospect["internal_id"]),
+    )
+    connection.execute(
+        """UPDATE research_snapshots SET inventory_internal_id = ?
+        WHERE opportunity_identity = ? AND inventory_internal_id IS NULL""",
+        (inventory_internal_id, research_key(prospect["prospect_id"])),
     )
 
 
@@ -274,6 +301,15 @@ class Prospects:
     def get(self, prospect_id: str) -> ProspectRecord:
         with self._store.reading() as connection:
             return prospect_from(prospect_row(connection, prospect_id))
+
+    def bought_as(self, inventory_internal_id: int) -> ProspectRecord | None:
+        """Return the prospect that an item came from, if it came from one."""
+        with self._store.reading() as connection:
+            row = connection.execute(
+                f"{_PROSPECT_SELECT} WHERE prospects.inventory_internal_id = ?",
+                (inventory_internal_id,),
+            ).fetchone()
+        return None if row is None else prospect_from(row)
 
     def list(self, *, status: str | None = None) -> list[ProspectRecord]:
         """Return every prospect, or those with one status, newest first."""

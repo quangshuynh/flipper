@@ -97,7 +97,7 @@ def add_item(
             notes=item.notes,
             marketplace=item.marketplace,
             marketplace_item_id=item.marketplace_item_id,
-            summary=f"Added to inventory{f' from prospect {prospect}' if prospect else ''}",
+            summary=f"Added to inventory{f' from {prospect}' if prospect else ''}",
             subject_id=prospect,
         )
         write_purchase_costs(connection, internal_id, item.costs, at=at)

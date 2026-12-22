@@ -215,7 +215,8 @@ def test_a_bought_prospect_is_read_only(store, prospects, comparables, change):
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("source", "", "source must be"),
+        ("source", "", "say where you found it"),
+        ("source", "a friend", "source must be"),
         ("title", "  ", "title is required"),
         ("title", "x" * 301, "title must be at most 300"),
         ("category", "spaceships", "category must be"),
@@ -224,9 +225,9 @@ def test_a_bought_prospect_is_read_only(store, prospects, comparables, change):
         ("base_price", "1e999999", "asking price must be"),
         ("currency", "", "currency must be"),
         ("currency", "ÄÖÜ", "currency must be"),
-        ("source_url", "http://example.com/1", "source URL must"),
-        ("source_url", "https://name:secret@example.com/1", "source URL must"),
-        ("source_url", "https://[broken", "source URL must"),
+        ("source_url", "http://example.com/1", "the link must"),
+        ("source_url", "https://name:secret@example.com/1", "the link must"),
+        ("source_url", "https://[broken", "the link must"),
         ("condition", "mint", "condition must be"),
         ("inbound_shipping", "free", "inbound shipping must be"),
         ("notes", "x" * 2001, "notes must be at most 2000"),
@@ -274,6 +275,16 @@ def test_only_a_purchase_marks_a_prospect_as_bought(prospects):
         with pytest.raises(InventoryValidationError, match="^status must be watching or passed"):
             prospects.set_status("P0001", status)
     assert prospects.get("P0001") == created
+
+
+def test_an_item_knows_the_prospect_it_came_from(store, prospects):
+    prospects.create(FORM)
+    other = add_item(store)
+    with store.transaction() as connection:
+        buy(store, connection)
+    bought = store.get("Q0002")
+    assert prospects.bought_as(bought.internal_id).prospect_id == "P0001"
+    assert prospects.bought_as(other.internal_id) is None
 
 
 def test_prospects_are_listed_newest_first_and_by_status(prospects):
@@ -375,7 +386,7 @@ def test_an_amount_adjustment_is_exact(text, cents):
         ("condition", "mint", "condition must be"),
         ("source", "x" * 101, "marketplace must be at most 100"),
         ("title", "x" * 301, "title must be at most 300"),
-        ("source_url", "http://example.com/1", "source URL must"),
+        ("source_url", "http://example.com/1", "the link must"),
         ("notes", "x" * 1001, "notes must be at most 1000"),
         ("adjustment_percent", "ten", "percentage adjustment must be a percentage"),
         ("adjustment_percent", "7.125", "percentage adjustment must have at most two"),

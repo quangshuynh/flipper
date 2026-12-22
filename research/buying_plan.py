@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 from functools import cached_property
@@ -20,13 +21,23 @@ from math import ceil
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from deals.analysis import ASSUMPTION_NAMES, analyze_trip, expected_sale_time
-from deals.models import SourceIdentity
+from deals.analysis import (
+    ASSUMPTION_NAMES,
+    analyze_deal,
+    analyze_trip,
+    expected_sale_time,
+    score_deal,
+)
+from deals.models import CostComponent, SourceIdentity, TimeToSale
+from deals.scoring import DealScore
+from deals.travel import TripEstimate
 from inventory.amounts import format_percent, parse_percent, parse_usd
 from inventory.errors import InventoryValidationError
 from marketplace.fee_profiles import FeeProfile, profile_in
 from marketplace.pricing import HIGHEST_TARGET_RETURN, PricingInputs, write_pricing
+from research.evidence import ComparableRecord, evidence_set
 from research.prospects import (
+    BOUGHT,
     USD,
     ProspectRecord,
     prospect_from,
@@ -145,11 +156,20 @@ class BuyingPlan:
     def expected_cents(self) -> int | None:
         return self._cents("expected_resale")
 
+    @cached_property
+    def _trip(self) -> tuple[CostComponent, TripEstimate | None]:
+        return analyze_trip(self.inputs.assumptions, self.currency)
+
+    @property
+    def trip(self) -> TripEstimate | None:
+        """The trip worked out from its parts, or ``None`` when no part was entered."""
+        return self._trip[1]
+
     @property
     def trip_cents(self) -> int | None:
-        """The trip, rounded up to a whole cent because gas can cost fractions of one."""
-        cost, _ = analyze_trip(self.inputs.assumptions, self.currency)
-        return None if cost.money is None else ceil(cost.money.amount * 100)
+        """What the trip costs, rounded up to a whole cent because gas can cost fractions."""
+        cost = self._trip[0].money
+        return None if cost is None else ceil(cost.amount * 100)
 
     @property
     def buying_costs(self) -> tuple[tuple[str, int | None], ...]:
@@ -180,6 +200,19 @@ class BuyingPlan:
             other_costs_cents=self._cents("other_selling_cost"),
             buyer_tax_bps=None if self.profile is None else self.profile.facts.buyer_tax_bps,
         )
+
+    @property
+    def sale_time(self) -> TimeToSale | None:
+        """How many days the owner expects it to take until it sells."""
+        return expected_sale_time(self.inputs.assumptions)
+
+    def daily_profit(self, outcome: PurchaseOutcome) -> tuple[Decimal, Decimal] | None:
+        """The profit per day if it sells as slowly, and as quickly, as the owner expects."""
+        days = self.sale_time
+        if days is None or outcome.profit_cents is None:
+            return None
+        profit = Decimal(outcome.profit_cents).scaleb(-2)
+        return profit / days.maximum_days, profit / days.minimum_days
 
     @cached_property
     def missing(self) -> tuple[str, ...]:
@@ -253,6 +286,12 @@ class BuyingPlan:
             fees = None if estimate is None else estimate.total_fees_cents
             values["selling_fees"] = _plain(fees)
         return values
+
+    def deal_score(self, records: Sequence[ComparableRecord], *, as_of: date) -> DealScore:
+        """Score the asking price against the prices found for it and against this plan."""
+        source = self.prospect.opportunity()
+        evaluation, _ = analyze_deal(source.opportunity, source.inbound_shipping, self.deal_values)
+        return score_deal(source.opportunity, evaluation, evidence_set(records, as_of=as_of))
 
 
 def _in_cents(text: str) -> int | None:
@@ -352,6 +391,7 @@ def _plan_in(connection: sqlite3.Connection, prospect: ProspectRecord) -> Buying
         inputs = _read(row)
     else:
         inputs = BuyingInputs(_starting_assumptions(prospect))
+    if row is None and prospect.status != BOUGHT:
         last = connection.execute(
             """SELECT prospect_plans.*, prospects.prospect_id, prospects.fields_json
             FROM prospect_plans

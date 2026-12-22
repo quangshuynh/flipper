@@ -117,7 +117,7 @@ def test_buying_a_prospect_links_it_and_moves_its_research(store):
     ]
     [event] = ItemHistory(store).list(record.inventory_id)
     assert (event.summary, event.subject_id) == (
-        "Added to inventory from prospect P0001",
+        "Added to inventory from P0001",
         "P0001",
     )
 
