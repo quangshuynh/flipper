@@ -34,14 +34,17 @@ def archive_reason_label(reason: str | None) -> str:
 
 
 def archive_item(
-    store: InventoryStore, inventory_id: str, *, reason: str, note: str = ""
+    store: InventoryStore, inventory_id: str, *, reason: str, note: str | None = None
 ) -> InventoryRecord:
-    """Archive an item, or record why an already archived one left stock."""
+    """Archive an item, or correct why an archived one left stock.
+
+    Without a ``note``, an archived item keeps the one it has.
+    """
     if reason not in ARCHIVE_REASONS:
         raise InventoryValidationError(
             f"archive reason must be one of: {', '.join(ARCHIVE_REASONS)}"
         )
-    text = clean_text(note, "note", 500)
+    text = None if note is None else clean_text(note, "note", 500)
     with store.transaction() as connection:
         item = store.item_row(connection, inventory_id)
         at = store.now()
@@ -51,6 +54,8 @@ def archive_item(
             "SELECT reason, note FROM item_archives WHERE inventory_internal_id = ?",
             (item["internal_id"],),
         ).fetchone()
+        if text is None:
+            text = "" if previous is None else previous["note"]
         connection.execute(
             """INSERT INTO item_archives (inventory_internal_id, archived_at, reason, note)
             VALUES (?, ?, ?, ?)
@@ -75,4 +80,11 @@ def archive_item(
 
 def bring_back(store: InventoryStore, inventory_id: str) -> InventoryRecord:
     """Return an archived item to stock. Its earlier archive reason stays in the history."""
-    return store.transition_status(inventory_id, "acquired")
+    with store.transaction() as connection:
+        item = store.item_row(connection, inventory_id)
+        if item["status"] in ("acquired", "listed"):
+            raise InventoryValidationError(
+                f"{item['inventory_id']} is {item['status']}, not archived"
+            )
+        store.transition_row(connection, item, "acquired")
+    return store.get(inventory_id)

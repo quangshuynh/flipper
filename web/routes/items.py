@@ -439,7 +439,7 @@ async def archive(request: Request, inventory_id: str):
             store,
             record.inventory_id,
             reason=fields.get("reason", ""),
-            note=fields.get("note", ""),
+            note=fields.get("note"),
         )
     except CORRECTABLE as exc:
         return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))

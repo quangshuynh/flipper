@@ -365,7 +365,7 @@ def test_an_item_relisted_by_an_older_version_can_be_put_right(store):
 def test_archive_reasons_survive_and_disappear_with_the_archive(store):
     archived = archive_item(store, "Q0001", reason="lost", note="Lost in the post")
     assert (archived.status, archived.archive_reason) == ("archived", "lost")
-    corrected = archive_item(store, "Q0001", reason="kept")
+    corrected = archive_item(store, "Q0001", reason="kept", note="")
     assert (corrected.archive_reason, corrected.archive_note) == ("kept", "")
     assert corrected.archived_at == archived.archived_at
 
@@ -375,6 +375,32 @@ def test_archive_reasons_survive_and_disappear_with_the_archive(store):
     assert kinds == ["status", "archived", "archived", "added"]
     with pytest.raises(InventoryValidationError, match="archive reason must be one of"):
         archive_item(store, "Q0001", reason="gone")
+
+
+def test_correcting_only_the_reason_keeps_the_note(store):
+    archive_item(store, "Q0001", reason="lost", note="Lost in the post")
+    corrected = archive_item(store, "Q0001", reason="disposed")
+    assert (corrected.archive_reason, corrected.archive_note) == ("disposed", "Lost in the post")
+    summary = ItemHistory(store).list("Q0001")[0].summary
+    assert summary == "Archived: Thrown away or recycled (Lost in the post)"
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        ("acquired", "Q0001 is acquired, not archived"),
+        ("listed", "Q0001 is listed, not archived"),
+        ("sold", "Q0001 was sold as S000001; void that sale"),
+    ],
+)
+def test_only_an_archived_item_can_be_brought_back(store, status, message):
+    if status == "listed":
+        store.transition_status("Q0001", "listed")
+    elif status == "sold":
+        ManualSales(store).record("Q0001", LOCAL)
+    with pytest.raises(InventoryValidationError, match=message):
+        bring_back(store, "Q0001")
+    assert store.get("Q0001").status == status
 
 
 def test_capital_counts_everything_paid_for_what_is_in_stock(store):
