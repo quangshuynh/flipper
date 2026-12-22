@@ -41,6 +41,7 @@ from deals.models import (
 )
 from deals.travel import trip_from_values
 from deals.scoring import calculate_deal_score
+from demo import cli as demo_cli
 from ebay.finance_reconciliation import (
     FinanceMatchStatus,
     reconcile_finance_transactions,
@@ -699,6 +700,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup_fingerprint.add_argument(
         "database_path", nargs="?", help="database file (default: configured database)"
     )
+    demo_cli.add_commands(commands)
     return parser
 
 
@@ -1696,6 +1698,8 @@ def main(argv: list[str] | None = None) -> int:
     except StorageConfigurationError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    if hasattr(args, "handler"):
+        return args.handler(args)
     if args.command == "acquire":
         return run_acquisition_command(args)
     if args.command == "deals":
