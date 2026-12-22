@@ -240,6 +240,34 @@ def test_costs_are_completed_together_or_not_at_all(store):
     assert len(store.list_sale_costs(sale.sale_id)) == 1
 
 
+def test_a_refund_and_other_costs_can_be_part_of_the_same_step(store):
+    sale = _sell(store)
+    costs = {"fees": "", "refund": "15", "other_costs": "0"}
+    add_selling_costs(store, sale.sale_id, parse_selling_costs(costs))
+
+    recorded = store.list_sale_costs(sale.sale_id)
+    assert [(cost.category, cost.amount) for cost in recorded] == [("refund", 15)]
+    assert store.reconciliation_status(sale.sale_id)[1] == ("fees", "shipping")
+    for name, label in (("refund", "refund"), ("other_costs", "other costs")):
+        with pytest.raises(InventoryValidationError, match=f"^{label}: already confirmed"):
+            add_selling_costs(store, sale.sale_id, parse_selling_costs({name: "15"}))
+        with pytest.raises(InventoryValidationError, match=f"^{label} must be a dollar amount"):
+            parse_selling_costs({name: "some"})
+    assert store.list_sale_costs(sale.sale_id) == recorded
+
+
+def test_nothing_else_leaves_room_for_the_refund_that_was_named(store):
+    sale = _sell(store, costs={**ALL_KNOWN, "refund": "15"})
+    row, receipt = _receipt(store, sale.sale_id)
+    assert _amounts(receipt.selling) == {
+        "Marketplace fees": Decimal("-30.30"),
+        "Shipping you paid": Decimal("-5.47"),
+        "Refunds": -15,
+        "Other costs and credits": 0,
+    }
+    assert row.unknown_costs == ()
+
+
 def test_costs_need_a_sale_that_counts_and_is_in_dollars(store):
     foreign = _import(store, currency="EUR")
     with pytest.raises(InventoryValidationError, match="was paid in EUR"):

@@ -18,12 +18,20 @@ from typing import TYPE_CHECKING
 from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
+from inventory.store import CATEGORY_OF_COST
 from marketplace.channels import channel_key, channel_label
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore, SaleRecord
 
 SALE_NOTE_MAX = 500
+# What messages call an amount that the seller enters for each kind of cost.
+_COST_NAMES = {
+    "marketplace_fee": "marketplace fees",
+    "shipping_cost": "shipping you paid",
+    "refund": "refund",
+    "other_adjustment": "other costs",
+}
 
 
 @dataclass(frozen=True)
@@ -43,20 +51,30 @@ class SaleFacts:
 
 @dataclass(frozen=True)
 class SellingCosts:
-    """Costs already known when the sale is recorded. ``None`` is unknown, 0 is none."""
+    """What the seller knows about the cost of selling. ``None`` is unknown, 0 is none."""
 
     fees_cents: int | None = None
     shipping_cents: int | None = None
-    nothing_else: bool = False
+    nothing_else: bool = False  # no refund and no other cost, beyond the ones named here
+    refund_cents: int | None = None
+    other_cents: int | None = None
+
+    @property
+    def amounts(self) -> dict[str, int | None]:
+        """Every amount under the kind of cost that it is stored as."""
+        return {
+            "marketplace_fee": self.fees_cents,
+            "shipping_cost": self.shipping_cents,
+            "refund": self.refund_cents,
+            "other_adjustment": self.other_cents,
+        }
 
     @property
     def reviewed(self) -> frozenset[str]:
         """Reconciliation categories the seller has answered, including an explicit zero."""
-        answered = set()
-        if self.fees_cents is not None:
-            answered.add("fees")
-        if self.shipping_cents is not None:
-            answered.add("shipping")
+        answered = {
+            CATEGORY_OF_COST[kind] for kind, cents in self.amounts.items() if cents is not None
+        }
         if self.nothing_else:
             answered |= {"refunds", "adjustments"}
         return frozenset(answered)
@@ -85,10 +103,13 @@ def parse_sale_facts(fields: Mapping[str, str], *, now: str | None = None) -> Sa
 
 
 def parse_selling_costs(fields: Mapping[str, str]) -> SellingCosts:
+    """Build selling costs from form or command-line text."""
     return SellingCosts(
-        fees_cents=parse_usd(fields.get("fees"), "marketplace fees"),
-        shipping_cents=parse_usd(fields.get("shipping_cost"), "shipping you paid"),
+        fees_cents=parse_usd(fields.get("fees"), _COST_NAMES["marketplace_fee"]),
+        shipping_cents=parse_usd(fields.get("shipping_cost"), _COST_NAMES["shipping_cost"]),
         nothing_else=fields.get("nothing_else") == "yes",
+        refund_cents=parse_usd(fields.get("refund"), _COST_NAMES["refund"]),
+        other_cents=parse_usd(fields.get("other_costs"), _COST_NAMES["other_adjustment"]),
     )
 
 
@@ -113,12 +134,9 @@ def check_order(item: sqlite3.Row, sold_on: str) -> None:
 def _write_costs(
     store: InventoryStore, connection: sqlite3.Connection, sale: SaleRecord, costs: SellingCosts
 ) -> None:
-    for category, cents in (
-        ("marketplace_fee", costs.fees_cents),
-        ("shipping_cost", costs.shipping_cents),
-    ):
+    for kind, cents in costs.amounts.items():
         if cents:
-            store.write_sale_cost(connection, sale, category=category, amount=_usd(cents))
+            store.write_sale_cost(connection, sale, category=kind, amount=_usd(cents))
 
 
 def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) -> SaleRecord:
@@ -143,13 +161,11 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
                 f"{sale.sale_id} was paid in {sale.currency}; enter each cost in that currency"
             )
         complete = store.confirmed_categories(connection, sale.internal_id)
-        for name, category, cents in (
-            ("marketplace fees", "fees", costs.fees_cents),
-            ("shipping you paid", "shipping", costs.shipping_cents),
-        ):
-            if cents and category in complete:
+        for kind, cents in costs.amounts.items():
+            if cents and CATEGORY_OF_COST[kind] in complete:
                 raise InventoryValidationError(
-                    f"{name}: already confirmed for {sale.sale_id}, so nothing was changed"
+                    f"{_COST_NAMES[kind]}: already confirmed for {sale.sale_id}, "
+                    "so nothing was changed"
                 )
         _write_costs(store, connection, sale, costs)
         store.review(connection, sale, costs.reviewed, confirmed=True)
