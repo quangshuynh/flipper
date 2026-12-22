@@ -3,8 +3,7 @@
 {% import "partials/forms.html" as f with context %}
 {% import "partials/sale_receipt.html" as r %}
 {% set page = '/sales/' ~ sale.sale_id %}
-{% set state = 'voided' if sale.voided else 'returned' if sale.returned else 'provisional' if row.unknown_costs and not row.missing_categories else row.reconciliation_state %}
-{% block state %}<span class="badge {{ state }}">{{ state|replace('_', ' ') }}</span>{% endblock %}
+{% block state %}{{ r.kind_of_result(row) }}{% endblock %}
 {% block actions %}<a class="button secondary" href="/inventory/{{ sale.inventory_id }}">Open {{ sale.inventory_id }}</a>{% endblock %}
 {# Messages about the costs stand with the costs, because that is where the page opens. #}
 {% block notices %}{% if not editing %}{{ super() }}{% endif %}{% endblock %}

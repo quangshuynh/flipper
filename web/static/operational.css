@@ -353,6 +353,10 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(max-width:1280px){.report :is(th,td){padding-inline:.6rem}}
 @media(max-width:1060px){.report :where(.table-rows) :is(th,td){padding-inline:.35rem}}
 @media(max-width:1200px){.two-col.recent{grid-template-columns:minmax(0,1fr)}}
+/* Seven columns fit beside the navigation once they stand closer together */
+.table-wrap .sales{min-width:0}
+@media(min-width:701px) and (max-width:1340px){.sales :is(th,td){padding-inline:.6rem}}
+@media(min-width:701px) and (max-width:1100px){.sales :is(th,td){padding-inline:.35rem;font-size:.86rem}.sales :is(th,td):first-child{padding-left:.9rem}.sales thead th{font-size:.68rem}}
 @media(max-width:800px),(min-width:901px) and (max-width:1060px){.report>.figures.in-pairs{grid-template-columns:1fr 1fr}.report>.figures.has-side{grid-template-columns:repeat(3,minmax(0,1fr))}.report>.has-side>a:first-child{display:flex;grid-column:1/-1;align-items:baseline;justify-content:space-between;padding-block:.8rem}}
 @media(min-width:901px) and (max-width:1060px){.report :is(td,tbody th,tfoot th){font-size:.86rem}.report :where(.months) :is(th,td){padding-inline:.4rem}.months small{white-space:normal}}
 @media(min-width:701px) and (max-width:1340px){.is-long~.table-wrap :is(th,td){padding-inline:.6rem}}

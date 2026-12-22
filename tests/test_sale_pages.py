@@ -1,12 +1,14 @@
 """What a sale earned: how it adds up, and correcting it in the browser."""
 
+import html
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from itertools import product
 
 import pytest
 
-from inventory.costs import CostLedger, PurchaseCosts
+from inventory.costs import CostLedger, PurchaseCosts, parse_purchase_costs
 from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore
@@ -265,8 +267,56 @@ def test_the_list_names_the_item_and_shows_what_is_unknown(browser, store):
 
     assert "RTX 4080 &lt;Founders&gt;" in page.text
     assert text.index("RTX 4080") < text.index("Ryzen 7 7700X S000001, Q0001, eBay")
-    assert "2026-05-20 USD 205.00 USD -35.77 USD 132.00 USD 37.23 realized, 18.2% margin" in text
-    assert "USD -18.00 some costs unknown USD 132.00 USD 55.00 provisional" in text
+    assert "2026-05-20 USD 205.00 USD 35.77 USD 132.00 USD 37.23 18.2% margin realized" in text
+    # A cost that is still unknown makes the costs bigger and the profit smaller.
+    assert "USD 205.00 USD 18.00 at least USD 132.00 at most USD 55.00 26.8% margin" in text
+    assert "26.8% margin provisional 3 costs unknown" in text
+
+
+def test_the_list_says_what_kind_of_result_a_sale_has(browser, store):
+    _sell(store, "Untaxed", costs=ALL_KNOWN)
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="132", all_in=False, tax="", shipping="0")
+    )
+    _sell(store, "Lost money", costs=ALL_KNOWN)
+    CostLedger(store).set_purchase_costs(
+        "Q0002", parse_purchase_costs(price="300", all_in=False, tax="", shipping="0")
+    )
+    _sell(store, "Unpriced", costs=ALL_KNOWN)
+    CostLedger(store).set_purchase_costs("Q0003", PurchaseCosts(None))
+    credited = _sell(store, "Credited", costs={"fees": "0", "shipping_cost": "0"})
+    store.add_sale_cost(
+        credited.sale_id, category="other_adjustment", amount=Decimal("4"), effect="increase"
+    )
+    rows = browser.get("/sales").text.partition("<tbody>")[2].split("</tr>")[:4]
+    credited, unpriced, lost, untaxed = (
+        " ".join(html.unescape(re.sub(r"<[^>]+>", " ", row)).split()) for row in rows
+    )
+
+    assert "USD 132.00 at least at most USD 37.23 18.2% margin" in untaxed
+    assert untaxed.endswith("provisional purchase tax unknown")
+    # 205.00 - 35.77 - 300.00 = -130.77, and the tax comes on top of it.
+    assert "USD 300.00 at least a loss of at least USD 130.77" in lost
+    assert "Unknown Unknown no result purchase price unknown" in unpriced
+    assert "USD 4.00 credit some costs unknown" in credited
+
+
+def test_a_sale_has_the_same_word_for_its_result_in_the_list_and_on_its_page(browser, store):
+    _sell(store, "Final", costs=ALL_KNOWN)
+    _sell(store, "Open")
+    _sell(store, "Unpriced", costs=ALL_KNOWN)
+    CostLedger(store).set_purchase_costs("Q0003", PurchaseCosts(None))
+    back = _sell(store, "Back", costs=ALL_KNOWN)
+    SaleCorrections(store).record_return(
+        back.sale_id, parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    rows = browser.get("/sales").text.partition("<tbody>")[2].split("</tr>")[:4]
+    words = ["realized", "provisional", "no result", "returned"]
+    for number, (word, row) in enumerate(zip(words, reversed(rows)), 1):
+        badge = f'">{word}</span>'
+        page = browser.get(f"/sales/S{number:06}").text
+        assert f"S{number:06}" in row
+        assert (row.count(badge), page.count(badge)) == (1, 1)
 
 
 @pytest.mark.parametrize(

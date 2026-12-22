@@ -47,6 +47,7 @@ from web.context import (
 )
 from web.item_page import CORRECTABLE, explain
 from web.price_ladder import expected_fees
+from web.results_summary import at_most
 from web.sale_receipt import SaleReceipt, sale_receipt
 
 router = APIRouter()
@@ -99,6 +100,7 @@ def sales_page(request: Request, state: str = ""):
         titles={item.internal_id: item.title for item in store.list()},
         states=STATES.items(),
         state=state,
+        at_most=at_most,
     )
 
 

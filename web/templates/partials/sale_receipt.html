@@ -2,6 +2,9 @@
    it. A cost that is not known yet says so instead of showing a zero. #}
 {% import "partials/values.html" as v %}
 
+{# What kind of result a sale has, in one word. The list and the page of a sale both use it. #}
+{% macro kind_of_result(row) %}{% set word = 'voided' if row.sale.voided else 'returned' if row.sale.returned else 'no result' if row.economics is none else row.profit_state %}<span class="badge {{ {'realized': 'fully_reconciled', 'no result': 'unknown'}.get(word, word) }}">{{ word }}</span>{% endmacro %}
+
 {% macro lines(entries, currency) %}{% for line in entries %}<div><dt>{{ line.label }}{% if line.amount is not none and line.confirmed is false %} <small>so far</small>{% endif %}</dt><dd>{% if line.amount is none %}{{ v.unknown() }}{% else %}{{ line.amount|money(currency) }}{% endif %}</dd></div>{% endfor %}{% endmacro %}
 
 {% macro receipt(row, sums) %}

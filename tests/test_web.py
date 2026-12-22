@@ -509,8 +509,8 @@ def test_sales_states_components_missing_categories_and_months(monkeypatch, tmp_
     complete_detail = client.get(f"/sales/{complete.sale_id}")
     insights = client.get("/insights")
 
-    assert "incomplete" in listing.text
-    assert "fully reconciled" in listing.text
+    assert ">provisional</span><small>4 costs unknown</small>" in listing.text
+    assert ">realized</span>" in listing.text
     assert "USD 66.50" in detail.text
     assert "marketplace fees, shipping you paid, refunds, other costs and credits" in detail.text
     assert "C000001, recorded by you" in detail.text

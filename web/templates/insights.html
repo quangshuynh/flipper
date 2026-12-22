@@ -28,8 +28,6 @@
 <td data-label="Median time to sell">{% if group.median_holding_days is not none %}{{ days(group.median_holding_days) }}{% if group.holding_days_count < group.completed_count %}<small>from {{ sales_of(group.holding_days_count) }}</small>{% endif %}{% elif group.completed_count %}{{ v.unknown() }}{% endif %}</td>
 </tr>{% endfor %}</tbody></table></div></section>{% endmacro %}
 
-{% macro partly(amount, known, currency='USD') %}{% if amount is none or (amount == 0 and not known) %}{{ v.unknown() }}{% else %}<span class="nowrap">{{ amount|money(currency) }}</span>{% if not known %}<small>at least</small>{% endif %}{% endif %}{% endmacro %}
-
 {% block content %}
 {% if not any_items %}
 <section class="panel empty"><h2>Nothing to look back on yet</h2><p>This page shows what your stock is worth and what each month earned. It fills up as you add items and record sales.</p><div class="form-actions centered"><a class="button accent" href="/inventory/new">Add an item</a></div></section>
@@ -79,8 +77,8 @@
 <th scope="row">{{ 'No result' if line.state == 'unavailable' else line.state|capitalize }}</th>
 <td data-label="Sales">{{ line.sale_count }}</td>
 <td class="nowrap" data-label="Buyers paid">{{ line.gross|money(line.currency) }}</td>
-<td data-label="Items cost">{{ partly(line.item_costs_usd, line.item_costs_known) }}</td>
-<td data-label="Selling costs">{{ partly(line.selling_costs, line.selling_costs_known, line.currency) }}{% if line.credits %}<small>{{ line.credits|money(line.currency) }} credited back</small>{% endif %}</td>
+<td data-label="Items cost">{{ v.partly(line.item_costs_usd, line.item_costs_known) }}</td>
+<td data-label="Selling costs">{{ v.partly(line.selling_costs, line.selling_costs_known, line.currency) }}{% if line.credits %}<small>{{ line.credits|money(line.currency) }} credited back</small>{% endif %}</td>
 <td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else 'no purchase price' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ at_most(line.profit) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
 <td data-label="Margin">{% if line.margin is not none %}{{ line.margin|percent }}{% if line.state == 'provisional' %}<small>{{ 'at most' if line.margin >= 0 else 'or lower' }}</small>{% endif %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 <p class="muted">What an item cost includes the tax, shipping, repairs, and trips recorded for it.{% if sold.returned_count %} A sale that came back is counted here with what its buyer paid, and the refund is one of its selling costs.{% endif %}</p></section>

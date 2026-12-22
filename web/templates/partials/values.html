@@ -6,6 +6,9 @@
 
 {% macro cents(amount, missing='Unknown') %}{% if amount is none %}{{ unknown(missing) }}{% else %}{{ amount|cents }}{% endif %}{% endmacro %}
 
+{# What is known of an amount. While a part of it is missing, it can only be more. #}
+{% macro partly(amount, known, currency='USD') %}{% if amount is none or (amount == 0 and not known) %}{{ unknown() }}{% else %}<span class="nowrap">{{ amount|money(currency) }}</span>{% if not known %}<small>at least</small>{% endif %}{% endif %}{% endmacro %}
+
 {# A result can be a gain or a loss. The word says which, so color is never the only sign. #}
 {% macro result(amount, gain='profit', loss='loss') %}{% if amount is none %}{{ unknown() }}{% elif amount < 0 %}<span class="money-loss">{{ (-amount)|money }} {{ loss }}</span>{% elif amount == 0 %}Breaks even{% else %}<span class="money-profit">{{ amount|money }} {{ gain }}</span>{% endif %}{% endmacro %}
 
