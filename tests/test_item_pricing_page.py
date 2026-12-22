@@ -360,6 +360,10 @@ def test_an_item_nobody_priced_has_nothing_to_show_yet(browser, store):
 # Fee profiles
 
 
+def test_the_settings_lead_to_the_selling_fees(browser):
+    assert 'href="/settings/fees"' in browser.get("/settings").text
+
+
 def test_published_fees_name_their_source_and_can_be_added_once(browser, store):
     page = browser.get("/settings/fees")
     assert "None yet. Start with published fees below, or enter your own." in _text(page)

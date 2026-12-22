@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <section class="panel"><h2>Your data</h2><p>Back up your records, download them in open formats, or check that your books add up.</p><a class="button secondary" href="/settings/data">Open your data</a></section>
+<section class="panel"><h2>Selling fees</h2><p>What each marketplace takes from a sale. Flipper uses these fees to estimate what a price would leave you and what to pay at most.</p><a class="button secondary" href="/settings/fees">Open selling fees</a></section>
 <section class="panel"><h2>eBay seller integration</h2><dl class="detail-list">
 <div><dt>Environment</dt><dd>{{ ebay.environment|title }}</dd></div>
 <div><dt>Configuration</dt><dd>{{ 'Complete' if ebay.configured else 'Incomplete — missing seller client configuration' }}</dd></div>
