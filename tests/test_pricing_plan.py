@@ -226,7 +226,8 @@ def test_a_removed_profile_cannot_be_chosen_and_nothing_is_saved(store, pricing)
         PricingInputs(),
         OWN_FEES,
         PricingInputs(buyer_shipping_cents=None, other_costs_cents=None),
-        PricingInputs(25000, 21050, 3, 1360, 40, 1200, 950, 125, 4000, 2550),
+        PricingInputs(25000, 21050, 3, None, None, 1200, 950, 125, 4000, 2550),
+        PricingInputs(25000, 21050, None, 1360, 40, 1200, 950, 125, 4000, 2550),
         PricingInputs(0, 0, None, 0, 0, 0, 0, 0, 0, 0),
     ],
 )
@@ -254,6 +255,25 @@ def test_unusable_pricing_text_is_refused_by_name(fields, message):
         parse_pricing(fields)
 
 
-def test_own_fees_may_stay_incomplete_while_a_profile_is_chosen():
-    inputs = parse_pricing({"fee_profile": "2", "fee_rate_percent": "13.25"})
-    assert (inputs.fee_profile_id, inputs.own_rate_bps, inputs.own_fixed_cents) == (2, 1325, None)
+@pytest.mark.parametrize("own", [{"fee_rate_percent": "13.25"}, {"fixed_fee": "1"}])
+def test_a_chosen_profile_replaces_fees_that_were_typed_for_the_item(own):
+    inputs = parse_pricing(own | {"fee_profile": "2"})
+    assert (inputs.fee_profile_id, inputs.own_rate_bps, inputs.own_fixed_cents) == (2, None, None)
+
+
+def test_removing_a_profile_does_not_bring_back_an_older_rate(store, pricing):
+    profiles = FeeProfiles(store)
+    ebay = profiles.from_preset("ebay_no_store")
+    form = {
+        "asking_price": "100",
+        "fee_rate_percent": "5",
+        "fixed_fee": "1",
+        "shipping_cost": "0",
+        "buyer_shipping": "0",
+        "other_costs": "0",
+    }
+    pricing.save("Q0001", parse_pricing(form))
+    assert pricing.plan("Q0001").asking.estimate.total_fees_cents == 6_00
+    pricing.save("Q0001", parse_pricing(form | {"fee_profile": str(ebay.internal_id)}))
+    profiles.delete(ebay.internal_id)
+    assert pricing.plan("Q0001").missing == ("selling fees",)

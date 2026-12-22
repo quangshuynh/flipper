@@ -218,6 +218,10 @@ def parse_pricing(fields: Mapping[str, str]) -> PricingInputs:
         raise InventoryValidationError(
             "enter both the fee rate and the fixed fee, with 0 where there is none"
         )
+    if chosen:
+        # The profile replaces a rate that was typed for this item. Kept, that rate would silently
+        # count again as soon as the profile is removed.
+        rate = amounts["own_fixed_cents"] = None
     return PricingInputs(
         **amounts,
         fee_profile_id=int(chosen) if chosen else None,
