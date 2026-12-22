@@ -1,9 +1,14 @@
 # Generalized deal intelligence
 
-Flipper's deal core compares opportunity economics without pretending that nominal profit is the
-only useful dimension. It is source-neutral, ephemeral, and separate from acquired inventory and
-realized sale accounting. Representing a category or source does not mean an integration or pricing
-model exists for it.
+This page explains how Flipper works out a deal before you buy: a [possible
+purchase](../guides/possible-purchases.md), a listing from the [eBay
+search](../guides/ebay-discovery.md), or one that you type into the command line. They all use the
+same calculation. It shows more than the profit, because the profit alone does not say how much
+money a deal ties up, for how long, and how sure the numbers are.
+
+What you expect here stays separate from your inventory and from the results of your sales. That a
+category or a marketplace has a name here does not mean that Flipper is connected to it or knows its
+prices.
 
 ## Model layers
 
@@ -11,13 +16,14 @@ model exists for it.
 2. Source and category normalization produce a `DealOpportunity`.
 3. Exact inputs produce `DealEconomics`.
 4. Liquidity, confidence, and risk evidence add context.
-5. Evaluation exposes economics and evidence; Deal Score v1 summarizes only opportunities that
-   meet its explicit evidence requirements. Comparison still preserves the underlying dimensions.
+5. Evaluation exposes economics and evidence; Deal Score v1 summarizes only opportunities that meet
+   its explicit evidence requirements. Comparison still preserves the underlying dimensions.
 
 The existing PC pipeline remains a specialization: its deterministic component parser, optional AI
 enrichment, heuristic pricing, and legacy score are unchanged. An adapter exposes known PC results
 as an Electronics opportunity. The first live adapter now maps active eBay Browse results into this
-model; other sources and generalized sold-market evidence are not implemented.
+model. For every other marketplace, you enter the listing yourself, and you always enter [sold
+prices](comparable-evidence.md) yourself.
 
 ## Categories and sources
 
@@ -44,8 +50,8 @@ Stable category slugs are separate from display labels:
 | `gift-cards-coupons` | Gift Cards & Coupons |
 | `specialty-services` | Specialty Services |
 
-Normalized source identities include eBay, Facebook Marketplace, Mercari, Craigslist, Estate Sale,
-Local, and Other. They are identifiers for future adapters, not claims of current support.
+Named sources are eBay, Facebook Marketplace, Mercari, Craigslist, estate sale, local seller, and
+somewhere else. They only say where you found something.
 
 ## Exact expected economics
 
@@ -80,9 +86,9 @@ assumptions. Round-trip miles, gallons, fuel cost, and total travel cost are Fli
 The total enters the existing landed-cost calculation exactly once.
 
 Intermediate Decimal values retain their precision. Currency display rounds to the normal two-place
-money presentation; the calculation does not round fuel or cost early. Gas price is manually entered,
-not live or verified. Missing MPG or another required fuel input leaves fuel and total travel cost
-unknown rather than treating fuel as free.
+money presentation; the calculation does not round fuel or cost early. Gas price is manually
+entered, not live or verified. Missing MPG or another required fuel input leaves fuel and total
+travel cost unknown rather than treating fuel as free.
 
 Travel time is sourcing-effort context. It is not time-to-sale and is not converted to wages or an
 opportunity cost. Flipper performs no geocoding, routing, traffic lookup, GPS tracking, gas-price
@@ -92,8 +98,9 @@ The older direct travel-cost input remains available as an alternative. It canno
 distance/MPG/gas/additional-expense components, preventing double-counting.
 
 Tax is only source- or user-supplied. Inbound and outbound shipping remain distinct. Fee amounts are
-explicit inputs rather than a universal marketplace percentage. Expected values never become
-realized accounting entries. A zero-cost opportunity has an explicit ROI state, never infinity.
+explicit inputs, or are worked out from [fees that you chose](../guides/pricing-and-fees.md) and can
+read. Expected values never become realized accounting entries. A zero-cost opportunity has an
+explicit ROI state, never infinity.
 
 ## Time, evidence, and risk
 
@@ -113,10 +120,10 @@ Deal Score is deterministic decision support from the evidence currently recorde
 purchase. The labels are: 1.0–2.9 Very unfavorable, 3.0–4.9 Weak, 5.0–6.9 Marginal / needs
 investigation, 7.0–8.9 Promising, and 9.0–10.0 Exceptional potential.
 
-A score is available only with a positive same-currency sold-comparable median and complete
-existing modeled economics: landed cost, positive expected net proceeds, and expected net profit.
-Active asking listings never substitute for sold evidence. Missing optional costs stay unknown and
-make economics incomplete; explicit zero and not-applicable remain distinct and usable.
+A score is available only with a positive same-currency sold-comparable median and complete existing
+modeled economics: landed cost, positive expected net proceeds, and expected net profit. Active
+asking listings never substitute for sold evidence. Missing optional costs stay unknown and make
+economics incomplete; explicit zero and not-applicable remain distinct and usable.
 
 ```text
 price discount = (sold median - asking price) / sold median
@@ -135,13 +142,15 @@ the economic component once. There is no automatic repair estimate. Target condi
 so it does not change the v1 score.
 
 Confidence is separate: Low, Medium, or High from sold-comparable count, sold-price dispersion
-`(maximum - minimum) / median`, and whether source condition is recorded. One comp can support a
-score but cannot establish dispersion, so a high score with Low confidence is possible. Condition
-completeness affects confidence only; Flipper does not interpret the text.
+`(maximum - minimum) / median`, and whether source condition is recorded. A condition that says
+"unknown" does not count as recorded. One comp can support a score but cannot establish dispersion,
+so a high score with Low confidence is possible. Condition completeness affects confidence only;
+Flipper does not interpret the text.
 
-Working pages use current ephemeral research. A saved research snapshot freezes the score,
-confidence, component explanations, algorithm version, or unavailable reasons in its immutable
-payload. Older snapshots are not backfilled. Realized outcome never changes the decision-time score.
+The page of a deal shows the score for what is recorded today. A [saved
+snapshot](../guides/research-history.md) freezes the score, the confidence, the explanations, and
+the version of the calculation, or the reasons why there was no score. Older snapshots are not
+filled in later, and the result of a sale never changes the score from the day of the decision.
 
 ## Comparison example
 
