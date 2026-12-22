@@ -380,7 +380,10 @@ def _export(build: Callable[[], bytes]) -> bytes:
         return build()
     except ExportError:
         raise
-    except (ArithmeticError, KeyError, ValueError, RuntimeError, sqlite3.Error) as exc:
+    except (ArithmeticError, TypeError) as exc:
+        # Text where a number belongs, which only another program can have written.
+        raise ExportError("export failed: a recorded amount is not a number") from exc
+    except (KeyError, ValueError, RuntimeError, sqlite3.Error) as exc:
         raise ExportError(f"export failed: {exc}") from exc
 
 

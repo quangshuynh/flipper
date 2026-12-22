@@ -923,6 +923,14 @@ def test_a_database_that_cannot_be_exported_is_refused(database, tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+def test_an_amount_that_is_not_a_number_is_refused(database, scratch):
+    damage = "UPDATE sale_costs SET amount_scale = 'x'"
+    _run(database, [("PRAGMA ignore_check_constraints = ON", ()), (damage, ())])
+    with pytest.raises(ExportError, match="a recorded amount is not a number"):
+        portable_bytes(database, now=NOW)
+    assert list(scratch.iterdir()) == []
+
+
 def test_a_damaged_database_is_refused_and_no_copy_of_it_stays(database, tmp_path, scratch):
     _run(database, [("CREATE INDEX by_rate ON loans (rate)", ())])
     intact = database.read_bytes()

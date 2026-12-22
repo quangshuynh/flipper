@@ -3,6 +3,7 @@
 import csv
 import io
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -479,6 +480,18 @@ def test_mismatched_component_currency_fails_instead_of_mixing(ledger, monkeypat
     monkeypatch.setattr(InventoryStore, "list_all_sale_costs", foreign_costs)
 
     with pytest.raises(ExportError):
+        export_sales_csv(store)
+
+
+@pytest.mark.parametrize(
+    "damage", ["amount_scale = 'x'", "amount_minor = 'many'"], ids=["scale", "amount"]
+)
+def test_an_amount_that_is_not_a_number_is_named_as_the_reason(ledger, damage):
+    database, store = ledger
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute(f"UPDATE sale_costs SET {damage}")
+    with pytest.raises(ExportError, match="^export failed: a recorded amount is not a number$"):
         export_sales_csv(store)
 
 

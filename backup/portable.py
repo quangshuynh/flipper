@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import base64
 import csv
-import gc
 import hashlib
 import io
 import json
@@ -428,10 +427,6 @@ def _spreadsheets(copy: Path) -> tuple[bytes, bytes]:
         return export_inventory_csv(store), export_sales_csv(store)
     except CsvExportError as exc:
         raise ExportError(str(exc)) from exc
-    finally:
-        # The store leaves the connections it reads with to the garbage collector, and Windows
-        # cannot delete the copy while one of them is still open.
-        gc.collect()
 
 
 # Attachments
