@@ -139,14 +139,8 @@ def _category_match(opportunity: DealOpportunity) -> EvidenceLevel | None:
     return None
 
 
-def assumption_components(
-    values: Mapping[str, str], currency: str, trip: TripEstimate | None
-) -> dict[str, CostComponent]:
+def assumption_components(values: Mapping[str, str], currency: str) -> dict[str, CostComponent]:
     """Every assumed amount under its own name, to keep with a saved copy of the research."""
     components = {name: _estimated(values.get(name, ""), currency) for name in _COST_NAMES}
-    components["travel_cost"] = (
-        trip.total_travel_cost
-        if trip is not None
-        else _estimated(values.get("travel_cost", ""), currency)
-    )
+    components["travel_cost"], _ = analyze_trip(values, currency)
     return components

@@ -1,0 +1,85 @@
+"""One deal worked out from typed assumptions."""
+
+from decimal import Decimal
+
+import pytest
+
+from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components
+from deals.manual import create_manual_opportunity
+from deals.models import AmountStatus
+
+OPPORTUNITY = {
+    "source": "facebook-marketplace",
+    "title": "RTX 4080",
+    "category": "electronics",
+    "base_price": "500",
+    "currency": "USD",
+    "condition": "used_tested",
+    "inbound_shipping": "0",
+}
+ASSUMPTIONS = {
+    "tax": "0",
+    "other_acquisition_cost": "0",
+    "expected_resale": "700",
+    "selling_fees": "90",
+    "outbound_shipping": "20",
+    "other_selling_cost": "0",
+}
+
+
+def _analyze(**values):
+    manual = create_manual_opportunity(OPPORTUNITY)
+    return analyze_deal(manual.opportunity, manual.inbound_shipping, ASSUMPTIONS | values)
+
+
+@pytest.mark.parametrize(
+    ("trip", "status", "amount"),
+    [
+        ({"travel_cost": "10", "round_trip_minutes": "45"}, AmountStatus.ESTIMATED, "10"),
+        ({"travel_cost": "10"}, AmountStatus.ESTIMATED, "10"),
+        ({"additional_travel_cost": "4"}, AmountStatus.ESTIMATED, "4"),
+        ({"round_trip_minutes": "45"}, AmountStatus.UNKNOWN, None),
+        ({"one_way_miles": "10"}, AmountStatus.UNKNOWN, None),
+        ({}, AmountStatus.UNKNOWN, None),
+    ],
+    ids=["amount and minutes", "amount", "parts", "only minutes", "incomplete parts", "nothing"],
+)
+def test_a_saved_copy_names_the_trip_cost_that_the_result_was_worked_out_with(trip, status, amount):
+    evaluation, _ = _analyze(**trip)
+    kept = assumption_components(ASSUMPTIONS | trip, "USD")["travel_cost"]
+    assert kept.status is status
+    assert kept.money is None or kept.money.amount == Decimal(amount)
+
+    # 700 - 90 - 20 comes in and 500 goes out, before the trip.
+    profit = evaluation.economics.expected_net_profit
+    if amount is None:
+        assert profit is None
+    else:
+        assert profit.amount == Decimal("90") - Decimal(amount)
+
+
+def test_a_trip_is_never_counted_twice():
+    with pytest.raises(ValueError, match="cannot be combined"):
+        _analyze(travel_cost="10", additional_travel_cost="4")
+
+
+def test_every_assumption_is_read():
+    """Each name changes the result or is refused, so a renamed field cannot vanish unnoticed."""
+    full = {
+        "travel_cost": "",
+        "minimum_sale_days": "5",
+        "maximum_sale_days": "10",
+        "one_way_miles": "10",
+        "vehicle_mpg": "25",
+        "gas_price": "3",
+        "additional_travel_cost": "1",
+        "round_trip_minutes": "40",
+    }
+    assert set(full) | set(ASSUMPTIONS) == set(ASSUMPTION_NAMES)
+    whole = _analyze(**full)
+    for name in ASSUMPTION_NAMES:
+        if name == "travel_cost":  # is refused next to the parts of a trip
+            with pytest.raises(ValueError, match="cannot be combined"):
+                _analyze(**(full | {name: "7"}))
+        else:
+            assert _analyze(**(full | {name: "7"})) != whole, name

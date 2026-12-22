@@ -906,7 +906,7 @@ async def _save_snapshot(request: Request, opportunity_key: str):
         evidence = research_store.evidence_set(
             _research_session(request), opportunity_key, as_of=_today()
         )
-        assumptions = assumption_components(values, opportunity.base_price.currency, trip)
+        assumptions = assumption_components(values, opportunity.base_price.currency)
         payload = build_snapshot_payload(
             opportunity=opportunity,
             shipping=shipping,
