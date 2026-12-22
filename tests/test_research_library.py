@@ -156,6 +156,7 @@ def test_a_prospect_is_researched_passed_on_brought_back_and_bought(
 
     bought = prospects.get("P0001")
     assert (bought.status, bought.inventory_id) == ("bought", "Q0001")
+    assert bought.note == ""  # it was not too expensive after all
     assert bought.decided_at == bought.updated_at > watching.updated_at
     assert bought.fields == edited.fields
     # The prices are now evidence for the item, unchanged except for whose they are.

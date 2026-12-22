@@ -197,13 +197,13 @@ def mark_bought(
     """Link a prospect to the item just created from it, inside the caller's transaction.
 
     The comparables move along, because from now on they are evidence of what the item is worth.
-    Their own dates stay as they were: nobody looked those prices up again. The caller writes the
-    history event for the new item.
+    Their own dates stay as they were: nobody looked those prices up again. A reason for passing
+    on it earlier no longer holds. The caller writes the history event for the new item.
     """
     prospect = unbought_prospect_row(connection, prospect_id)
     connection.execute(
         """UPDATE prospects
-        SET status = ?, inventory_internal_id = ?, decided_at = ?, updated_at = ?
+        SET status = ?, note = '', inventory_internal_id = ?, decided_at = ?, updated_at = ?
         WHERE internal_id = ?""",
         (BOUGHT, inventory_internal_id, at, at, prospect["internal_id"]),
     )
