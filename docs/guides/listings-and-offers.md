@@ -1,0 +1,67 @@
+# Listings and offers
+
+The **Selling** tab of an item is your notebook for the time between posting it and being paid:
+where it is listed, what you asked, who offered how much, and what you answered. Flipper does not
+read the marketplaces and sends them nothing. Do everything on the marketplace first, and then note
+it here.
+
+## Note where it is listed
+
+**Add a listing** takes the marketplace, the asking price, the shipping that the buyer pays, the
+day, a link, and a note. An item can be listed on several marketplaces at once, with one active
+listing on each, and every listing has its own number, such as **L000001**.
+
+The first listing marks the item as listed, and ending the last one puts it back in stock. Open a
+listing to:
+
+- **Change the price.** Flipper keeps the earlier prices with their days.
+- **End the listing**, because you took it down, because it expired, or because the marketplace
+  removed it. A sale ends it too, so record the sale instead when it sold.
+- **Correct what you noted**, or **make it active again** when you ended it by mistake.
+
+## Note an offer
+
+**Add an offer** takes the amount, where it came from, and the day. Leave out the names and contact
+details of buyers. Flipper does not need them, and a note is no safe place for them.
+
+The page of the offer shows what it would leave you: the fees of that marketplace, the shipping you
+pay, what the item cost you, and the profit or the loss. It also says how the offer compares with
+the lowest one you accept and with what you ask there. If something is unknown, such as the fees, it
+says what is missing and gives no number.
+
+When you have answered the buyer on the marketplace, note how it ended:
+
+| Choice | What it means |
+| --- | --- |
+| **I accepted it** | You agreed on a price. This is **not a sale yet**, so nothing is counted as income |
+| **Save counter-offer** | You asked for another price. The offer now waits for the buyer, not for you |
+| **I declined it**, **It expired**, **The buyer withdrew it** | It is over |
+
+Only one offer for an item can be accepted at a time. **Reopen the offer** takes back an answer that
+you noted by mistake.
+
+## Record the sale
+
+Fill in **Record the sale** once you have been paid:
+
+- **Where it sold.** Choose the listing, or name another place. The listing ends as sold. Other
+  listings of the item stay active until you end them, and the page reminds you while they are still
+  online.
+- **Price** and **Shipping the buyer paid.** Leave out the sales tax that the marketplace collected,
+  because it was never yours. Enter 0 when there was no shipping.
+- **Marketplace fees** and **Shipping you paid.** Leave them blank while you do not know them. The
+  profit is provisional until you enter them with [the sale](sales-accounting.md).
+- **No refund and no other costs.** Tick it when that is so. It is a statement of yours, and without
+  it the result is not final.
+
+An item with a quantity above 1 cannot be sold in one step, because each unit needs its own price
+and cost. Set the quantity to 1 and [add the others](acquisition.md#add-an-item) as items of their
+own.
+
+A sale that eBay already knows can be [imported](ebay.md) instead, together with its fees.
+
+## Edit it later
+
+Everything here is recorded in the [history](inventory-attachments.md#history-and-mistakes) of the
+item, without the text of your notes. Once an item is sold or archived, its listings and offers stay
+readable. You can still end a listing that is online.

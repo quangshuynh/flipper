@@ -1,0 +1,115 @@
+# Possible purchases
+
+A possible purchase is something that somebody sells and that you might buy. Flipper keeps it with a
+number of its own, such as **P0001**, collects what similar ones sold for, and works out what to pay
+at most. It stays in your database until you decide, and afterwards as well.
+
+Open **Deals** to see all of them in one list: what the seller asks, what to pay at most, how many
+prices you found, and the Deal Score.
+
+## Add one
+
+Choose **Add a possible purchase**. Flipper needs a title, a category, the condition, the asking
+price, and where you found it. The shipping to you, the location, a link, and a note are optional.
+
+- **Unknown** is a valid condition. It is better than a guess, and the Deal Score says so.
+- Leave **Shipping to you** blank when you do not know it, and enter 0 when you pick it up.
+- The link is for you to open later. Flipper never reads the page behind it, so everything on the
+  page of a possible purchase is what you entered.
+- The currency can be another one than US dollars. Nothing is converted, so the prices of similar
+  things have to be in the same currency to count.
+
+A listing that you found with the [eBay search](ebay-discovery.md) is not kept that way. Its page
+has assumptions of its own, and eBay's terms limit what may be stored from its search.
+
+## Find out what similar ones sold for
+
+Add the prices you find on the page of the possible purchase. [Prices and
+values](prices-and-values.md) explains how to look them up, how the estimate is worked out, and how
+far to trust it.
+
+**Expect USD … as its selling price** takes the estimate over into your assumptions. You can enter
+another price there at any time. Nothing takes it over without you.
+
+## What to pay at most
+
+Fill in **Your assumptions**, and the box beside them answers the question. It takes three things:
+
+1. **What a sale would bring in.** The expected selling price, less the fees of the marketplace, the
+   shipping you pay, and other selling costs.
+2. **What buying it costs besides the price.** Tax, shipping to you, the trip to fetch it, and other
+   buying costs such as a missing part.
+3. **What you want to earn.** A profit, a return on what it costs you, or both. With both, the limit
+   satisfies both.
+
+For example, a graphics card should sell for USD 790.00. eBay takes 13.6% of what the buyer pays
+including sales tax, plus USD 0.40, and the label costs USD 18.00. The trip costs USD 6.00.
+
+| Step | Amount |
+| --- | ---: |
+| Expected selling price | USD 790.00 |
+| Marketplace fee: 13.6% of USD 853.20, plus USD 0.40 | USD -116.44 |
+| Shipping you pay | USD -18.00 |
+| **You would receive** | **USD 655.56** |
+| Less the trip | USD -6.00 |
+| **Above this price you lose money** | **USD 649.56** |
+| Less the USD 80.00 that you want to earn | USD -80.00 |
+| **Pay at most** | **USD 569.56** |
+
+When the seller asks USD 620.00, Flipper says that this is USD 50.44 more than your limit, and that
+you would still earn USD 29.56 at that price. **Try another price** shows the same for any other
+amount, which helps before you make an offer.
+
+### What is unknown stays unknown
+
+A blank field is unknown, and 0 is a known zero. As long as something is missing, there is no limit,
+and Flipper names what it still needs. A few fields start with a zero that you can see and change:
+the trip, other buying costs, and other selling costs, and also the tax for something found on
+Facebook Marketplace, on Craigslist, or with a local seller. The fees and what you want to earn are
+taken over from the last possible purchase that you planned, and the page says from which one.
+
+**Tax at the asking price** is an amount. If you pay less than the seller asks, the tax falls with
+the price, so the limit counts it as a share of the price.
+
+**Work out the trip from distance and fuel** calculates the cost of the trip from the miles one way,
+the miles per gallon, the gas price, and tolls and parking. Everything there is typed by you.
+Flipper looks up no route and no gas price. The minutes are for your own judgment and have no price.
+
+## Deal Score
+
+The score weighs the asking price against the sold prices you found, and what you would earn against
+what it would cost you. [How it is
+calculated](../concepts/deal-intelligence.md#explainable-deal-score-v1) is described in full. It
+needs at least one sold price in the currency of the asking price, and every assumption that the
+profit depends on. Until then the page says what is missing. The score is no advice to buy.
+
+## Compare several
+
+Tick two to four possible purchases and choose **Compare selected**. They stand side by side: what
+the seller asks, the most you should pay, what it would cost you and leave you, how soon it should
+sell, the Deal Score, and what is still unknown. Results of an [eBay search](ebay-discovery.md) can
+be compared with them, too.
+
+- **What each is better at** says in words which one leaves you more, has the higher return, ties up
+  less money, or should sell sooner. It does not pick a winner: a small profit soon can be worth
+  more to you than a larger one later.
+- **Change the assumptions** lets you try other numbers. They count only for this comparison, and
+  **Use the saved assumptions again** takes you back.
+
+Amounts in different currencies are never set against each other.
+
+## Keep what you knew
+
+**Save snapshot** keeps the prices, your assumptions, and the results the way they are today. Later
+changes never touch it. Once you have sold the item, the [saved research](research-history.md)
+compares what you expected with what really happened.
+
+## Decide
+
+- **I bought it** opens the form for a [new item](acquisition.md). The title, the condition, where
+  you found it, your notes, and the link are filled in. The asking price is not filled in as what
+  you paid, because only you know that. The prices you found move to the new item, and so do the
+  fees, the shipping, and the targets of your plan. The possible purchase stays readable as it was,
+  with a link to the item.
+- **Pass on it** moves it out of the list, with a reason if you like. **Watch it again** brings it
+  back at any time. Nothing is ever deleted, because the next offer may look like this one.
