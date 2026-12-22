@@ -1,0 +1,94 @@
+"""Exact parsing for the amounts and dates people type.
+
+A blank amount is ``None``, which always means unknown. Zero must be typed to be recorded.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+
+from inventory.errors import InventoryValidationError
+
+MAX_USD_CENTS = 9_999_999_999
+_PLAIN_AMOUNT = re.compile(r"\d+(\.\d*)?|\.\d+")
+_GROUPED_AMOUNT = re.compile(r"\d{1,3}(,\d{3})+(\.\d*)?")
+
+
+def parse_usd(value: str | Decimal | int | None, label: str) -> int | None:
+    """Return exact nonnegative cents, or ``None`` when the amount was left blank.
+
+    A leading dollar sign and correct thousands separators are accepted. Anything ambiguous, such
+    as a decimal comma or a third decimal place, is rejected instead of guessed.
+    """
+    if value is None:
+        return None
+    text = format(value, "f") if isinstance(value, Decimal) else str(value).strip()
+    if not text:
+        return None
+    text = text.removeprefix("$").strip()
+    if _GROUPED_AMOUNT.fullmatch(text):
+        text = text.replace(",", "")
+    if not _PLAIN_AMOUNT.fullmatch(text):
+        raise InventoryValidationError(f"{label} must be a dollar amount such as 249.99")
+    try:
+        cents = Decimal(text) * 100
+    except InvalidOperation as exc:  # pragma: no cover - the pattern already excludes this
+        raise InventoryValidationError(f"{label} must be a dollar amount such as 249.99") from exc
+    if cents != cents.to_integral_value():
+        raise InventoryValidationError(f"{label} must have at most two decimal places")
+    if cents > MAX_USD_CENTS:
+        raise InventoryValidationError(f"{label} is too large")
+    return int(cents)
+
+
+def required_usd(value: str | Decimal | int | None, label: str) -> int:
+    """Like :func:`parse_usd`, for amounts that have to be entered."""
+    cents = parse_usd(value, label)
+    if cents is None:
+        raise InventoryValidationError(f"{label} is required")
+    return cents
+
+
+def parse_day(
+    value: str | date | None, label: str, *, now: str | None = None, required: bool = True
+) -> str | None:
+    """Return a canonical ``YYYY-MM-DD`` date.
+
+    With ``now`` (a UTC timestamp) a date in the future is rejected. One day of slack keeps "today"
+    valid for people whose local calendar is ahead of UTC.
+    """
+    text = value.isoformat() if isinstance(value, date) else (value or "").strip()
+    if not text:
+        if required:
+            raise InventoryValidationError(f"{label} is required")
+        return None
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError as exc:
+        raise InventoryValidationError(f"{label} must be a date such as 2026-09-01") from exc
+    if parsed.isoformat() != text:
+        raise InventoryValidationError(f"{label} must be a date such as 2026-09-01")
+    if now is not None and parsed > date.fromisoformat(now[:10]) + timedelta(days=1):
+        raise InventoryValidationError(f"{label} cannot be in the future")
+    return text
+
+
+def clean_text(value: str | None, label: str, limit: int, *, multiline: bool = False) -> str:
+    """Trim user text, normalize its line breaks, and enforce a length limit."""
+    text = (value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not multiline:
+        text = " ".join(text.split())
+    if any(ord(char) < 32 and char != "\n" and char != "\t" for char in text):
+        raise InventoryValidationError(f"{label} contains characters that cannot be stored")
+    if len(text) > limit:
+        raise InventoryValidationError(f"{label} must be at most {limit} characters")
+    return text
+
+
+def format_usd(cents: int) -> str:
+    """Format exact cents for messages, for example ``$1,249.50``."""
+    sign = "-" if cents < 0 else ""
+    dollars, remainder = divmod(abs(cents), 100)
+    return f"{sign}${dollars:,}.{remainder:02d}"

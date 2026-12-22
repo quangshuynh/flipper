@@ -113,7 +113,9 @@ def test_exact_medians_completeness_and_actual_travel_once(tmp_path):
     assert result.incomplete_accounting_count == 1
     assert result.total_realized_profit_usd == Decimal("127")
     assert result.median_realized_profit_usd == Decimal("63.5")
-    assert result.median_realized_roi == (Decimal(67) / Decimal(33) + Decimal(3)) / 2
+    # ROI is profit over what the item cost: 20 to buy and 5 to collect. Selling costs already
+    # reduced the profit and are not part of the investment.
+    assert result.median_realized_roi == (Decimal(67) / Decimal(25) + Decimal(3)) / 2
     assert result.realized_roi_count == 2
     assert result.median_holding_days == Decimal("31")
     assert result.holding_days_count == 3

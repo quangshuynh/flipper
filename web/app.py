@@ -93,6 +93,8 @@ from reports.service import (
     build_summary_report,
     historical_insights,
     inventory_report,
+    load_sale_row,
+    load_sales_report,
     sales_report,
     valuation_accuracy_report,
 )
@@ -233,20 +235,8 @@ def _load_reports(store: InventoryStore):
         sales,
         store.list_all_sale_costs(),
         store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
     )
     return inventory_view, sales_view
-
-
-def _load_sales_report(store: InventoryStore):
-    """Load only the records rendered by sale-oriented pages."""
-    return sales_report(
-        store.list(),
-        store.list_sales(),
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    )
 
 
 def _live_listing_results(store: InventoryStore):
@@ -776,13 +766,7 @@ def inventory_detail(request: Request, inventory_id: str, edit_notes: bool = Fal
     row = report.rows[0]
     sale_row = None
     if row.linked_sale_id:
-        sales = sales_report(
-            [record],
-            [store.get_sale(row.linked_sale_id)],
-            store.list_sale_costs(row.linked_sale_id),
-            store.list_reconciliation_confirmations(),
-        )
-        sale_row = sales.rows[0]
+        sale_row = load_sale_row(store, store.get_sale(row.linked_sale_id))
     valuation = store.baseline_valuation(record.inventory_id)
     return _render(
         request,
@@ -980,7 +964,7 @@ def inventory_attachment(inventory_id: str, attachment_id: str):
 
 @app.get("/sales", response_class=HTMLResponse)
 def sales_page(request: Request, state: str = ""):
-    report = _load_sales_report(_store())
+    report = load_sales_report(_store())
     rows = list(reversed(report.rows))
     if state:
         rows = [row for row in rows if row.reconciliation_state == state]
@@ -1036,13 +1020,6 @@ def sale_detail(
     except (SaleNotFoundError, InventoryNotFoundError) as exc:
         raise HTTPException(status_code=404, detail="Sale not found") from exc
     costs = store.list_sale_costs(sale.sale_id)
-    report = sales_report(
-        [item],
-        [sale],
-        costs,
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    )
     baseline = store.baseline_valuation(item.inventory_id)
     valuation_row = (
         next(
@@ -1056,7 +1033,7 @@ def sale_detail(
         if baseline is not None
         else None
     )
-    row = report.rows[0]
+    row = load_sale_row(store, sale)
     # Display-only grouping of recorded components; accounting rules live in the report above.
     category_rows = []
     for category, label in (

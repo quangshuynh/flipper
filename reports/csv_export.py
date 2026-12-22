@@ -250,7 +250,7 @@ def _category_amounts(row: SaleReportRow, costs: list[SaleCostRecord]) -> dict[s
 
 def _profit_status(row: SaleReportRow, item: InventoryRecord) -> str:
     if row.economics is not None:
-        return "realized" if row.reconciliation_state == "fully_reconciled" else "provisional"
+        return str(row.profit_state)
     if row.sale.currency != "USD":
         return "unavailable: non-USD sale; currency conversion is not supported"
     if item.acquisition_cost is None:
@@ -266,7 +266,7 @@ def sales_rows(
     travel: list[SourcingTravelRecord],
 ) -> list[dict[str, object]]:
     """Project completed sales with recorded economics from the shared sales report."""
-    report = sales_report(inventory, sales, costs, confirmations, travel)
+    report = sales_report(inventory, sales, costs, confirmations)
     inventory_by_id = {record.internal_id: record for record in inventory}
     travel_by_item = {row.inventory_internal_id: row for row in travel}
     costs_by_sale: dict[int, list[SaleCostRecord]] = defaultdict(list)
@@ -281,7 +281,6 @@ def sales_rows(
         item = inventory_by_id[sale.inventory_internal_id]
         trip = travel_by_item.get(item.internal_id)
         recorded = row.economics.recorded_profit if row.economics is not None else None
-        realized = recorded if row.reconciliation_state == "fully_reconciled" else None
         rows.append(
             {
                 "sale_id": sale.sale_id,
@@ -312,7 +311,7 @@ def sales_rows(
                 "reconciliation_state": row.reconciliation_state,
                 "unconfirmed_categories": ";".join(row.missing_categories),
                 "recorded_profit": format_money(recorded),
-                "realized_profit": format_money(realized),
+                "realized_profit": format_money(row.realized_profit),
                 "profit_status": _profit_status(row, item),
             }
         )

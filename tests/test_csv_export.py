@@ -21,7 +21,7 @@ from reports.csv_export import (
     format_money,
     format_timestamp,
 )
-from reports.service import sales_report
+from reports.service import load_sales_report
 from tests.web_client import local_client
 from web.app import app
 
@@ -284,13 +284,7 @@ def test_sales_export_values_and_reconciliation_semantics(ledger):
 def test_sales_export_matches_shared_report_calculation(ledger):
     """Audit: exported profit is exactly the existing report's recorded profit for every sale."""
     _database, store = ledger
-    report = sales_report(
-        store.list(),
-        store.list_sales(),
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    )
+    report = load_sales_report(store)
     expected = {
         row.sale.sale_id: format_money(row.economics.recorded_profit if row.economics else None)
         for row in report.rows

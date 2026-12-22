@@ -6,22 +6,38 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from enum import StrEnum
 from statistics import median
 
 from deals.categories import normalize_category
+from inventory.costs import CostBasis
 from inventory.store import (
     RECONCILIATION_CATEGORIES,
     InventoryRecord,
     InventoryStore,
     SaleCostRecord,
     SaleRecord,
-    SourcingTravelRecord,
     ValuationSnapshot,
 )
 from sales.economics import EconomicComponent, SaleEconomics, calculate_sale_economics
 from valuations import ValuationComparison, compare_valuation_to_sale
 
 ACTIVE_INVENTORY_STATUSES = frozenset({"acquired", "listed"})
+# What an unconfirmed reconciliation category means to the person reading a profit figure.
+SELLING_COST_NAMES = {
+    "fees": "marketplace fees",
+    "shipping": "shipping you paid",
+    "refunds": "refunds",
+    "adjustments": "other adjustments",
+}
+
+
+class ProfitState(StrEnum):
+    """How far a recorded profit can be trusted."""
+
+    REALIZED = "realized"
+    PROVISIONAL = "provisional"
+    UNAVAILABLE = "unavailable"
 
 
 @dataclass(frozen=True)
@@ -54,10 +70,47 @@ class SaleReportRow:
     reconciliation_state: str
     missing_categories: tuple[str, ...]
     days_held: int | None
+    cost_basis: CostBasis
+
+    @property
+    def profit_state(self) -> ProfitState:
+        """Realized only when every selling cost is reviewed and every item cost is known."""
+        if self.economics is None:
+            return ProfitState.UNAVAILABLE
+        if self.missing_categories or not self.cost_basis.complete:
+            return ProfitState.PROVISIONAL
+        return ProfitState.REALIZED
+
+    @property
+    def unknown_costs(self) -> tuple[str, ...]:
+        """Everything that still keeps this profit from being final, in plain words."""
+        selling = tuple(SELLING_COST_NAMES[category] for category in self.missing_categories)
+        return self.cost_basis.missing + selling
+
+    @property
+    def realized_profit(self) -> Decimal | None:
+        if self.economics is None or self.profit_state is not ProfitState.REALIZED:
+            return None
+        return self.economics.recorded_profit
+
+    @property
+    def roi(self) -> Decimal | None:
+        """Recorded profit over what the item cost. Undefined for an unknown or zero cost."""
+        basis = self.cost_basis.recorded
+        if self.economics is None or basis is None or basis <= 0:
+            return None
+        return self.economics.recorded_profit / basis
 
 
 @dataclass(frozen=True)
 class SalesReport:
+    """Aggregates per currency.
+
+    ``fully_reconciled_profit_by_currency`` holds realized profit and
+    ``incomplete_recorded_profit_by_currency`` holds provisional profit, as defined by
+    :attr:`SaleReportRow.profit_state`.
+    """
+
     rows: tuple[SaleReportRow, ...]
     gross_by_currency: dict[str, Decimal]
     acquisition_cost_usd: Decimal | None
@@ -70,6 +123,7 @@ class SalesReport:
     reconciliation_counts: dict[str, int]
     average_days_held: Decimal | None
     median_days_held: Decimal | None
+    other_item_costs_usd: Decimal
 
 
 @dataclass(frozen=True)
@@ -231,20 +285,45 @@ def _reconciliation_state(
     return state, missing
 
 
+def _sale_economics(
+    item: InventoryRecord, sale: SaleRecord, components: list[SaleCostRecord]
+) -> SaleEconomics | None:
+    """The one place where a sale, its components, and the item's cost basis become a profit."""
+    basis = item.cost_basis
+    if sale.currency != "USD" or basis.purchase_price is None:
+        return None
+    return calculate_sale_economics(
+        gross=sale.gross_amount,
+        acquisition_cost=basis.purchase_price,
+        currency=sale.currency,
+        acquisition_currency="USD",
+        sourcing_travel_cost=basis.travel,
+        additional_cost=basis.additions,
+        components=[
+            EconomicComponent(
+                component.category, component.amount, component.currency, component.effect
+            )
+            for component in components
+        ],
+    )
+
+
 def sales_report(
     inventory: list[InventoryRecord],
     sales: list[SaleRecord],
     costs: list[SaleCostRecord],
     confirmations: dict[int, frozenset[str]],
-    sourcing_travel: list[SourcingTravelRecord] | None = None,
     *,
     start: date | None = None,
     end: date | None = None,
 ) -> SalesReport:
-    """Build sale-level and aggregate economics using sale sold_at date filtering."""
+    """Build sale-level and aggregate economics using sale sold_at date filtering.
+
+    What an item cost comes from its own record (:attr:`InventoryRecord.cost_basis`), so no caller
+    can leave part of it out.
+    """
     inventory_by_id = {record.internal_id: record for record in inventory}
     costs_by_sale: dict[int, list[SaleCostRecord]] = defaultdict(list)
-    travel_by_inventory = {row.inventory_internal_id: row for row in (sourcing_travel or [])}
     for cost in costs:
         costs_by_sale[cost.sale_internal_id].append(cost)
     selected = [sale for sale in sales if _in_date_range(_utc_date(sale.sold_at), start, end)]
@@ -261,6 +340,7 @@ def sales_report(
     )
     held_days: list[int] = []
     acquisition_cost: Decimal | None = Decimal(0)
+    other_item_costs = Decimal(0)
 
     for sale in selected:
         item = inventory_by_id[sale.inventory_internal_id]
@@ -282,35 +362,10 @@ def sales_report(
             acquisition_cost = None
         elif acquisition_cost is not None:
             acquisition_cost += item.acquisition_cost
-        economics = None
+        economics = _sale_economics(item, sale, components)
         margin = None
-        if sale.currency == "USD" and item.acquisition_cost is not None:
-            travel = travel_by_inventory.get(item.internal_id)
-            economics = calculate_sale_economics(
-                gross=sale.gross_amount,
-                acquisition_cost=item.acquisition_cost,
-                currency=sale.currency,
-                acquisition_currency="USD",
-                sourcing_travel_cost=(
-                    travel.recorded_expense if travel is not None else Decimal(0)
-                ),
-                components=[
-                    EconomicComponent(
-                        component.category,
-                        component.amount,
-                        component.currency,
-                        component.effect,
-                    )
-                    for component in components
-                ],
-            )
-            recorded_profit[sale.currency] += economics.recorded_profit
-            target = (
-                fully_reconciled_profit
-                if state == "fully_reconciled"
-                else incomplete_recorded_profit
-            )
-            target[sale.currency] += economics.recorded_profit
+        if economics is not None:
+            other_item_costs += economics.additional_cost + economics.sourcing_travel_cost
             if sale.gross_amount > 0:
                 margin = economics.recorded_profit / sale.gross_amount
         days_held = (
@@ -320,19 +375,27 @@ def sales_report(
         )
         if days_held is not None:
             held_days.append(days_held)
-        rows.append(
-            SaleReportRow(
-                sale=sale,
-                acquisition_cost_usd=item.acquisition_cost,
-                reducing_costs=reducing_total,
-                increasing_credits=increasing_total,
-                economics=economics,
-                margin=margin,
-                reconciliation_state=state,
-                missing_categories=missing,
-                days_held=days_held,
-            )
+        row = SaleReportRow(
+            sale=sale,
+            acquisition_cost_usd=item.acquisition_cost,
+            reducing_costs=reducing_total,
+            increasing_credits=increasing_total,
+            economics=economics,
+            margin=margin,
+            reconciliation_state=state,
+            missing_categories=missing,
+            days_held=days_held,
+            cost_basis=item.cost_basis,
         )
+        rows.append(row)
+        if economics is not None:
+            recorded_profit[sale.currency] += economics.recorded_profit
+            target = (
+                fully_reconciled_profit
+                if row.profit_state is ProfitState.REALIZED
+                else incomplete_recorded_profit
+            )
+            target[sale.currency] += economics.recorded_profit
 
     margins: dict[str, Decimal | None] = {}
     for currency, profit in recorded_profit.items():
@@ -350,7 +413,32 @@ def sales_report(
         reconciliation_counts=dict(reconciliation_counts),
         average_days_held=_mean(held_days),
         median_days_held=Decimal(str(median(held_days))) if held_days else None,
+        other_item_costs_usd=other_item_costs,
     )
+
+
+def load_sales_report(
+    store: InventoryStore, *, start: date | None = None, end: date | None = None
+) -> SalesReport:
+    """Load every recorded sale and build the shared report from it."""
+    return sales_report(
+        store.list(),
+        store.list_sales(),
+        store.list_all_sale_costs(),
+        store.list_reconciliation_confirmations(),
+        start=start,
+        end=end,
+    )
+
+
+def load_sale_row(store: InventoryStore, sale: SaleRecord) -> SaleReportRow:
+    """Build one sale's row with exactly the calculation every report uses."""
+    return sales_report(
+        [store.get(sale.inventory_id)],
+        [sale],
+        store.list_sale_costs(sale.sale_id),
+        store.list_reconciliation_confirmations(),
+    ).rows[0]
 
 
 def build_summary_report(
@@ -370,7 +458,6 @@ def build_summary_report(
             sales,
             store.list_all_sale_costs(),
             store.list_reconciliation_confirmations(),
-            store.list_sourcing_travel(),
             start=start,
             end=end,
         ),
@@ -388,17 +475,15 @@ def _insight_group(name: str, rows: list[SaleReportRow]) -> HistoricalInsightGro
         revenue[row.sale.currency] += row.sale.gross_amount
         if row.days_held is not None:
             holding_days.append(row.days_held)
-        if row.reconciliation_state != "fully_reconciled":
+        if row.missing_categories or row.profit_state is ProfitState.PROVISIONAL:
             incomplete += 1
             continue
         if row.economics is None:
             unavailable += 1
             continue
-        profit = row.economics.recorded_profit
-        profits.append(profit)
-        cost_basis = row.economics.gross - profit
-        if cost_basis > 0:
-            rois.append(profit / cost_basis)
+        profits.append(row.economics.recorded_profit)
+        if row.roi is not None:
+            rois.append(row.roi)
     return HistoricalInsightGroup(
         name=name,
         completed_count=len(rows),
@@ -429,7 +514,6 @@ def historical_insights(
         store.list_sales(),
         store.list_all_sale_costs(),
         store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
         start=start,
         end=end,
     )
@@ -473,46 +557,24 @@ def valuation_accuracy_report(store: InventoryStore) -> ValuationAccuracyReport:
     """Compare immutable baseline valuations with compatible durable sale results."""
     inventory = store.list()
     inventory_by_internal = {item.internal_id: item for item in inventory}
-    sale_by_inventory = {sale.inventory_internal_id: sale for sale in store.list_sales()}
-    costs_by_sale: dict[int, list[SaleCostRecord]] = defaultdict(list)
-    for cost in store.list_all_sale_costs():
-        costs_by_sale[cost.sale_internal_id].append(cost)
-    confirmations = store.list_reconciliation_confirmations()
-    travel_by_inventory = {row.inventory_internal_id: row for row in store.list_sourcing_travel()}
+    sale_rows = {row.sale.inventory_internal_id: row for row in load_sales_report(store).rows}
     rows: list[ValuationReportRow] = []
     for baseline in (item for item in store.list_valuation_snapshots() if item.is_baseline):
         item = inventory_by_internal[baseline.inventory_internal_id]
-        sale = sale_by_inventory.get(item.internal_id)
-        state = None
+        sale_row = sale_rows.get(item.internal_id)
+        sale = sale_row.sale if sale_row else None
+        state = sale_row.reconciliation_state if sale_row else None
         comparison = None
-        if sale is not None:
-            state, _ = _reconciliation_state(sale.internal_id, confirmations)
-            economics = None
-            if sale.currency == "USD" and item.acquisition_cost is not None:
-                components = costs_by_sale.get(sale.internal_id, [])
-                economics = calculate_sale_economics(
-                    gross=sale.gross_amount,
-                    acquisition_cost=item.acquisition_cost,
-                    currency=sale.currency,
-                    acquisition_currency="USD",
-                    sourcing_travel_cost=(
-                        travel_by_inventory[item.internal_id].recorded_expense
-                        if item.internal_id in travel_by_inventory
-                        else Decimal(0)
-                    ),
-                    components=[
-                        EconomicComponent(c.category, c.amount, c.currency, c.effect)
-                        for c in components
-                    ],
-                )
+        if sale_row is not None:
+            economics = sale_row.economics
             comparison = compare_valuation_to_sale(
                 estimated_resale=baseline.expected_resale_value,
                 estimated_profit=baseline.estimated_gross_profit,
                 estimate_currency=baseline.currency,
-                actual_gross=sale.gross_amount,
-                sale_currency=sale.currency,
+                actual_gross=sale_row.sale.gross_amount,
+                sale_currency=sale_row.sale.currency,
                 recorded_actual_profit=(economics.recorded_profit if economics else None),
-                fully_reconciled=state == "fully_reconciled",
+                fully_reconciled=sale_row.profit_state is ProfitState.REALIZED,
             )
         rows.append(ValuationReportRow(item, baseline, sale, state, comparison))
     comparisons = [row.comparison for row in rows if row.comparison is not None]

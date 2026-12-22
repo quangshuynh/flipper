@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from inventory.store import InventoryRecord, InventoryStore, ResearchSnapshotRecord
-from reports.service import SaleReportRow, inventory_report, sales_report
+from reports.service import SaleReportRow, inventory_report, load_sale_row
 
 
 @dataclass(frozen=True)
@@ -132,19 +132,8 @@ def build_decision_outcome(
     all_sales = store.list_sales()
     held = inventory_report([inventory], all_sales, today=today).rows[0].days_held
     matching_sales = [s for s in all_sales if s.inventory_internal_id == inventory.internal_id]
-    sale_rows = sales_report(
-        [inventory],
-        matching_sales,
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    ).rows
-    sale = sale_rows[0] if sale_rows else None
-    acquisition_actual = (
-        inventory.acquisition_cost + (travel.recorded_expense if travel else Decimal(0))
-        if landed_currency == "USD" and inventory.acquisition_cost is not None
-        else None
-    )
+    sale = load_sale_row(store, matching_sales[0]) if matching_sales else None
+    acquisition_actual = inventory.cost_basis.recorded if landed_currency == "USD" else None
     resale_actual = (
         sale.sale.gross_amount if sale and resale_currency == sale.sale.currency else None
     )
@@ -153,14 +142,7 @@ def build_decision_outcome(
         if sale and sale.economics and profit_currency == sale.sale.currency
         else None
     )
-    roi_actual = None
-    actual_basis = (
-        inventory.acquisition_cost + (travel.recorded_expense if travel else Decimal(0))
-        if inventory.acquisition_cost is not None
-        else None
-    )
-    if sale and sale.economics and actual_basis not in (None, Decimal(0)):
-        roi_actual = sale.economics.recorded_profit / actual_basis
+    roi_actual = sale.roi if sale else None
     range_position = None
     if sale and held is not None and minimum_days is not None and maximum_days is not None:
         range_position = (

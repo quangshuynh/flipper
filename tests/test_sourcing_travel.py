@@ -10,7 +10,7 @@ from inventory.store import (
     InventoryStore,
     SourcingTravelValidationError,
 )
-from reports.service import sales_report
+from reports.service import load_sale_row
 
 
 def _item(store):
@@ -96,17 +96,7 @@ def test_actual_travel_is_counted_once_in_realized_profit_and_edit_recalculates(
     store.set_sourcing_travel(item.inventory_id, fuel_cost="4", additional_expense="1")
 
     def profit():
-        return (
-            sales_report(
-                [store.get(item.inventory_id)],
-                [sale],
-                store.list_sale_costs(sale.sale_id),
-                store.list_reconciliation_confirmations(),
-                store.list_sourcing_travel(),
-            )
-            .rows[0]
-            .economics.recorded_profit
-        )
+        return load_sale_row(store, sale).economics.recorded_profit
 
     assert profit() == Decimal("35")
     store.set_sourcing_travel(item.inventory_id, fuel_cost="2", additional_expense="1")

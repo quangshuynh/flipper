@@ -27,6 +27,7 @@ class SaleEconomics:
     increasing_by_category: dict[str, Decimal]
     recorded_profit: Decimal
     currency: str
+    additional_cost: Decimal = Decimal(0)
 
 
 def calculate_sale_economics(
@@ -37,10 +38,14 @@ def calculate_sale_economics(
     acquisition_currency: str,
     components: list[EconomicComponent],
     sourcing_travel_cost: Decimal = Decimal(0),
+    additional_cost: Decimal = Decimal(0),
 ) -> SaleEconomics:
     """Calculate recorded profit without conversion or completeness claims.
 
     Amounts are nonnegative; effect carries the sign to avoid double negatives.
+    ``additional_cost`` is what the item cost beyond its purchase price and sourcing travel: tax,
+    inbound shipping, and repairs, less any money received back. Only that net figure may be
+    negative.
     """
     if currency != acquisition_currency:
         raise ValueError(
@@ -62,13 +67,23 @@ def calculate_sale_economics(
         target[component.category] = target.get(component.category, Decimal(0)) + component.amount
     if not sourcing_travel_cost.is_finite() or sourcing_travel_cost < 0:
         raise ValueError("sourcing travel cost must be finite and nonnegative")
+    if not additional_cost.is_finite():
+        raise ValueError("additional item cost must be finite")
     recorded_profit = (
         gross
         - acquisition_cost
         - sourcing_travel_cost
+        - additional_cost
         - sum(totals.values(), Decimal(0))
         + sum(increases.values(), Decimal(0))
     )
     return SaleEconomics(
-        gross, acquisition_cost, sourcing_travel_cost, totals, increases, recorded_profit, currency
+        gross,
+        acquisition_cost,
+        sourcing_travel_cost,
+        totals,
+        increases,
+        recorded_profit,
+        currency,
+        additional_cost,
     )

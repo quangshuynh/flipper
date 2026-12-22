@@ -1,0 +1,349 @@
+"""What an inventory item has cost, and how complete that knowledge is.
+
+The purchase price on an item keeps its original meaning: the amount actually paid. By default it
+covers everything ("all in"). An item can instead be itemized, which records purchase tax and
+inbound shipping separately; a part that has not been entered then stays unknown and keeps every
+profit figure provisional.
+
+Repairs, parts, supplies, and money received back from the seller go into an expense ledger.
+Ledger rows are voided rather than deleted, so a mistake can always be reviewed and restored.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
+from inventory.errors import InventoryValidationError, RecordNotFoundError
+from inventory.events import changed_fields, record_event
+
+if TYPE_CHECKING:
+    from inventory.store import InventoryStore
+
+ALL_IN = "all_in"
+ITEMIZED = "itemized"
+COST = "cost"
+CREDIT = "credit"
+EXPENSE_NOTE_MAX = 500
+
+# Category key -> (label, effect on what the item has cost).
+EXPENSE_CATEGORIES: dict[str, tuple[str, str]] = {
+    "repair": ("Repair or service", COST),
+    "parts": ("Replacement parts", COST),
+    "accessories": ("Accessories bought for it", COST),
+    "supplies": ("Cleaning and packing supplies", COST),
+    "testing": ("Testing", COST),
+    "other": ("Other cost", COST),
+    "seller_refund": ("Partial refund from the seller", CREDIT),
+    "rebate": ("Rebate or cashback", CREDIT),
+}
+
+
+class ExpenseNotFoundError(RecordNotFoundError):
+    """No expense has the requested E-number."""
+
+
+@dataclass(frozen=True)
+class CostBasis:
+    """Everything recorded about what one item cost, in exact USD."""
+
+    purchase_price: Decimal | None
+    itemized: bool = False
+    purchase_tax: Decimal | None = None
+    inbound_shipping: Decimal | None = None
+    expenses: Decimal = Decimal(0)
+    travel: Decimal = Decimal(0)
+
+    @property
+    def additions(self) -> Decimal:
+        """Known costs beyond the purchase price and sourcing travel."""
+        return (
+            (self.purchase_tax or Decimal(0))
+            + (self.inbound_shipping or Decimal(0))
+            + self.expenses
+        )
+
+    @property
+    def recorded(self) -> Decimal | None:
+        """Every known part added up, or ``None`` while the purchase price is unknown."""
+        if self.purchase_price is None:
+            return None
+        return self.purchase_price + self.additions + self.travel
+
+    @property
+    def missing(self) -> tuple[str, ...]:
+        """Plain names of the parts that are still unknown."""
+        parts = [("purchase price", self.purchase_price)]
+        if self.itemized:
+            parts += [
+                ("purchase tax", self.purchase_tax),
+                ("inbound shipping", self.inbound_shipping),
+            ]
+        return tuple(name for name, amount in parts if amount is None)
+
+    @property
+    def complete(self) -> bool:
+        return not self.missing
+
+
+@dataclass(frozen=True)
+class PurchaseCosts:
+    """The purchase side of a cost basis as exact cents. ``None`` is unknown."""
+
+    price_cents: int | None
+    itemized: bool = False
+    tax_cents: int | None = None
+    shipping_cents: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.itemized and (self.tax_cents is not None or self.shipping_cents is not None):
+            raise InventoryValidationError(
+                "the purchase price is marked as everything you paid, so tax and shipping cannot "
+                "be added on top; clear them or enter the price without tax and shipping"
+            )
+
+
+@dataclass(frozen=True)
+class ExpenseRecord:
+    """One ledger row. A voided row no longer counts but stays readable."""
+
+    internal_id: int
+    expense_id: str
+    inventory_internal_id: int
+    inventory_id: str
+    category: str
+    effect: str
+    amount_cents: int
+    incurred_on: str
+    note: str
+    created_at: str
+    voided_at: str | None
+    void_reason: str
+
+    @property
+    def label(self) -> str:
+        return EXPENSE_CATEGORIES.get(self.category, (self.category.replace("_", " "), ""))[0]
+
+    @property
+    def signed_cents(self) -> int:
+        return self.amount_cents if self.effect == COST else -self.amount_cents
+
+
+def parse_purchase_costs(
+    *, price: str | None, all_in: bool, tax: str | None = None, shipping: str | None = None
+) -> PurchaseCosts:
+    """Build purchase costs from form or command-line text."""
+    return PurchaseCosts(
+        price_cents=parse_usd(price, "purchase price"),
+        itemized=not all_in,
+        tax_cents=parse_usd(tax, "purchase tax"),
+        shipping_cents=parse_usd(shipping, "inbound shipping"),
+    )
+
+
+def write_purchase_costs(
+    connection: sqlite3.Connection, internal_id: int, costs: PurchaseCosts, *, at: str
+) -> None:
+    """Store the itemization beside an item, inside the caller's transaction."""
+    connection.execute(
+        """INSERT INTO purchase_costs (
+            inventory_internal_id, cost_scope, purchase_tax_cents, inbound_shipping_cents,
+            updated_at
+        ) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (inventory_internal_id) DO UPDATE SET
+            cost_scope = excluded.cost_scope,
+            purchase_tax_cents = excluded.purchase_tax_cents,
+            inbound_shipping_cents = excluded.inbound_shipping_cents,
+            updated_at = excluded.updated_at""",
+        (
+            internal_id,
+            ITEMIZED if costs.itemized else ALL_IN,
+            costs.tax_cents,
+            costs.shipping_cents,
+            at,
+        ),
+    )
+
+
+def _purchase_facts(connection: sqlite3.Connection, item: sqlite3.Row) -> dict:
+    row = connection.execute(
+        "SELECT * FROM purchase_costs WHERE inventory_internal_id = ?", (item["internal_id"],)
+    ).fetchone()
+    return {
+        "acquisition_cost_cents": item["acquisition_cost_cents"],
+        "cost_scope": row["cost_scope"] if row else ALL_IN,
+        "purchase_tax_cents": row["purchase_tax_cents"] if row else None,
+        "inbound_shipping_cents": row["inbound_shipping_cents"] if row else None,
+    }
+
+
+def _expense(row: sqlite3.Row) -> ExpenseRecord:
+    return ExpenseRecord(
+        internal_id=row["internal_id"],
+        expense_id=row["expense_id"],
+        inventory_internal_id=row["inventory_internal_id"],
+        inventory_id=row["inventory_id"],
+        category=row["category"],
+        effect=row["effect"],
+        amount_cents=row["amount_cents"],
+        incurred_on=row["incurred_on"],
+        note=row["note"],
+        created_at=row["created_at"],
+        voided_at=row["voided_at"],
+        void_reason=row["void_reason"],
+    )
+
+
+_EXPENSE_SELECT = """SELECT item_expenses.*, inventory_items.inventory_id
+    FROM item_expenses
+    JOIN inventory_items ON inventory_items.internal_id = item_expenses.inventory_internal_id"""
+
+
+class CostLedger:
+    """Reads and changes what items have cost."""
+
+    def __init__(self, store: InventoryStore) -> None:
+        self._store = store
+
+    def set_purchase_costs(self, inventory_id: str, costs: PurchaseCosts) -> bool:
+        """Replace the purchase price and its itemization. Returns whether anything changed."""
+        with self._store.transaction() as connection:
+            item = self._store.item_row(connection, inventory_id)
+            at = self._store.now()
+            before = _purchase_facts(connection, item)
+            connection.execute(
+                "UPDATE inventory_items SET acquisition_cost_cents = ? WHERE internal_id = ?",
+                (costs.price_cents, item["internal_id"]),
+            )
+            write_purchase_costs(connection, item["internal_id"], costs, at=at)
+            after = _purchase_facts(
+                connection, self._store.item_row(connection, item["inventory_id"])
+            )
+            changes = changed_fields(before, after)
+            if changes:
+                record_event(
+                    connection,
+                    item["internal_id"],
+                    at=at,
+                    kind="costs_edited",
+                    summary=_describe_purchase_change(changes),
+                    changes=changes,
+                )
+            return bool(changes)
+
+    def add_expense(
+        self,
+        inventory_id: str,
+        *,
+        category: str,
+        amount: str | Decimal,
+        incurred_on: str | date,
+        note: str = "",
+    ) -> ExpenseRecord:
+        """Record one exact cost, or money received back, for an item."""
+        if category not in EXPENSE_CATEGORIES:
+            raise InventoryValidationError(
+                f"expense category must be one of: {', '.join(EXPENSE_CATEGORIES)}"
+            )
+        label, effect = EXPENSE_CATEGORIES[category]
+        cents = required_usd(amount, "expense amount")
+        if cents == 0:
+            raise InventoryValidationError("expense amount must be more than zero")
+        day = parse_day(incurred_on, "expense date", now=self._store.now())
+        text = clean_text(note, "expense note", EXPENSE_NOTE_MAX)
+        with self._store.transaction() as connection:
+            item = self._store.item_row(connection, inventory_id)
+            at = self._store.now()
+            expense_id = self._store.next_identifier(connection, "expense_id_sequence", "E")
+            connection.execute(
+                """INSERT INTO item_expenses (
+                    expense_id, inventory_internal_id, category, effect, amount_cents,
+                    incurred_on, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (expense_id, item["internal_id"], category, effect, cents, day, text, at),
+            )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="expense_added",
+                subject_id=expense_id,
+                summary=f"{expense_id}: {label} {format_usd(cents)} on {day}",
+            )
+        return self.get_expense(expense_id)
+
+    def void_expense(self, expense_id: str, *, reason: str = "") -> ExpenseRecord:
+        """Stop counting an expense without erasing it."""
+        text = clean_text(reason, "reason", EXPENSE_NOTE_MAX)
+        return self._set_voided(expense_id, voided=True, reason=text)
+
+    def restore_expense(self, expense_id: str) -> ExpenseRecord:
+        """Count a voided expense again."""
+        return self._set_voided(expense_id, voided=False, reason="")
+
+    def _set_voided(self, expense_id: str, *, voided: bool, reason: str) -> ExpenseRecord:
+        with self._store.transaction() as connection:
+            row = connection.execute(
+                f"{_EXPENSE_SELECT} WHERE expense_id = ?", (expense_id.upper(),)
+            ).fetchone()
+            if row is None:
+                raise ExpenseNotFoundError(f"expense {expense_id} was not found")
+            expense = _expense(row)
+            if (expense.voided_at is not None) == voided:
+                state = "already voided" if voided else "not voided"
+                raise InventoryValidationError(f"expense {expense.expense_id} is {state}")
+            at = self._store.now()
+            connection.execute(
+                "UPDATE item_expenses SET voided_at = ?, void_reason = ? WHERE internal_id = ?",
+                (at if voided else None, reason, expense.internal_id),
+            )
+            action = "voided" if voided else "restored"
+            record_event(
+                connection,
+                expense.inventory_internal_id,
+                at=at,
+                kind=f"expense_{action}",
+                subject_id=expense.expense_id,
+                summary=(
+                    f"{expense.expense_id}: {expense.label} {format_usd(expense.amount_cents)} "
+                    f"{action}{f' ({reason})' if reason else ''}"
+                ),
+            )
+        return self.get_expense(expense.expense_id)
+
+    def get_expense(self, expense_id: str) -> ExpenseRecord:
+        with self._store.reading() as connection:
+            row = connection.execute(
+                f"{_EXPENSE_SELECT} WHERE expense_id = ?", (expense_id.upper(),)
+            ).fetchone()
+        if row is None:
+            raise ExpenseNotFoundError(f"expense {expense_id} was not found")
+        return _expense(row)
+
+    def list_expenses(self, inventory_id: str | None = None) -> list[ExpenseRecord]:
+        """Every ledger row, voided ones included, for one item or for all of them."""
+        where, parameters = "", ()
+        if inventory_id is not None:
+            where = "WHERE inventory_items.inventory_id = ?"
+            parameters = (self._store.get(inventory_id).inventory_id,)
+        with self._store.reading() as connection:
+            rows = connection.execute(
+                f"{_EXPENSE_SELECT} {where} "
+                "ORDER BY item_expenses.incurred_on, item_expenses.internal_id",
+                parameters,
+            ).fetchall()
+        return [_expense(row) for row in rows]
+
+
+def _describe_purchase_change(changes: dict) -> str:
+    names = {
+        "acquisition_cost_cents": "purchase price",
+        "cost_scope": "what the price covers",
+        "purchase_tax_cents": "purchase tax",
+        "inbound_shipping_cents": "inbound shipping",
+    }
+    return f"Edited {', '.join(names[name] for name in changes)}"

@@ -12,6 +12,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
+from inventory.costs import ALL_IN, ITEMIZED, CostBasis
+from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import changed_fields, record_event
 from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
 
@@ -52,6 +54,21 @@ _SALE_COST_LABELS = {
     "other_adjustment": "other adjustment",
 }
 _UNSET = object()
+# Every inventory read uses this query, so a record always carries its complete cost basis.
+_ITEM_SELECT = """SELECT inventory_items.*,
+        purchase_costs.cost_scope, purchase_costs.purchase_tax_cents,
+        purchase_costs.inbound_shipping_cents,
+        sourcing_travel.fuel_cost_minor, sourcing_travel.fuel_cost_scale,
+        sourcing_travel.additional_expense_minor, sourcing_travel.additional_expense_scale,
+        (SELECT SUM(CASE effect WHEN 'cost' THEN amount_cents ELSE -amount_cents END)
+           FROM item_expenses
+          WHERE item_expenses.inventory_internal_id = inventory_items.internal_id
+            AND item_expenses.voided_at IS NULL) AS expenses_cents
+    FROM inventory_items
+    LEFT JOIN purchase_costs
+      ON purchase_costs.inventory_internal_id = inventory_items.internal_id
+    LEFT JOIN sourcing_travel
+      ON sourcing_travel.inventory_internal_id = inventory_items.internal_id"""
 
 
 def q_number_value(value: str) -> int | None:
@@ -62,14 +79,6 @@ def q_number_value(value: str) -> int | None:
     if number < 1 or value != f"Q{number:04d}":
         return None
     return number
-
-
-class InventoryValidationError(ValueError):
-    """An inventory value is invalid."""
-
-
-class InventoryNotFoundError(LookupError):
-    """No inventory record has the requested human-facing ID."""
 
 
 class SaleNotFoundError(LookupError):
@@ -126,7 +135,11 @@ class ListingDraftValidationError(ValueError):
 
 @dataclass(frozen=True)
 class InventoryRecord:
-    """A local inventory record. Acquisition cost is exact integer USD cents."""
+    """A local inventory record. Acquisition cost is exact integer USD cents.
+
+    ``acquisition_cost_cents`` is the purchase price. ``cost_basis`` adds everything else recorded
+    about what the item cost, and names what is still missing.
+    """
 
     internal_id: int
     inventory_id: str
@@ -142,12 +155,31 @@ class InventoryRecord:
     marketplace_sku: str | None
     listed_at: str | None
     sold_at: str | None
+    cost_scope: str = ALL_IN
+    purchase_tax_cents: int | None = None
+    inbound_shipping_cents: int | None = None
+    expenses_cents: int = 0
+    travel_expense: Decimal = Decimal(0)
 
     @property
     def acquisition_cost(self) -> Decimal | None:
-        if self.acquisition_cost_cents is None:
-            return None
-        return Decimal(self.acquisition_cost_cents) / 100
+        return _usd(self.acquisition_cost_cents)
+
+    @property
+    def cost_basis(self) -> CostBasis:
+        """Everything recorded about what this item cost, from the one place it is defined."""
+        return CostBasis(
+            purchase_price=self.acquisition_cost,
+            itemized=self.cost_scope == ITEMIZED,
+            purchase_tax=_usd(self.purchase_tax_cents),
+            inbound_shipping=_usd(self.inbound_shipping_cents),
+            expenses=Decimal(self.expenses_cents) / 100,
+            travel=self.travel_expense,
+        )
+
+
+def _usd(cents: int | None) -> Decimal | None:
+    return None if cents is None else Decimal(cents) / 100
 
 
 @dataclass(frozen=True)
@@ -2712,7 +2744,7 @@ class InventoryStore:
         self._ensure_initialized()
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT * FROM inventory_items WHERE inventory_id = ?", (inventory_id.upper(),)
+                f"{_ITEM_SELECT} WHERE inventory_items.inventory_id = ?", (inventory_id.upper(),)
             ).fetchone()
         if row is None:
             raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
@@ -2722,7 +2754,7 @@ class InventoryStore:
         self._ensure_initialized()
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM inventory_items ORDER BY internal_id"
+                f"{_ITEM_SELECT} ORDER BY inventory_items.internal_id"
             ).fetchall()
         return [self._record(row) for row in rows]
 
@@ -3246,4 +3278,16 @@ class InventoryStore:
             marketplace_sku=row["marketplace_sku"],
             listed_at=row["listed_at"],
             sold_at=row["sold_at"],
+            cost_scope=row["cost_scope"] or ALL_IN,
+            purchase_tax_cents=row["purchase_tax_cents"],
+            inbound_shipping_cents=row["inbound_shipping_cents"],
+            expenses_cents=row["expenses_cents"] or 0,
+            travel_expense=sum(
+                (
+                    Decimal(row[f"{name}_minor"]).scaleb(-row[f"{name}_scale"])
+                    for name in ("fuel_cost", "additional_expense")
+                    if row[f"{name}_minor"] is not None
+                ),
+                Decimal(0),
+            ),
         )

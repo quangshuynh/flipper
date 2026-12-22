@@ -81,10 +81,10 @@ from reports.csv_export import EXPORTS
 from reports.service import (
     build_summary_report,
     inventory_report,
-    sales_report,
+    load_sale_row,
+    load_sales_report,
     valuation_accuracy_report,
 )
-from sales.economics import EconomicComponent, calculate_sale_economics
 from storage_config import StorageConfigurationError, resolve_storage
 from utils.dedupe import init_db, has_seen, mark_seen
 from web import lan as web_lan
@@ -1216,26 +1216,17 @@ def run_sales_command(args: argparse.Namespace) -> int:
         costs = store.list_sale_costs(sale.sale_id)
         print("Economics (recorded local data)")
         print(f"  Seller revenue: {gross}")
-        inventory = store.get(sale.inventory_id)
-        if sale.currency != "USD" or inventory.acquisition_cost is None:
+        row = load_sale_row(store, sale)
+        economics = row.economics
+        if economics is None:
             print("  Recorded profit: unavailable")
             reason = (
                 "acquisition cost is unknown"
-                if inventory.acquisition_cost is None
+                if row.cost_basis.purchase_price is None
                 else "acquisition cost is stored in USD and currency conversion is not supported"
             )
             print(f"  Reason: {reason}")
         else:
-            economics = calculate_sale_economics(
-                gross=sale.gross_amount,
-                acquisition_cost=inventory.acquisition_cost,
-                currency=sale.currency,
-                acquisition_currency="USD",
-                components=[
-                    EconomicComponent(cost.category, cost.amount, cost.currency, cost.effect)
-                    for cost in costs
-                ],
-            )
             labels = {
                 "marketplace_fee": "Marketplace fees",
                 "shipping_cost": "Shipping",
@@ -1243,12 +1234,21 @@ def run_sales_command(args: argparse.Namespace) -> int:
                 "other_adjustment": "Other adjustments",
             }
             print(f"  Acquisition cost: -USD {economics.acquisition_cost:.2f}")
+            if economics.additional_cost:
+                print(
+                    "  Purchase tax, inbound shipping, and repairs: "
+                    f"{_signed_usd(-economics.additional_cost)}"
+                )
+            if economics.sourcing_travel_cost:
+                print(f"  Sourcing travel: -USD {economics.sourcing_travel_cost:.2f}")
             for category in SALE_COST_TYPES:
                 amount = economics.components_by_category.get(category, Decimal(0))
                 print(f"  {labels[category]}: -USD {amount:.2f}")
             for category, amount in economics.increasing_by_category.items():
                 print(f"  {labels[category]} credits: +USD {amount:.2f}")
             print(f"  Recorded realized profit: USD {economics.recorded_profit:.2f}")
+            if row.unknown_costs:
+                print(f"  Not final, still unknown: {', '.join(row.unknown_costs)}")
         status, missing = store.reconciliation_status(sale.sale_id)
         print(f"  Reconciliation: {status}")
         print(f"  Missing/unconfirmed: {', '.join(missing) if missing else 'none'}")
@@ -1297,6 +1297,10 @@ def _report_money(currency: str, amount: Decimal) -> str:
         whole, fractional = exact.split(".", 1)
         exact = f"{whole}.{fractional.ljust(2, '0')}"
     return f"{currency} {exact}"
+
+
+def _signed_usd(amount: Decimal) -> str:
+    return f"{'-' if amount < 0 else '+'}USD {abs(amount):.2f}"
 
 
 def _optional_usd(amount: Decimal | None) -> str:
@@ -1501,16 +1505,7 @@ def run_reports_command(args: argparse.Namespace) -> int:
             )
             _print_inventory_report(report)
         else:
-            report = sales_report(
-                store.list(),
-                store.list_sales(),
-                store.list_all_sale_costs(),
-                store.list_reconciliation_confirmations(),
-                store.list_sourcing_travel(),
-                start=start,
-                end=end,
-            )
-            _print_sales_report(report)
+            _print_sales_report(load_sales_report(store, start=start, end=end))
         return 0
     except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
