@@ -68,6 +68,7 @@ main{width:100%;max-width:1480px;margin:0 auto;padding:var(--space)}
 .panel{padding:1.35rem;margin-bottom:1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
 .panel-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1rem;align-items:start}
 .panel-head p{margin:-.6rem 0 1rem;color:var(--muted)}
+.panel-head:has(p)>.button{margin-bottom:.9rem}
 .panel-head>a:not(.button){font-weight:750}
 .two-col,.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
 .two-col>.panel,.detail-grid>.panel{margin-bottom:0}

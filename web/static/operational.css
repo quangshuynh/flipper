@@ -258,7 +258,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 /* Listings and offers beside the form that records the sale. On narrow screens the sale comes last. */
 .selling{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:1rem;align-items:start;margin-bottom:1rem}
 .selling>.panel{margin:0}
-.stack>.panel>details{margin-top:.6rem;padding-top:.7rem;border-top:1px solid var(--line-soft)}
+.stack>.panel>details:not(:first-child){margin-top:.6rem;padding-top:.7rem;border-top:1px solid var(--line-soft)}
 .stack>.panel>details>.form{margin-top:.8rem}
 .ledger .card-actions{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
 

@@ -571,6 +571,18 @@ def test_a_trip_counts_as_unknown_until_both_of_its_expenses_are_entered(browser
     assert "Still unknown" not in text
 
 
+@pytest.mark.parametrize(
+    ("stored", "shown"), [("3.5", "3.50"), ("0", "0.00"), ("100", "100.00"), ("1.234", "1.234")]
+)
+def test_the_form_shows_what_the_trip_cost_like_every_other_amount(browser, store, stored, shown):
+    _add(store, "Case", paid="30")
+    store.set_sourcing_travel("Q0001", round_trip_miles="14.5", fuel_cost=stored)
+    page = browser.get("/inventory/Q0001/costs").text
+    assert f'name="fuel_cost" inputmode="decimal" value="{shown}"' in page
+    assert 'name="round_trip_miles" inputmode="decimal" value="14.5"' in page
+    assert 'name="additional_expense" inputmode="decimal" value=""' in page
+
+
 def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
     _add(store, "Ryzen 9 9950X", paid="420")
     bad_price = browser.post("/inventory/Q0001/costs", data={"price": "4,20", "all_in": "yes"})

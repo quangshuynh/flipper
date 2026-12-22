@@ -119,9 +119,13 @@ def _cents(value: int | None, currency: str = "USD") -> str:
     return "Unavailable" if value is None else money(Decimal(value).scaleb(-2), currency)
 
 
-def cents_input(value: int | None) -> str:
+def amount_input(value: Decimal | None) -> str:
     """An amount the way a form field holds it. Unknown is blank, and a known zero is 0.00."""
-    return "" if value is None else f"{Decimal(value).scaleb(-2):.2f}"
+    return "" if value is None else f"{value:.{max(2, -value.as_tuple().exponent)}f}"
+
+
+def cents_input(value: int | None) -> str:
+    return amount_input(None if value is None else Decimal(value).scaleb(-2))
 
 
 def _moment(value: str) -> str:

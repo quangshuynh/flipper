@@ -21,6 +21,7 @@ from inventory.store import (
     SourcingTravelValidationError,
 )
 from web.context import (
+    amount_input,
     cents_input,
     local_today,
     open_store,
@@ -50,8 +51,13 @@ def _purchase_values(record: InventoryRecord) -> dict[str, str]:
 def _trip_values(travel: SourcingTravelRecord | None) -> dict[str, object]:
     if travel is None:
         return {}
-    names = ("round_trip_miles", "travel_minutes", "fuel_cost", "additional_expense", "note")
-    known = {name: getattr(travel, name) for name in names}
+    known = {
+        "round_trip_miles": travel.round_trip_miles,
+        "travel_minutes": travel.travel_minutes,
+        "fuel_cost": amount_input(travel.fuel_cost),
+        "additional_expense": amount_input(travel.additional_expense),
+        "note": travel.note,
+    }
     return {name: value for name, value in known.items() if value is not None}
 
 
