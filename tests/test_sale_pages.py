@@ -14,6 +14,7 @@ from inventory.events import ItemHistory
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.pricing import ItemPricing, parse_pricing
+from reports.sale_receipt import sale_receipt
 from reports.service import load_sale_row
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import (
@@ -26,7 +27,6 @@ from sales.recording import (
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
-from web.sale_receipt import sale_receipt
 
 ALL_KNOWN = {"fees": "30.30", "shipping_cost": "5.47", "nothing_else": "yes"}
 

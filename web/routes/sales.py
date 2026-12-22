@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -10,17 +10,18 @@ from fastapi.responses import HTMLResponse, Response
 from inventory.amounts import required_usd
 from inventory.store import (
     CATEGORY_OF_COST,
-    InventoryRecord,
     InventoryStore,
     SaleCostNotFoundError,
     SaleCostValidationError,
     SaleNotFoundError,
     SaleRecord,
 )
-from marketplace.channels import CHANNELS, channel_key
+from marketplace.channels import CHANNELS
 from marketplace.fee_profiles import FeeProfiles
+from marketplace.price_ladder import expected_costs
 from marketplace.pricing import ItemPricing
 from reports.estimates import compare_with_estimates
+from reports.sale_receipt import SaleReceipt, sale_receipt
 from reports.service import (
     ProfitState,
     SaleReportRow,
@@ -46,9 +47,7 @@ from web.context import (
     submitted_forms,
 )
 from web.item_page import CORRECTABLE, explain
-from web.price_ladder import expected_fees
 from web.results_summary import at_most
-from web.sale_receipt import SaleReceipt, sale_receipt
 
 router = APIRouter()
 
@@ -146,42 +145,19 @@ def _show(
         receipt=receipt,
         editing=editing and not sale.voided,
         entered=entered or {},
-        hints=_cost_hints(store, item, sale) if editing else {},
+        hints=(
+            expected_costs(
+                ItemPricing(store).plan(item.inventory_id), sale, FeeProfiles(store).list()
+            )
+            if editing
+            else {}
+        ),
         returns=SaleCorrections(store).list_returns(sale.sale_id),
         # The money of a sale that came back went back too, so it says nothing about an estimate.
         estimated=compare_with_estimates(store, [item], [row]) if sale.is_open else (),
         linked_snapshots=store.list_research_snapshots(sale.inventory_id),
         **context,
     )
-
-
-def _cost_hints(store: InventoryStore, item: InventoryRecord, sale: SaleRecord) -> dict[str, str]:
-    """What the plan for this item expected, so that a mistyped cost stands out."""
-    if sale.currency != "USD":
-        return {}
-    plan = ItemPricing(store).plan(item.inventory_id)
-    price = sale.gross_amount if sale.item_revenue is None else sale.item_revenue
-    try:
-        platform = channel_key(sale.marketplace)
-    except ValueError:  # an imported name that no fee profile could have
-        platform = sale.marketplace
-    hints = {
-        "fees": expected_fees(
-            plan,
-            platform,
-            FeeProfiles(store).list(),
-            _whole_cents(price),
-            _whole_cents(sale.gross_amount - price),
-        )
-    }
-    if plan.inputs.seller_shipping_cents is not None:
-        planned = cents_input(plan.inputs.seller_shipping_cents)
-        hints["shipping"] = f"You planned USD {planned} for the label, box, and packing."
-    return hints
-
-
-def _whole_cents(amount: Decimal) -> int:
-    return int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
 
 
 @router.get("/sales/{sale_id}", response_class=HTMLResponse)

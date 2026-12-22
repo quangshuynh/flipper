@@ -16,9 +16,16 @@ from inventory.amounts import clean_text
 from inventory.details import ItemDetails, ItemDetailsRepository, warranty_state
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryStore
-from marketplace.assistant import ListingFacts
+from marketplace.assistant import (
+    Check,
+    ListingFacts,
+    PlatformDraft,
+    checks,
+    text_problems,
+    undisclosed,
+)
 from marketplace.listings import MarketplaceListings
-from marketplace.platforms import platform
+from marketplace.platforms import Platform, platform
 from marketplace.pricing import ItemPricing
 
 EDITABLE_STATUSES = ("acquired", "listed")
@@ -189,6 +196,29 @@ def listing_facts(
         buyer_shipping_cents=shipping,
         photo_count=photo_count,
     )
+
+
+def text_checks(
+    facts: ListingFacts, chosen: Platform, written: PlatformDraft, title: str, body: str
+) -> list[Check]:
+    """What to settle before posting a text, whether it is the one from the records or edited."""
+    found = list(checks(facts, chosen))
+    if text_lines(title, body) != text_lines(written.title, written.body):
+        # These are about the text that Flipper would write, which is not the one to be posted.
+        found = [check for check in found if check.field != "text"]
+        found += [Check("required", text, "text") for text in undisclosed(facts, title, body)]
+    known = {check.text for check in found}
+    found += [
+        Check("required", text, "text")
+        for text in text_problems(title, body, chosen)
+        if text not in known
+    ]
+    return found
+
+
+def text_lines(title: str, body: str) -> list[str]:
+    """A title and text in the form a browser sends them back, for comparing."""
+    return [" ".join(title.split()), *(line.rstrip() for line in body.strip().splitlines())]
 
 
 def warranty_for_buyers(details: ItemDetails, *, today: date) -> str:

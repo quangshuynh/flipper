@@ -8,14 +8,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING
 
 from inventory.amounts import format_money, format_percent
-from marketplace.channels import channel_label
+from marketplace.channels import channel_key, channel_label
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.offers import OfferRecord
 from marketplace.pricing import Outcome, PricingPlan
-from research.values import ValueRecord
+
+if TYPE_CHECKING:
+    from inventory.store import SaleRecord
+    from research.values import ValueRecord
 
 
 @dataclass(frozen=True)
@@ -118,6 +123,31 @@ def expected_fees(
         return ""
     whose = f"Your “{there.profile.name}” fees" if there.profile is not None else "Your fees"
     return f"{whose} would come to about {format_money(cents)}. Enter what was really charged."
+
+
+def expected_costs(
+    plan: PricingPlan, sale: SaleRecord, profiles: Sequence[FeeProfile]
+) -> dict[str, str]:
+    """What the plan of a sold item expected, by kind of cost, so that a mistyped one stands out."""
+    if sale.currency != "USD":
+        return {}
+    price = sale.gross_amount if sale.item_revenue is None else sale.item_revenue
+    try:
+        platform = channel_key(sale.marketplace)
+    except ValueError:  # an imported name that no fee profile could have
+        platform = sale.marketplace
+    fees = expected_fees(
+        plan, platform, profiles, _whole_cents(price), _whole_cents(sale.gross_amount - price)
+    )
+    expected = {"fees": fees} if fees else {}
+    if plan.inputs.seller_shipping_cents is not None:
+        planned = format_money(plan.inputs.seller_shipping_cents)
+        expected["shipping"] = f"You planned {planned} for the label, box, and packing."
+    return expected
+
+
+def _whole_cents(amount: Decimal) -> int:
+    return int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def _targets(plan: PricingPlan):

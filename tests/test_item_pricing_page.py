@@ -13,13 +13,13 @@ from marketplace.fee_profiles import FeeProfiles, parse_profile
 from marketplace.fees import FEE_PRESETS
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
+from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, parse_pricing
 from research.values import ItemValues
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
-from web.price_ladder import price_ladder
 
 PRICING = "/inventory/Q0001/pricing"
 TODAY = datetime.now(timezone.utc).date().isoformat()

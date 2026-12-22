@@ -10,8 +10,8 @@ from inventory.amounts import format_money
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.offers import OfferRecord
+from marketplace.price_ladder import whose_fees
 from marketplace.pricing import Outcome, PricingPlan
-from web.price_ladder import whose_fees
 
 
 @dataclass(frozen=True)

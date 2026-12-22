@@ -6,17 +6,14 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
 from inventory.store import InventoryRecord, InventoryStore
-from marketplace.assistant import (
-    Check,
-    ListingFacts,
-    PlatformDraft,
-    checks,
-    compose,
-    photo_checklist,
-    text_problems,
-    undisclosed,
+from marketplace.assistant import ListingFacts, compose, photo_checklist
+from marketplace.listing_texts import (
+    ListingTexts,
+    SavedText,
+    listing_facts,
+    text_checks,
+    text_lines,
 )
-from marketplace.listing_texts import ListingTexts, SavedText, listing_facts
 from marketplace.listings import MarketplaceListings
 from marketplace.platforms import PLATFORMS, Platform, UnknownPlatformError, platform
 from marketplace.pricing import ItemPricing
@@ -61,7 +58,7 @@ async def save_listing_text(request: Request, inventory_id: str):
             "Save the text to keep it.",
         )
     try:
-        if _lines(*typed) == _lines(written.title, written.body):
+        if text_lines(*typed) == text_lines(written.title, written.body):
             texts.remove(record.inventory_id, chosen.key)
             message = "This is the text from the records, so it keeps following them."
         else:
@@ -116,7 +113,7 @@ def _show(
     written = compose(facts, chosen)
     saved = ListingTexts(store).by_platform(record.inventory_id).get(chosen.key)
     title, body = typed or ((saved.title, saved.body) if saved else (written.title, written.body))
-    found = _checks(facts, chosen, written, title, body)
+    found = text_checks(facts, chosen, written, title, body)
     return item_page(
         request,
         record,
@@ -138,24 +135,6 @@ def _show(
         photo_ideas=photo_checklist(facts, chosen),
         **context,
     )
-
-
-def _checks(
-    facts: ListingFacts, chosen: Platform, written: PlatformDraft, title: str, body: str
-) -> list[Check]:
-    """What to settle before posting the text that is on the page, edited or not."""
-    found = list(checks(facts, chosen))
-    if _lines(title, body) != _lines(written.title, written.body):
-        # These are about the text that Flipper would write, which is not the one on the page.
-        found = [check for check in found if check.field != "text"]
-        found += [Check("required", text, "text") for text in undisclosed(facts, title, body)]
-    known = {check.text for check in found}
-    found += [
-        Check("required", text, "text")
-        for text in text_problems(title, body, chosen)
-        if text not in known
-    ]
-    return found
 
 
 def _facts(store: InventoryStore, record: InventoryRecord, chosen: Platform) -> ListingFacts:
@@ -196,11 +175,6 @@ def _usual_platform(
         *((fees.facts.platform,) if fees is not None else ()),
     ]
     return next((key for key in likely if key in known), "ebay")
-
-
-def _lines(title: str, body: str) -> list[str]:
-    """A title and text in the form a browser sends them back, for comparing."""
-    return [" ".join(title.split()), *(line.rstrip() for line in body.strip().splitlines())]
 
 
 def _back(record: InventoryRecord, chosen: Platform, *, message: str) -> Response:

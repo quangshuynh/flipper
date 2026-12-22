@@ -10,12 +10,12 @@ from inventory.store import InventoryRecord, InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
+from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, parse_pricing, pricing_fields
 from research.values import ItemValues
 from web.context import open_store, post_fields, redirect
 from web.fee_choices import fee_choices, own_fees
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
-from web.price_ladder import price_ladder
 
 router = APIRouter()
 
