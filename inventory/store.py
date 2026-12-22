@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -14,7 +14,7 @@ from uuid import uuid4
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
 from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
-from inventory.events import changed_fields, record_event
+from inventory.events import Change, changed_fields, record_event
 from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
 
 VALID_STATUSES = ("acquired", "listed", "sold", "archived")
@@ -1220,25 +1220,62 @@ class InventoryStore:
             marketplace_item_id=marketplace_item_id,
             marketplace_sku=marketplace_sku,
         )
-        self._ensure_initialized()
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            inventory_id, internal_id = self._insert_inventory(connection, values)
-            record_event(
-                connection,
-                internal_id,
-                at=self._utc_now(),
-                kind="added",
-                summary="Added to inventory",
-            )
-            connection.commit()
-            return self.get(inventory_id)
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        with self.transaction() as connection:
+            inventory_id, _ = self._insert_added(connection, values)
+        return self.get(inventory_id)
+
+    def insert_item(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        title: str,
+        source: str | None,
+        acquired_at: str | None,
+        acquisition_cost: str | Decimal | None,
+        quantity: int = 1,
+        notes: str = "",
+        marketplace: str | None = None,
+        marketplace_item_id: str | None = None,
+        summary: str = "Added to inventory",
+        subject_id: str | None = None,
+    ) -> tuple[str, int]:
+        """Create an acquired item inside the caller's transaction and return both of its IDs.
+
+        Unlike :meth:`add`, the source, date and price may be unknown.
+        """
+        values = self._validate_values(
+            title=title,
+            source=source,
+            acquired_at=acquired_at,
+            acquisition_cost=acquisition_cost,
+            quantity=quantity,
+            notes=notes,
+            status="acquired",
+            marketplace=marketplace,
+            marketplace_item_id=marketplace_item_id,
+            marketplace_sku=None,
+            allow_unknown_acquisition=True,
+        )
+        return self._insert_added(connection, values, summary=summary, subject_id=subject_id)
+
+    def _insert_added(
+        self,
+        connection: sqlite3.Connection,
+        values: dict[str, object],
+        *,
+        summary: str = "Added to inventory",
+        subject_id: str | None = None,
+    ) -> tuple[str, int]:
+        inventory_id, internal_id = self._insert_inventory(connection, values)
+        record_event(
+            connection,
+            internal_id,
+            at=self._utc_now(),
+            kind="added",
+            summary=summary,
+            subject_id=subject_id,
+        )
+        return inventory_id, internal_id
 
     def adopt_ebay_listing(
         self,
@@ -1510,59 +1547,23 @@ class InventoryStore:
             raise InventoryValidationError("acquired-at must use YYYY-MM-DD")
         if acquisition_cost is not _UNSET and acquisition_cost in (None, ""):
             raise InventoryValidationError("acquisition cost must be a valid USD amount")
-        self._ensure_initialized()
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM inventory_items WHERE inventory_id = ?", (inventory_id.upper(),)
-            ).fetchone()
-            if row is None:
-                raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
-            changes = {
-                "title": title,
-                "source": source,
-                "acquired_at": acquired_at,
-                "acquisition_cost": acquisition_cost,
-                "quantity": quantity,
-                "notes": notes,
-                "status": status,
-                "marketplace": marketplace,
-                "marketplace_item_id": marketplace_item_id,
-                "marketplace_sku": marketplace_sku,
-            }
-            existing = {
-                "title": row["title"],
-                "source": row["source"],
-                "acquired_at": row["acquired_at"],
-                "acquisition_cost": (
-                    Decimal(row["acquisition_cost_cents"]) / 100
-                    if row["acquisition_cost_cents"] is not None
-                    else None
-                ),
-                "quantity": row["quantity"],
-                "notes": row["notes"],
-                "status": row["status"],
-                "marketplace": row["marketplace"],
-                "marketplace_item_id": row["marketplace_item_id"],
-                "marketplace_sku": row["marketplace_sku"],
-            }
-            candidate = {
-                name: existing[name] if value is _UNSET else value
-                for name, value in changes.items()
-            }
-            values = self._validate_values(**candidate, allow_unknown_acquisition=True)
-            connection.execute(
-                """UPDATE inventory_items SET
-                    title = ?, source = ?, acquired_at = ?, acquisition_cost_cents = ?,
-                    quantity = ?, notes = ?, status = ?, marketplace = ?,
-                    marketplace_item_id = ?, marketplace_sku = ?
-                WHERE internal_id = ?""",
-                (*values.values(), row["internal_id"]),
-            )
-            edited = changed_fields(
-                {name: row[name] for name in ITEM_FIELD_LABELS},
-                {name: values[name] for name in ITEM_FIELD_LABELS},
+        given = {
+            "title": title,
+            "source": source,
+            "acquired_at": acquired_at,
+            "acquisition_cost": acquisition_cost,
+            "quantity": quantity,
+            "notes": notes,
+            "marketplace": marketplace,
+            "marketplace_item_id": marketplace_item_id,
+            "marketplace_sku": marketplace_sku,
+        }
+        with self.transaction() as connection:
+            row = self.item_row(connection, inventory_id)
+            edited = self.rewrite_item(
+                connection,
+                row,
+                {name: value for name, value in given.items() if value is not _UNSET},
             )
             if edited:
                 record_event(
@@ -1573,13 +1574,44 @@ class InventoryStore:
                     summary=f"Edited {', '.join(ITEM_FIELD_LABELS[name] for name in edited)}",
                     changes=edited,
                 )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
         return self.get(inventory_id)
+
+    def rewrite_item(
+        self, connection: sqlite3.Connection, row: sqlite3.Row, values: Mapping[str, object]
+    ) -> dict[str, Change]:
+        """Change some of an item's own fields inside the caller's transaction.
+
+        ``values`` uses the argument names of :meth:`add`. The source, date and price may be
+        ``None``, which is how an undo makes them unknown again. Returns what changed, by column
+        name, and writes no event.
+        """
+        cents = row["acquisition_cost_cents"]
+        current = {
+            "title": row["title"],
+            "source": row["source"],
+            "acquired_at": row["acquired_at"],
+            "acquisition_cost": None if cents is None else Decimal(cents) / 100,
+            "quantity": row["quantity"],
+            "notes": row["notes"],
+            "marketplace": row["marketplace"],
+            "marketplace_item_id": row["marketplace_item_id"],
+            "marketplace_sku": row["marketplace_sku"],
+        }
+        checked = self._validate_values(
+            **(current | dict(values)), status=row["status"], allow_unknown_acquisition=True
+        )
+        connection.execute(
+            """UPDATE inventory_items SET
+                title = ?, source = ?, acquired_at = ?, acquisition_cost_cents = ?,
+                quantity = ?, notes = ?, status = ?, marketplace = ?,
+                marketplace_item_id = ?, marketplace_sku = ?
+            WHERE internal_id = ?""",
+            (*checked.values(), row["internal_id"]),
+        )
+        return changed_fields(
+            {name: row[name] for name in ITEM_FIELD_LABELS},
+            {name: checked[name] for name in ITEM_FIELD_LABELS},
+        )
 
     def transition_status(self, inventory_id: str, status: str) -> InventoryRecord:
         """Apply one valid lifecycle transition and its UTC timestamps atomically."""

@@ -12,6 +12,7 @@ Ledger rows are voided rather than deleted, so a mistake can always be reviewed 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
-from inventory.events import changed_fields, record_event
+from inventory.events import Scalar, changed_fields, record_event
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
@@ -29,6 +30,14 @@ ITEMIZED = "itemized"
 COST = "cost"
 CREDIT = "credit"
 EXPENSE_NOTE_MAX = 500
+
+# How the item history names the parts of a purchase.
+PURCHASE_FIELD_LABELS = {
+    "acquisition_cost_cents": "purchase price",
+    "cost_scope": "what the price covers",
+    "purchase_tax_cents": "purchase tax",
+    "inbound_shipping_cents": "inbound shipping",
+}
 
 # Category key -> (label, effect on what the item has cost).
 EXPENSE_CATEGORIES: dict[str, tuple[str, str]] = {
@@ -169,7 +178,8 @@ def write_purchase_costs(
     )
 
 
-def _purchase_facts(connection: sqlite3.Connection, item: sqlite3.Row) -> dict:
+def purchase_facts(connection: sqlite3.Connection, item: sqlite3.Row) -> dict[str, Scalar]:
+    """Return an item's purchase costs under the names that history uses."""
     row = connection.execute(
         "SELECT * FROM purchase_costs WHERE inventory_internal_id = ?", (item["internal_id"],)
     ).fetchone()
@@ -179,6 +189,52 @@ def _purchase_facts(connection: sqlite3.Connection, item: sqlite3.Row) -> dict:
         "purchase_tax_cents": row["purchase_tax_cents"] if row else None,
         "inbound_shipping_cents": row["inbound_shipping_cents"] if row else None,
     }
+
+
+def costs_from_facts(facts: Mapping[str, Scalar]) -> PurchaseCosts:
+    """Rebuild purchase costs from :func:`purchase_facts`, also after history stored them."""
+    return PurchaseCosts(
+        price_cents=facts["acquisition_cost_cents"],
+        itemized=facts["cost_scope"] == ITEMIZED,
+        tax_cents=facts["purchase_tax_cents"],
+        shipping_cents=facts["inbound_shipping_cents"],
+    )
+
+
+def change_purchase_costs(
+    connection: sqlite3.Connection,
+    item: sqlite3.Row,
+    costs: PurchaseCosts,
+    *,
+    at: str,
+    reverts_event_id: int | None = None,
+) -> bool:
+    """Replace an item's purchase costs and write the event, inside the caller's transaction."""
+    before = purchase_facts(connection, item)
+    after = {
+        "acquisition_cost_cents": costs.price_cents,
+        "cost_scope": ITEMIZED if costs.itemized else ALL_IN,
+        "purchase_tax_cents": costs.tax_cents,
+        "inbound_shipping_cents": costs.shipping_cents,
+    }
+    changes = changed_fields(before, after)
+    connection.execute(
+        "UPDATE inventory_items SET acquisition_cost_cents = ? WHERE internal_id = ?",
+        (costs.price_cents, item["internal_id"]),
+    )
+    write_purchase_costs(connection, item["internal_id"], costs, at=at)
+    if changes:
+        names = ", ".join(PURCHASE_FIELD_LABELS[name] for name in changes)
+        record_event(
+            connection,
+            item["internal_id"],
+            at=at,
+            kind="costs_edited",
+            summary=f"{'Edited' if reverts_event_id is None else 'Undid changes to'} {names}",
+            changes=changes,
+            reverts_event_id=reverts_event_id,
+        )
+    return bool(changes)
 
 
 def _expense(row: sqlite3.Row) -> ExpenseRecord:
@@ -213,27 +269,7 @@ class CostLedger:
         """Replace the purchase price and its itemization. Returns whether anything changed."""
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            at = self._store.now()
-            before = _purchase_facts(connection, item)
-            connection.execute(
-                "UPDATE inventory_items SET acquisition_cost_cents = ? WHERE internal_id = ?",
-                (costs.price_cents, item["internal_id"]),
-            )
-            write_purchase_costs(connection, item["internal_id"], costs, at=at)
-            after = _purchase_facts(
-                connection, self._store.item_row(connection, item["inventory_id"])
-            )
-            changes = changed_fields(before, after)
-            if changes:
-                record_event(
-                    connection,
-                    item["internal_id"],
-                    at=at,
-                    kind="costs_edited",
-                    summary=_describe_purchase_change(changes),
-                    changes=changes,
-                )
-            return bool(changes)
+            return change_purchase_costs(connection, item, costs, at=self._store.now())
 
     def add_expense(
         self,
@@ -337,13 +373,3 @@ class CostLedger:
                 parameters,
             ).fetchall()
         return [_expense(row) for row in rows]
-
-
-def _describe_purchase_change(changes: dict) -> str:
-    names = {
-        "acquisition_cost_cents": "purchase price",
-        "cost_scope": "what the price covers",
-        "purchase_tax_cents": "purchase tax",
-        "inbound_shipping_cents": "inbound shipping",
-    }
-    return f"Edited {', '.join(names[name] for name in changes)}"

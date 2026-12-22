@@ -9,6 +9,7 @@ import pytest
 
 from hardware.attributes import AttributeKind
 from hardware.catalog import CATEGORIES
+from inventory.corrections import ItemCorrections
 from inventory.details import (
     ItemDetails,
     ItemDetailsRepository,
@@ -450,9 +451,7 @@ def test_an_undo_restores_exactly_what_history_recorded(store, repository):
     change = events(store)[-1]
     assert change.changes["attributes.stepping"] == ("B2", None)
 
-    previous = {name: pair[0] for name, pair in change.changes.items()}
-    restored = details_from_facts(facts(repository.get("Q0001")) | previous)
-    assert repository.save("Q0001", restored, reverts_event_id=change.event_id) is True
+    ItemCorrections(store).undo("Q0001", change.event_id)
 
     assert repository.get("Q0001") == before
     undone, undo = events(store)[-2:]

@@ -112,6 +112,16 @@ def _event(row: sqlite3.Row) -> ItemEvent:
     )
 
 
+def events_in(connection: sqlite3.Connection, inventory_internal_id: int) -> list[ItemEvent]:
+    """Return one item's events as the open connection sees them, newest first."""
+    rows = connection.execute(
+        f"{_EVENT_SELECT} WHERE item_events.inventory_internal_id = ? "
+        "ORDER BY item_events.event_id DESC",
+        (inventory_internal_id,),
+    ).fetchall()
+    return [_event(row) for row in rows]
+
+
 class ItemHistory:
     """Read access to recorded item events."""
 
@@ -120,14 +130,9 @@ class ItemHistory:
 
     def list(self, inventory_id: str) -> list[ItemEvent]:
         """Return one item's events, newest first."""
-        item = self._store.get(inventory_id)
         with self._store.reading() as connection:
-            rows = connection.execute(
-                f"{_EVENT_SELECT} WHERE item_events.inventory_internal_id = ? "
-                "ORDER BY item_events.event_id DESC",
-                (item.internal_id,),
-            ).fetchall()
-        return [_event(row) for row in rows]
+            item = self._store.item_row(connection, inventory_id)
+            return events_in(connection, item["internal_id"])
 
     def get(self, inventory_id: str, event_id: int) -> ItemEvent:
         item = self._store.get(inventory_id)

@@ -269,10 +269,7 @@ def write_details(
     database before, such as an undo or a copy from another item.
     """
     details = _checked(details)
-    row = connection.execute(
-        "SELECT * FROM item_details WHERE inventory_internal_id = ?", (internal_id,)
-    ).fetchone()
-    stored = _details(row) if row else None
+    stored = details_in(connection, internal_id)
     if not exact:
         details = _fitted(details, stored)
     before = facts(stored) if stored else {}
@@ -304,6 +301,44 @@ def write_details(
     return changes
 
 
+def change_details(
+    connection: sqlite3.Connection,
+    item: sqlite3.Row,
+    details: ItemDetails,
+    *,
+    at: str,
+    reverts_event_id: int | None = None,
+) -> bool:
+    """Replace an item's details and write the event, inside the caller's transaction.
+
+    An undo names the event that it reverts, and its details are stored exactly as given.
+    """
+    undo = reverts_event_id is not None
+    changes = write_details(connection, item["internal_id"], details, at=at, exact=undo)
+    if changes:
+        record_event(
+            connection,
+            item["internal_id"],
+            at=at,
+            kind="details_edited",
+            summary=(
+                f"{'Undid changes to' if undo else 'Edited'} "
+                f"{_describe_changes(changes, details.category)}"
+            ),
+            changes=changes,
+            reverts_event_id=reverts_event_id,
+        )
+    return bool(changes)
+
+
+def details_in(connection: sqlite3.Connection, internal_id: int) -> ItemDetails | None:
+    """Return an item's details as the open connection sees them, or ``None`` without any."""
+    row = connection.execute(
+        "SELECT * FROM item_details WHERE inventory_internal_id = ?", (internal_id,)
+    ).fetchone()
+    return _details(row) if row else None
+
+
 class ItemDetailsRepository:
     """Reads and changes what is recorded about items, and their serial numbers."""
 
@@ -314,11 +349,7 @@ class ItemDetailsRepository:
         """Return an item's details, or ``None`` when nothing was ever saved."""
         with self._store.reading() as connection:
             item = self._store.item_row(connection, inventory_id)
-            row = connection.execute(
-                "SELECT * FROM item_details WHERE inventory_internal_id = ?",
-                (item["internal_id"],),
-            ).fetchone()
-        return _details(row) if row else None
+            return details_in(connection, item["internal_id"])
 
     def by_item(self) -> dict[int, ItemDetails]:
         """Return the details of every item that has some, keyed by the item's internal ID."""
@@ -326,33 +357,12 @@ class ItemDetailsRepository:
             rows = connection.execute("SELECT * FROM item_details").fetchall()
         return {row["inventory_internal_id"]: _details(row) for row in rows}
 
-    def save(
-        self, inventory_id: str, details: ItemDetails, *, reverts_event_id: int | None = None
-    ) -> bool:
-        """Replace an item's details. Returns whether anything changed.
-
-        An undo names the event that it reverts, and its details are stored exactly as given.
-        """
+    def save(self, inventory_id: str, details: ItemDetails) -> bool:
+        """Replace an item's details. Returns whether anything changed."""
         details = _checked(details)  # refused before a transaction is opened
-        undo = reverts_event_id is not None
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            at = self._store.now()
-            changes = write_details(connection, item["internal_id"], details, at=at, exact=undo)
-            if changes:
-                record_event(
-                    connection,
-                    item["internal_id"],
-                    at=at,
-                    kind="details_edited",
-                    summary=(
-                        f"{'Undid changes to' if undo else 'Edited'} "
-                        f"{_describe_changes(changes, details.category)}"
-                    ),
-                    changes=changes,
-                    reverts_event_id=reverts_event_id,
-                )
-            return bool(changes)
+            return change_details(connection, item, details, at=self._store.now())
 
     def serials(self, inventory_id: str) -> list[SerialRecord]:
         """Return an item's serial numbers in masked form, oldest first."""
