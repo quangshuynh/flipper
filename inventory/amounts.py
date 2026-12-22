@@ -129,3 +129,9 @@ def format_usd(cents: int) -> str:
     sign = "-" if cents < 0 else ""
     dollars, remainder = divmod(abs(cents), 100)
     return f"{sign}${dollars:,}.{remainder:02d}"
+
+
+def format_percent(basis_points: int) -> str:
+    """Format a rate without trailing zeros, for example ``13.6`` for 1360 basis points."""
+    whole, hundredths = divmod(basis_points, 100)
+    return f"{whole}.{hundredths:02d}".rstrip("0").rstrip(".")

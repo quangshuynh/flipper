@@ -386,6 +386,68 @@ def _market_research(connection: sqlite3.Connection) -> None:
     )
 
 
+def _selling_assumptions(connection: sqlite3.Connection) -> None:
+    """v22: editable fee profiles, per-item pricing inputs, platform texts, and demo marking."""
+    connection.execute(
+        f"""CREATE TABLE fee_profiles (
+            internal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(name) BETWEEN 1 AND 80),
+            platform TEXT NOT NULL CHECK (length(platform) BETWEEN 1 AND 60),
+            percent_bps INTEGER NOT NULL CHECK (percent_bps BETWEEN 0 AND 10000),
+            fixed_cents INTEGER NOT NULL CHECK (fixed_cents >= 0),
+            minimum_cents INTEGER NOT NULL CHECK (minimum_cents >= 0),
+            promoted_bps INTEGER NOT NULL CHECK (promoted_bps BETWEEN 0 AND 10000),
+            payment_percent_bps INTEGER NOT NULL CHECK (payment_percent_bps BETWEEN 0 AND 10000),
+            payment_fixed_cents INTEGER NOT NULL CHECK (payment_fixed_cents >= 0),
+            on_buyer_shipping INTEGER NOT NULL CHECK (on_buyer_shipping IN (0, 1)),
+            on_sales_tax INTEGER NOT NULL CHECK (on_sales_tax IN (0, 1)),
+            buyer_tax_bps INTEGER CHECK (
+                buyer_tax_bps IS NULL OR buyer_tax_bps BETWEEN 0 AND 10000),
+            source_url TEXT NOT NULL DEFAULT '' CHECK (length(source_url) <= 500),
+            checked_on TEXT CHECK ({_optional("checked_on", _date_check("checked_on"))}),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 1000),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")})
+        )"""
+    )
+    connection.execute(
+        f"""CREATE TABLE item_pricing (
+            inventory_internal_id INTEGER PRIMARY KEY,
+            fee_profile_internal_id INTEGER,
+            buyer_shipping_cents INTEGER CHECK (
+                buyer_shipping_cents IS NULL OR buyer_shipping_cents >= 0),
+            other_costs_cents INTEGER CHECK (other_costs_cents IS NULL OR other_costs_cents >= 0),
+            target_profit_cents INTEGER CHECK (
+                target_profit_cents IS NULL OR target_profit_cents >= 0),
+            target_roi_bps INTEGER CHECK (
+                target_roi_bps IS NULL OR target_roi_bps BETWEEN 0 AND 100000),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            {_item_link()},
+            FOREIGN KEY (fee_profile_internal_id) REFERENCES fee_profiles(internal_id)
+                ON DELETE SET NULL
+        )"""
+    )
+    connection.execute(
+        f"""CREATE TABLE listing_platform_texts (
+            inventory_internal_id INTEGER NOT NULL,
+            platform TEXT NOT NULL CHECK (length(platform) BETWEEN 1 AND 60),
+            title TEXT NOT NULL CHECK (length(title) <= 300),
+            body TEXT NOT NULL CHECK (length(body) <= 10000),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            PRIMARY KEY (inventory_internal_id, platform),
+            {_item_link()}
+        )"""
+    )
+    # A demonstration database says so itself, wherever it is copied or opened.
+    connection.execute(
+        """CREATE TABLE app_profile (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            mode TEXT NOT NULL CHECK (mode IN ('live', 'demo'))
+        )"""
+    )
+    connection.execute("INSERT INTO app_profile (singleton, mode) VALUES (1, 'live')")
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -393,6 +455,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (19, _item_details),
     (20, _listings_and_offers),
     (21, _market_research),
+    (22, _selling_assumptions),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]
