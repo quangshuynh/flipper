@@ -71,7 +71,7 @@ class SellerOAuthConfig:
 
     @staticmethod
     def selected_environment() -> str:
-        environment = os.getenv("EBAY_SELLER_ENV", "production").strip().lower()
+        environment = os.getenv("EBAY_SELLER_ENV", "").strip().lower() or "production"
         if environment not in {"production", "sandbox"}:
             raise SellerOAuthError("EBAY_SELLER_ENV must be 'production' or 'sandbox'")
         return environment

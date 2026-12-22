@@ -32,12 +32,12 @@ class DiscoveryConfig:
 
     @classmethod
     def from_environment(cls) -> DiscoveryConfig:
-        environment = os.getenv("EBAY_DISCOVERY_ENV", "production").strip().lower()
+        environment = os.getenv("EBAY_DISCOVERY_ENV", "").strip().lower() or "production"
         if environment not in {"production", "sandbox"}:
             raise EbayDiscoveryError("EBAY_DISCOVERY_ENV must be 'production' or 'sandbox'")
         client_id = os.getenv("EBAY_DISCOVERY_CLIENT_ID", "").strip()
         client_secret = os.getenv("EBAY_DISCOVERY_CLIENT_SECRET", "").strip()
-        marketplace = os.getenv("EBAY_DISCOVERY_MARKETPLACE", "EBAY_US").strip().upper()
+        marketplace = os.getenv("EBAY_DISCOVERY_MARKETPLACE", "").strip().upper() or "EBAY_US"
         if not client_id or not client_secret:
             raise EbayDiscoveryError("eBay discovery is not configured")
         return cls(environment, client_id, client_secret, marketplace)

@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from ebay.compliance import ACCOUNT_DELETION_PATH, app
 from ebay.signature_verifier import (
+    EbayNotificationApiClient,
     EbaySignatureVerifier,
     PublicKeyDocument,
     PublicKeyRetrievalError,
@@ -144,3 +145,20 @@ def test_post_reports_public_key_retrieval_failure(monkeypatch):
         ACCOUNT_DELETION_PATH, json=NOTIFICATION, headers={"X-EBAY-SIGNATURE": "valid-shape"}
     )
     assert response.status_code == 500
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_notification_environment_counts_as_not_set(monkeypatch, blank):
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("EBAY_NOTIFICATION_ENV", blank)
+    client = EbayNotificationApiClient.from_environment()
+    assert client._token_url == "https://api.ebay.com/identity/v1/oauth2/token"
+
+
+def test_a_wrong_notification_environment_is_named_by_its_setting(monkeypatch):
+    monkeypatch.setenv("EBAY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("EBAY_NOTIFICATION_ENV", "live")
+    with pytest.raises(ValueError, match="EBAY_NOTIFICATION_ENV must be"):
+        EbayNotificationApiClient.from_environment()

@@ -177,3 +177,9 @@ def test_connection_status_handles_credential_store_failure(monkeypatch):
 
     assert status.configured is True
     assert status.connected is None
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_environment_counts_as_not_set(monkeypatch, blank):
+    monkeypatch.setenv("EBAY_SELLER_ENV", blank)
+    assert SellerOAuthConfig.selected_environment() == "production"

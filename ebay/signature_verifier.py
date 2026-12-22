@@ -57,7 +57,7 @@ class EbayNotificationApiClient:
         if not client_id or not client_secret:
             raise ValueError("eBay client credentials are required")
         if environment not in {"production", "sandbox"}:
-            raise ValueError("EBAY_ENV must be 'production' or 'sandbox'")
+            raise ValueError("EBAY_NOTIFICATION_ENV must be 'production' or 'sandbox'")
 
         host = "api.ebay.com" if environment == "production" else "api.sandbox.ebay.com"
         self._client_id = client_id
@@ -76,7 +76,7 @@ class EbayNotificationApiClient:
         return cls(
             client_id=os.getenv("EBAY_CLIENT_ID", ""),
             client_secret=os.getenv("EBAY_CLIENT_SECRET", ""),
-            environment=os.getenv("EBAY_NOTIFICATION_ENV", "production").strip().lower(),
+            environment=os.getenv("EBAY_NOTIFICATION_ENV", "").strip().lower() or "production",
         )
 
     def _get_access_token(self) -> str:
