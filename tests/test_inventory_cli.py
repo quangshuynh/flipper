@@ -119,14 +119,21 @@ def test_an_update_without_anything_to_change_does_not_say_that_it_changed_somet
     database = tmp_path / "inventory.db"
     assert command(database, "add", "--title", "Fan", "--source", "Shop", "--cost", "5") == 0
     capsys.readouterr()
-    for arguments, message in (
-        ((), "nothing to change; name what to change with an option"),
-        # The word stands for a missing answer everywhere. It must not become the name of a shop.
-        (("--source", "unknown"), "source is required"),
-    ):
-        assert command(database, "update", "Q0001", *arguments) == 1
-        assert capsys.readouterr() == ("", f"Error: {message}\n")
+    assert command(database, "update", "Q0001") == 1
+    message = "nothing to change; name what to change with an option"
+    assert capsys.readouterr() == ("", f"Error: {message}\n")
     assert InventoryStore(database).get("Q0001").source == "Shop"
+
+
+def test_the_word_unknown_clears_a_source_and_a_date(tmp_path, capsys):
+    """It stands for a missing answer everywhere, so it must not become the name of a shop."""
+    database = tmp_path / "inventory.db"
+    bought = ("--source", "Shop", "--acquired-at", "2026-12-01", "--cost", "5")
+    assert command(database, "add", "--title", "Fan", *bought) == 0
+    for name in ("--source", "--acquired-at"):
+        assert command(database, "update", "Q0001", name, "unknown") == 0
+    record = InventoryStore(database).get("Q0001")
+    assert (record.source, record.acquired_at) == (None, None)
 
 
 def test_cli_can_clear_marketplace_field(tmp_path, capsys):

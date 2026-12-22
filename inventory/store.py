@@ -1539,8 +1539,8 @@ class InventoryStore:
         inventory_id: str,
         *,
         title: str | object = _UNSET,
-        source: str | object = _UNSET,
-        acquired_at: str | object = _UNSET,
+        source: str | None | object = _UNSET,
+        acquired_at: str | None | object = _UNSET,
         acquisition_cost: str | Decimal | object = _UNSET,
         quantity: int | object = _UNSET,
         notes: str | object = _UNSET,
@@ -1549,14 +1549,18 @@ class InventoryStore:
         marketplace_item_id: str | None | object = _UNSET,
         marketplace_sku: str | None | object = _UNSET,
     ) -> InventoryRecord:
-        """Apply a validated partial update without changing either record identifier."""
+        """Apply a validated partial update without changing either record identifier.
+
+        ``None`` makes the source or the date unknown again. What the item cost belongs to
+        :class:`inventory.costs.CostLedger`, which knows the difference between unknown and zero.
+        """
         if status is not _UNSET:
             raise InventoryValidationError(
                 "status cannot be changed by a generic update; use the lifecycle transition"
             )
-        if source is not _UNSET and (not isinstance(source, str) or not source.strip()):
+        if isinstance(source, str) and not source.strip():
             raise InventoryValidationError("source is required")
-        if acquired_at is not _UNSET and acquired_at in (None, ""):
+        if acquired_at == "":
             raise InventoryValidationError("acquired-at must use YYYY-MM-DD")
         if acquisition_cost is not _UNSET and acquisition_cost in (None, ""):
             raise InventoryValidationError("acquisition cost must be a valid USD amount")

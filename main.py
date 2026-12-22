@@ -544,8 +544,8 @@ def build_parser() -> argparse.ArgumentParser:
     update = inventory_commands.add_parser("update", help="update an inventory record")
     update.add_argument("inventory_id")
     update.add_argument("--title")
-    update.add_argument("--source", help="acquisition source")
-    update.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD)")
+    update.add_argument("--source", help="acquisition source, or unknown")
+    update.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD), or unknown")
     update.add_argument(
         "--cost", dest="acquisition_cost", type=exact_number, help="acquisition cost in USD"
     )
@@ -877,7 +877,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         if args.inventory_command == "update":
             fields = {
                 "title": args.title,
-                "source": args.source and typed(args.source),
+                "source": args.source,
                 "acquired_at": args.acquired_at,
                 "acquisition_cost": args.acquisition_cost,
                 "quantity": args.quantity,
@@ -889,6 +889,8 @@ def run_inventory_command(args: argparse.Namespace) -> int:
             named = {name: value for name, value in fields.items() if value is not None}
             if not named:
                 raise InventoryValidationError(NOTHING_TO_CHANGE)
+            for name in named.keys() & {"source", "acquired_at"}:
+                named[name] = typed(named[name]) or None
             record = store.update(args.inventory_id, **named)
             print(f"Updated inventory item {record.inventory_id}")
             print(

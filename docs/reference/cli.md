@@ -178,7 +178,7 @@ are kept.
 
 `inventory travel`, `inventory value`, and `inventory price` show what is recorded when you give no
 options. The word `unknown` clears an amount again in `inventory travel`, `inventory set-costs`, and
-`inventory price`.
+`inventory price`, and the source or the purchase date in `inventory update`.
 
 What a price leaves you depends on the fees, so choose or enter those first:
 

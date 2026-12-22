@@ -394,11 +394,14 @@ async def edit_item(request: Request, inventory_id: str):
     record = find_item(store, inventory_id)
     # A field that was not on the form is left alone.
     given: dict[str, object] = {name: fields[name] for name in ("title", "notes") if name in fields}
-    # An unknown source or date stays unknown while its field stays blank.
-    for name, stored in (("source", record.source), ("acquired_at", record.acquired_at)):
-        if name in fields and (fields[name] or stored):
-            given[name] = fields[name]
-    for name in ("marketplace", "marketplace_item_id", "marketplace_sku"):
+    # Blank means unknown for these, also when something was recorded before.
+    for name in (
+        "source",
+        "acquired_at",
+        "marketplace",
+        "marketplace_item_id",
+        "marketplace_sku",
+    ):
         if name in fields:
             given[name] = fields[name] or None
     try:

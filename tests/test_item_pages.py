@@ -311,12 +311,27 @@ def test_editing_keeps_unknown_facts_unknown_and_writes_history(browser, store):
     assert store.get("Q0001").source == "Facebook"
     assert store.get("Q0001").notes == "first", "a field that was not sent is left alone"
 
-    refused = browser.post("/inventory/Q0001/edit", data={"title": "New name", "source": ""})
+    refused = browser.post("/inventory/Q0001/edit", data={"title": "", "source": "New shop"})
     assert refused.status_code == 400
-    assert 'value="New name"' in refused.text
-    assert store.get("Q0001").title == "RTX 4080 FE"
+    assert 'value="New shop"' in refused.text
+    assert store.get("Q0001").source == "Facebook"
     history = _text(browser.get("/inventory/Q0001/history"))
     assert "Title : RTX 4080 RTX 4080 FE" in history or "Title RTX 4080 RTX 4080 FE" in history
+
+
+def test_a_wrong_source_or_date_can_be_made_unknown_again(browser, store):
+    _add(store, "RTX 4080", paid="560", source="Wrong shop", acquired_on="2026-12-01")
+    fields = {"title": "RTX 4080", "source": "", "acquired_at": "", "notes": ""}
+    page = _follow(browser, _press(browser, "/inventory/Q0001/edit", **fields))
+    assert "Changes saved." in _text(page)
+    record = store.get("Q0001")
+    assert (record.source, record.acquired_at) == (None, None)
+    # An undo brings both back, as for every other edit.
+    event = ItemHistory(store).list("Q0001")[0]
+    assert event.summary == "Edited source, acquisition date"
+    _press(browser, f"/inventory/Q0001/history/{event.event_id}/undo")
+    record = store.get("Q0001")
+    assert (record.source, record.acquired_at) == ("Wrong shop", "2026-12-01")
 
 
 def test_an_edit_can_be_undone_once_from_the_history(browser, store):
