@@ -150,7 +150,7 @@ def test_nothing_that_is_unknown_is_shown_as_zero(browser, store):
     assert dashboard["Realized in December"] == ("Nothing final yet", "1 sale has no result")
     assert dashboard["Realized in total"] == (
         "Nothing final yet",
-        "A result is final once every cost of the sale is known. 1 sale has no result",
+        "A result is final once every cost is known. 1 sale has no result",
     )
     assert _figures(insights)["Median profit"][0] == "Nothing final yet"
     assert _table(insights, 'id="money-title"') == [
@@ -237,6 +237,47 @@ def test_an_unknown_cost_can_only_make_a_loss_bigger(browser, store):
     ]
     for page in (dashboard, insights):
         assert "at most a loss" not in page.text
+
+
+def test_a_write_off_with_an_unknown_cost_is_provisional(browser, store):
+    store.set_clock("2026-12-10T12:00:00+00:00")
+    broken = add(store, "Broken", "0")
+    CostLedger(store).set_purchase_costs(broken, PurchaseCosts(1000, True, None, 500))
+    archive_item(store, broken, reason="disposed")
+    dashboard, insights = browser.get("/"), browser.get("/insights")
+
+    figures = _figures(dashboard)
+    assert figures["Realized in December"] == (
+        "Nothing final yet",
+        "1 write-off is provisional, a loss of at least USD 15.00",
+    )
+    assert figures["Realized in total"] == (
+        "Nothing final yet",
+        "A result is final once every cost is known",
+    )
+    assert figures["Provisional"] == (
+        "USD 15.00 loss",
+        "At least, from 1 write-off with unknown costs. Not part of what you realized",
+    )
+    assert '<a href="/inventory?status=archived" class="is-provisional">' in dashboard.text
+    assert _table(insights, 'id="months-title"') == [
+        "December 2026 so far |  | Nothing final | a loss of at least USD 15.00 from 1 write-off"
+    ]
+
+    sell(store, add(store, "A", "100"), "2026-12-04", 14000, UNFINISHED)  # at most USD 25.00
+    dashboard, insights = browser.get("/"), browser.get("/insights")
+    figures = _figures(dashboard)
+    assert figures["Realized in December"][1] == (
+        "1 sale and 1 write-off are provisional, at most USD 10.00"
+    )
+    assert figures["Provisional"] == (
+        "USD 10.00",
+        "At most, from 1 sale and 1 write-off with unknown costs. Not part of what you realized",
+    )
+    assert '<a href="/sales?state=unknown_costs" class="is-provisional">' in dashboard.text
+    assert _table(insights, 'id="months-title"')[0].endswith(
+        "| Nothing final | at most USD 10.00 from 1 sale and 1 write-off"
+    )
 
 
 def test_with_every_cost_known_nothing_is_provisional(browser, store):
@@ -576,7 +617,7 @@ def test_the_pages_say_what_they_count_without_filler(browser, store):
     dashboard, insights = _text(browser.get("/")), _text(browser.get("/insights"))
 
     for sentence in (
-        "A result is realized once every cost of the sale is known, and provisional until then.",
+        "A result is realized once every cost is known, and provisional until then.",
         "The three are never added up.",
         "Other currencies are never converted",
         "what is unknown is left out instead of counted as zero",

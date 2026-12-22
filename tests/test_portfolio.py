@@ -179,6 +179,23 @@ def test_writing_off_an_item_without_a_price_is_not_a_loss_of_zero(store):
     assert (december.result_usd, december.is_final) == (None, False)
 
 
+def test_a_write_off_with_an_unknown_cost_waits_like_a_sale(store):
+    item = add(store, "A", "0")
+    costs = CostLedger(store)
+    costs.set_purchase_costs(item, PurchaseCosts(1000, True, None, 500))
+    archive_item(store, item, reason="disposed")
+
+    (december,) = load_portfolio(store, {}, today=TODAY).months
+    assert (december.written_off_count, december.written_off_open) == (1, 1)
+    assert (december.written_off_usd, december.provisional_usd) == (Decimal(0), Decimal("-15"))
+    assert (december.result_usd, december.is_final) == (None, False)
+
+    costs.set_purchase_costs(item, PurchaseCosts(1000, True, 100, 500))
+    (december,) = load_portfolio(store, {}, today=TODAY).months
+    assert (december.written_off_usd, december.provisional_usd) == (Decimal("16"), Decimal(0))
+    assert (december.result_usd, december.is_final) == (Decimal("-16"), True)
+
+
 def test_a_sale_in_another_currency_is_counted_but_never_converted(store):
     item = add(store, "A", "80.00")
     store.import_sale(

@@ -38,7 +38,7 @@ MONTH_NAMES = (
     "December",
 )
 
-FINAL_ONCE = "A result is final once every cost of the sale is known"
+FINAL_ONCE = "A result is final once every cost is known"
 
 
 def to_cents(amount: Decimal | None) -> Decimal | None:
@@ -169,9 +169,10 @@ def _this_month(month: MonthResult) -> Figure:
     question = f"Realized in {MONTH_NAMES[int(month.month[5:]) - 1]}"
     path = "/insights#months"
     notes = []
-    if month.provisional_count:
+    if month.has_provisional:
+        one = month.provisional_count + month.written_off_open == 1
         notes.append(
-            f"{counted(month.provisional_count, 'sale is', 'sales are')} provisional, "
+            f"{what_waits(month)} {'is' if one else 'are'} provisional, "
             f"{at_most(month.provisional_usd)}"
         )
     notes += _left_out(month)
@@ -192,7 +193,7 @@ def _in_total(total: MonthResult) -> Figure:
 
 
 def _provisional(total: MonthResult) -> Figure:
-    if not total.provisional_count:
+    if not total.has_provisional:
         note = "No sale is waiting for an unknown cost"
         if total.unavailable_count:
             note = "No other sale is waiting for an unknown cost"
@@ -201,11 +202,20 @@ def _provisional(total: MonthResult) -> Figure:
     return Figure(
         "Provisional",
         signed(total.provisional_usd),
-        f"{limit}, from {counted(total.provisional_count, 'sale', 'sales')} with unknown costs. "
-        "Not part of what you realized",
-        "/sales?state=unknown_costs",
+        f"{limit}, from {what_waits(total)} with unknown costs. Not part of what you realized",
+        "/sales?state=unknown_costs" if total.provisional_count else "/inventory?status=archived",
         tone="provisional",
     )
+
+
+def what_waits(result: MonthResult) -> str:
+    """What a provisional amount is made of."""
+    parts = []
+    if result.provisional_count:
+        parts.append(counted(result.provisional_count, "sale", "sales"))
+    if result.written_off_open:
+        parts.append(counted(result.written_off_open, "write-off", "write-offs"))
+    return " and ".join(parts)
 
 
 def _origin(result: MonthResult) -> str:

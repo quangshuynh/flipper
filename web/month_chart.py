@@ -126,7 +126,7 @@ def month_chart(months: Sequence[MonthResult], *, now: str) -> MonthChart | None
 
 def _drawn(month: MonthResult) -> list[Decimal]:
     result = [] if month.result_usd is None else [month.result_usd]
-    return result + ([month.provisional_usd] if month.provisional_count else [])
+    return result + ([month.provisional_usd] if month.has_provisional else [])
 
 
 def _with_earlier_months(months: Sequence[MonthResult]) -> list[MonthResult]:
@@ -181,7 +181,7 @@ def _columns(
             is_now=month.month == now,
             makes_way=index in hidden,
             result=None if month.result_usd is None else bar(month.result_usd),
-            provisional=bar(month.provisional_usd) if month.provisional_count else None,
+            provisional=bar(month.provisional_usd) if month.has_provisional else None,
             text=_text(month),
         )
         for index, month in enumerate(months)
@@ -237,7 +237,7 @@ def _text(month: MonthResult) -> str:
         text = "Nothing final yet"
     else:
         text = "Nothing sold"
-    if month.provisional_count:
+    if month.has_provisional:
         text += f". Provisional: {at_most(month.provisional_usd)}"
     return f"{month_name(month.month)}: {text}"
 
@@ -254,7 +254,7 @@ def _description(months: Sequence[MonthResult]) -> str:
         parts.append(f"Best month: {month_name(best.month)}, {plain(best.result_usd)}")
         if weakest is not best:
             parts.append(f"Weakest month: {month_name(weakest.month)}, {plain(weakest.result_usd)}")
-    waiting = [month_name(month.month) for month in months if month.provisional_count]
+    waiting = [month_name(month.month) for month in months if month.has_provisional]
     if waiting:
-        parts.append(f"Provisional profit in {', '.join(waiting)}")
+        parts.append(f"Provisional results in {', '.join(waiting)}")
     return ". ".join(parts) + ". The table below has every month."

@@ -13,7 +13,7 @@
 {% if row.is_empty %}<td class="muted" colspan="3">Nothing sold</td>
 {% else %}<td{% if row.paid %} data-label="Buyers paid"{% endif %}>{% for amount in row.paid %}<span class="nowrap">{{ amount }}</span>{% if not loop.last %} and {% endif %}{% endfor %}{% if result.sold_count %} <small>from {{ sales_of(result.sold_count) }}{% if result.returned_count %}, {{ result.returned_count }} came back{% endif %}</small>{% elif result.returned_count %}<small>{{ sales_of(result.returned_count) }} came back</small>{% endif %}</td>
 <td>{{ earned(result.result_usd, 'Nothing final') }}{% if result.written_off_usd %} <small>after <span class="nowrap">{{ result.written_off_usd|money }}</span> written off</small>{% endif %}{% if result.written_off_unknown %} <small>{{ result.written_off_unknown }} written off at an unknown cost</small>{% endif %}{% if result.unavailable_count %} <small>{{ sales_of(result.unavailable_count) }} without a result</small>{% endif %}</td>
-<td data-label="Provisional">{% if result.provisional_count %}<span class="money-provisional nowrap">{{ at_most(result.provisional_usd) }}</span> <small>from {{ sales_of(result.provisional_count) }}</small>{% endif %}</td>{% endif %}</tr>{% endmacro %}
+<td data-label="Provisional">{% if result.has_provisional %}<span class="money-provisional nowrap">{{ at_most(result.provisional_usd) }}</span> <small>from {{ what_waits(result) }}</small>{% endif %}</td>{% endif %}</tr>{% endmacro %}
 
 {% macro month_lines(rows, label, total=none) %}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}"><table class="months"><thead><tr><th scope="col">Month</th><th scope="col">Buyers paid</th><th scope="col">Realized</th><th scope="col">Provisional</th></tr></thead><tbody>{% for row in rows %}{{ month_line(row) }}{% endfor %}</tbody>{% if total %}<tfoot>{{ month_line(total) }}</tfoot>{% endif %}</table></div>{% endmacro %}
 
@@ -32,7 +32,7 @@
 {% if not any_items %}
 <section class="panel empty"><h2>Nothing to look back on yet</h2><p>This page shows what your stock is worth and what each month earned. It fills up as you add items and record sales.</p><div class="form-actions centered"><a class="button accent" href="/inventory/new">Add an item</a></div></section>
 {% else %}
-<p class="lead">A result is <strong>realized</strong> once every cost of the sale is known, and <strong>provisional</strong> until then. <strong>Unrealized</strong> profit compares an estimated value with what an item cost, before selling costs. The three are never added up. Other currencies are never converted, and what is unknown is left out instead of counted as zero. Nothing here is a forecast.</p>
+<p class="lead">A result is <strong>realized</strong> once every cost is known, and <strong>provisional</strong> until then. <strong>Unrealized</strong> profit compares an estimated value with what an item cost, before selling costs. The three are never added up. Other currencies are never converted, and what is unknown is left out instead of counted as zero. Nothing here is a forecast.</p>
 
 <section class="panel report" id="stock" aria-labelledby="stock-title">
 <h2 id="stock-title">{% if stock.item_count %}{{ stock.item_count }} {{ 'item' if stock.item_count == 1 else 'items' }}{% else %}Nothing{% endif %} in stock today</h2>

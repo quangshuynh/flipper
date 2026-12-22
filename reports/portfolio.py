@@ -3,7 +3,7 @@
 Three kinds of figures are kept apart everywhere:
 
 - **Realized** results come from recorded sales whose every cost is known.
-- **Provisional** results come from recorded sales with something still unknown.
+- **Provisional** results come from sales and write-offs with a cost that is still unknown.
 - **Unrealized** results compare a recorded value, which is a dated estimate, with what an item in
   stock has cost. They are before selling costs and are never added to a realized figure.
 
@@ -85,7 +85,7 @@ class MonthResult:
 
     A sale belongs to the month it was sold in. If it is returned later, that month's result
     changes, because the sale it counted did not last. A written-off item belongs to the month it
-    was archived in.
+    was archived in. While a part of its cost is unknown, its loss is provisional.
     """
 
     month: str
@@ -97,21 +97,31 @@ class MonthResult:
     provisional_count: int = 0
     unavailable_count: int = 0
     returned_count: int = 0
-    written_off_usd: Decimal = Decimal(0)
+    written_off_usd: Decimal = Decimal(0)  # only of items whose every cost is known
     written_off_count: int = 0
-    written_off_unknown: int = 0
+    written_off_open: int = 0  # some costs are unknown, so the loss is in ``provisional_usd``
+    written_off_unknown: int = 0  # not even the purchase price is known
 
     @property
     def result_usd(self) -> Decimal | None:
         """Realized profit minus write-offs, or ``None`` when nothing final happened."""
-        if not self.realized_count and self.written_off_count == self.written_off_unknown:
+        if not self.realized_count and not self.written_off_final:
             return None
         return self.realized_usd - self.written_off_usd
 
     @property
+    def written_off_final(self) -> int:
+        return self.written_off_count - self.written_off_open - self.written_off_unknown
+
+    @property
+    def has_provisional(self) -> bool:
+        """Whether ``provisional_usd`` stands for anything."""
+        return bool(self.provisional_count or self.written_off_open)
+
+    @property
     def is_final(self) -> bool:
         """Whether nothing in this month is still waiting for an unknown amount."""
-        return not (self.provisional_count or self.unavailable_count or self.written_off_unknown)
+        return not (self.has_provisional or self.unavailable_count or self.written_off_unknown)
 
 
 @dataclass(frozen=True)
@@ -221,13 +231,13 @@ def month_results(
         if item.status != "archived" or item.archive_reason not in WRITE_OFF_REASONS:
             continue
         assert item.archived_at is not None  # stored together with the reason
-        cost = item.cost_basis.recorded
-        add(
-            _month(utc_date(item.archived_at)),
-            written_off_count=1,
-            written_off_usd=cost or Decimal(0),
-            written_off_unknown=int(cost is None),
-        )
+        month, cost = _month(utc_date(item.archived_at)), item.cost_basis.recorded
+        if cost is None:
+            add(month, written_off_count=1, written_off_unknown=1)
+        elif item.cost_basis.complete:
+            add(month, written_off_count=1, written_off_usd=cost)
+        else:
+            add(month, written_off_count=1, written_off_open=1, provisional_usd=-cost)
     return {
         month: MonthResult(month, **amounts)  # type: ignore[arg-type]
         for month, amounts in totals.items()

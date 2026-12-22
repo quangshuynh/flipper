@@ -386,7 +386,7 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
     _print_days_until_sold(
         portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
     )
-    if portfolio.total.provisional_count:
+    if portfolio.total.has_provisional:
         print_wrapped(
             "Provisional means that a cost is still unknown, which can only make it worse."
         )
@@ -400,27 +400,37 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
         and item.cost_basis.recorded is not None
     ]
     if incomplete:
-        print_wrapped(
-            "Written off with a cost still unknown, which can only make the loss bigger: "
-            + ", ".join(incomplete)
-        )
+        print_wrapped("Written off with a cost still unknown: " + ", ".join(incomplete))
 
 
 def _month_line(label: str, month: MonthResult) -> str:
-    written_off = month.written_off_count - month.written_off_unknown
     return line(
         label,
         f"{month.sold_count} sold",
         # Zero stands for sales in another currency, which no total here includes.
         f"revenue: {dollars(month.revenue_usd)}" if month.revenue_usd else "",
         _part(profit_text(ProfitState.REALIZED, month.realized_usd), month.realized_count),
-        _part(profit_text(ProfitState.PROVISIONAL, month.provisional_usd), month.provisional_count),
+        _provisional(month),
         _part(f"profit: {UNKNOWN}", month.unavailable_count),
         f"{month.returned_count} returned" if month.returned_count else "",
-        _part(f"written off: {dollars(month.written_off_usd)}", written_off, "item"),
+        _part(f"written off: {dollars(month.written_off_usd)}", month.written_off_final, "item"),
         _part(f"written off: {UNKNOWN}", month.written_off_unknown, "item"),
         f"realized result: {dollars(month.result_usd)}" if month.written_off_usd else "",
     )
+
+
+def _provisional(month: MonthResult) -> str:
+    """The amount that unknown costs can still change, of sales and of items written off."""
+    parts = [
+        counted(count, noun)
+        for count, noun in (
+            (month.provisional_count, "sale"),
+            (month.written_off_open, "write-off"),
+        )
+        if count
+    ]
+    text = profit_text(ProfitState.PROVISIONAL, month.provisional_usd)
+    return f"{text} ({', '.join(parts)})" if parts else ""
 
 
 def _part(text: str, count: int, noun: str = "sale") -> str:

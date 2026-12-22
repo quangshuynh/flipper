@@ -202,12 +202,14 @@ def test_the_months_name_a_return_whose_refund_is_unknown(busy):
 def test_the_months_name_a_loss_whose_cost_is_not_complete(fan):
     fan("inventory set-costs Q0001 --tax 1")
     fan("inventory archive Q0001 --reason lost")
-    named = "Written off with a cost still unknown, which can only make the loss bigger:\n  Q0001\n"
+    months = fan("reports monthly")
+    assert "| provisional loss: at least USD 11.00 (1 write-off)\n" in months
+    assert "realized result" not in months and "written off:" not in months
+    assert months.endswith("Written off with a cost still unknown: Q0001\n")
+    fan("inventory set-costs Q0001 --inbound-shipping 0")
     months = fan("reports monthly")
     assert "| written off: USD 11.00 (1 item) | realized result: USD -11.00\n" in months
-    assert months.endswith(named)
-    fan("inventory set-costs Q0001 --inbound-shipping 0")
-    assert "Written off with" not in fan("reports monthly")
+    assert "Written off with" not in months and "Provisional means" not in months
 
 
 @pytest.mark.parametrize("report", ["summary", "inventory", "sales"])

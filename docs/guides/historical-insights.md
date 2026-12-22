@@ -42,7 +42,8 @@ happened in them.
 
 Point at a month to read its amounts. A sale belongs to the month in which it was sold. When it
 comes back later, the refund and its costs change that month and not the one of the return. An item
-that was thrown away or lost belongs to the month in which you archived it.
+that was thrown away or lost belongs to the month in which you archived it, and its loss is
+provisional while a part of its cost is unknown.
 
 Below the table is a link to the sales that still have unknown costs. Their profit becomes final
 once you confirm or enter them.

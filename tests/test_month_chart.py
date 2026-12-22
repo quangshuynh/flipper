@@ -196,8 +196,14 @@ def test_pointing_at_a_month_says_what_it_earned():
             month("2026-09"),
             month("2026-10", None, "13.45"),
             month("2026-11", "14.21", "-5"),
+            MonthResult(
+                "2026-12",
+                provisional_usd=Decimal("-15"),
+                written_off_count=1,
+                written_off_open=1,
+            ),
         ],
-        now="2026-11",
+        now="2026-12",
     )
 
     assert [column.text for column in chart.columns] == [
@@ -208,11 +214,13 @@ def test_pointing_at_a_month_says_what_it_earned():
         "September 2026: Nothing sold",
         "October 2026: Nothing final yet. Provisional: at most USD 13.45",
         "November 2026: Earned USD 14.21. Provisional: a loss of at least USD 5.00",
+        "December 2026: Nothing final yet. Provisional: a loss of at least USD 15.00",
     ]
+    assert chart.columns[-1].provisional.loss
     assert chart.description == (
-        "Profit by month from May 2026 to November 2026. Best month: May 2026, USD 37.23. "
-        "Weakest month: June 2026, a loss of USD 26.65. "
-        "Provisional profit in October 2026, November 2026. The table below has every month."
+        "Profit by month from May 2026 to December 2026. Best month: May 2026, USD 37.23. "
+        "Weakest month: June 2026, a loss of USD 26.65. Provisional results in October 2026, "
+        "November 2026, December 2026. The table below has every month."
     )
 
 

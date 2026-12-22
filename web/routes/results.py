@@ -23,6 +23,7 @@ from web.results_summary import (
     stock_figures,
     to_cents,
     typical_figures,
+    what_waits,
 )
 from web.to_do import load_shelf, to_do
 
@@ -115,6 +116,7 @@ def insights_page(request: Request, range: str = "all"):
         days=days,
         in_currencies=in_currencies,
         to_cents=to_cents,
+        what_waits=what_waits,
     )
 
 
