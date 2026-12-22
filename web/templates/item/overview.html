@@ -4,9 +4,9 @@
 {% set page = '/inventory/' ~ record.inventory_id %}
 {% block actions %}<div class="page-actions"><a class="button secondary" href="{{ page }}/edit">Edit item</a><a class="button secondary" href="/inventory/new?like={{ record.inventory_id }}">Add another like it</a></div>{% endblock %}
 {% block item %}
-<section class="next-step" aria-label="Next step"><p>{{ step.text }}</p>{% if step.actions %}<div class="form-actions">{% for text, address in step.actions %}<a class="button {{ 'accent' if loop.first else 'secondary' }}" href="{{ address }}">{{ text }}</a>{% endfor %}</div>{% endif %}</section>
+<section class="next-step" aria-label="Next step"><p>{{ step.text|unbroken }}</p>{% if step.actions %}<div class="form-actions">{% for text, address in step.actions %}<a class="button {{ 'accent' if loop.first else 'secondary' }}" href="{{ address }}">{{ text }}</a>{% endfor %}</div>{% endif %}</section>
 
-<section class="figures" aria-label="Money">{% for figure in figures %}<a href="{{ figure.path }}"{% if figure.tone %} class="is-{{ figure.tone }}"{% endif %}><span>{{ figure.question }}</span><strong>{% if figure.amount %}{{ figure.amount }}{% else %}{{ v.unknown(figure.missing) }}{% endif %}</strong><small>{{ figure.note }}</small></a>{% endfor %}</section>
+<section class="figures" aria-label="Money">{% for figure in figures %}<a href="{{ figure.path }}"{% if figure.tone %} class="is-{{ figure.tone }}"{% endif %}><span>{{ figure.question }}</span><strong>{% if figure.amount %}{{ figure.amount }}{% else %}{{ v.unknown(figure.missing) }}{% endif %}</strong><small>{{ figure.note|unbroken }}</small></a>{% endfor %}</section>
 
 <div class="detail-grid is-uneven">
 <section class="panel" aria-labelledby="what-title">
@@ -48,7 +48,7 @@
 {% elif record.notes %}<p class="preserve note-content">{{ record.notes }}</p>{% else %}<p class="muted">No notes</p>{% endif %}</section>
 
 <section class="panel" aria-labelledby="recent-title"><div class="panel-head"><h2 id="recent-title">Latest changes</h2><a class="button secondary small" href="{{ page }}/history">{{ 'All ' ~ event_count ~ ' entries' if event_count > recent|length else 'Open history' }}</a></div>
-<ol class="timeline is-short">{% for event in recent %}<li><div><p>{{ event.summary }}</p><time datetime="{{ event.occurred_at }}">{{ event.occurred_at|moment }}</time></div></li>{% endfor %}</ol></section>
+<ol class="timeline is-short">{% for event in recent %}<li><div><p>{{ event.summary|unbroken }}</p><time datetime="{{ event.occurred_at }}">{{ event.occurred_at|moment }}</time></div></li>{% endfor %}</ol></section>
 </div>
 </div>
 

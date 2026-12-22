@@ -18,6 +18,7 @@ from research.evidence import Comparables, parse_comparable
 from research.prospects import Prospects
 from tests.web_client import local_client
 from web.app import app
+from web.context import unbroken
 from web.item_page import TABS
 
 SERIAL = "SN-4080-FE-00137"
@@ -545,3 +546,42 @@ def test_an_expense_is_only_reached_through_its_own_item(browser, store):
     refused = _follow(browser, _press(browser, "/inventory/Q0002/expenses/E000001/void"))
     assert 'class="notice error"' in refused.text
     assert CostLedger(store).get_expense("E000001").voided_at is None
+
+
+# How sentences look
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        (
+            "Offer of USD 1,620.50 received on 2026-12-16.",
+            'Offer of <span class="nowrap">USD 1,620.50</span> received on '
+            '<span class="nowrap">2026-12-16.</span>',
+        ),
+        (
+            "A credit (EUR -5), dated 2026-12-16",
+            'A credit <span class="nowrap">(EUR -5),</span> dated '
+            '<span class="nowrap">2026-12-16</span>',
+        ),
+        (
+            "<b>2026-12-16</b> & more",
+            '&lt;b&gt;<span class="nowrap">2026-12-16</span>&lt;/b&gt; &amp; more',
+        ),
+        ("USD and 2026 alone are only words", "USD and 2026 alone are only words"),
+        ("", ""),
+    ],
+)
+def test_amounts_and_dates_do_not_break_over_two_lines(sentence, expected):
+    assert unbroken(sentence) == expected
+
+
+def test_the_history_keeps_amounts_and_dates_in_one_piece(browser, store):
+    item = _add(store, "RTX 4080", paid="560")
+    MarketplaceListings(store).start(
+        item, platform="ebay", asking_price="789.99", listed_on="2026-06-02"
+    )
+    for path in (f"/inventory/{item}", f"/inventory/{item}/history"):
+        page = browser.get(path).text
+        assert '<span class="nowrap">USD 789.99</span>' in page
+        assert '<span class="nowrap">2026-06-02' in page

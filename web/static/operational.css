@@ -200,7 +200,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .figures a{flex:1 1 190px;display:grid;align-content:start;gap:.2rem;min-width:0;padding:1rem 1.35rem 1.1rem;background:var(--paper);color:var(--ink);text-decoration:none}
 .figures a:hover{background:var(--paper-2);color:var(--ink)}
 .figures a:focus-visible{outline-offset:-4px}
-.figures span{font-weight:700}
+.figures>*>span{font-weight:700}
 .figures strong{font:900 clamp(1.3rem,2vw,1.7rem)/1.15 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .figures strong .unknown-value{font:700 1rem/1.5 var(--font-body);letter-spacing:0}
 .figures small{color:var(--muted);line-height:1.4}

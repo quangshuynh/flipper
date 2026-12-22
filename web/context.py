@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sqlite3
 import threading
 from collections import OrderedDict
@@ -22,6 +23,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from jinja2 import pass_context
+from markupsafe import Markup, escape
 from starlette.templating import Jinja2Templates
 
 from inventory.amounts import currency_name, format_exact
@@ -127,6 +129,20 @@ def _moment(value: str) -> str:
     return f"{value[:10]} {value[11:16]} UTC" if len(value) > 15 else value
 
 
+# An amount with its currency, or a date, and the punctuation that belongs to it.
+_ONE_PIECE = re.compile(r"\(?\b(?:[A-Z]{3} -?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2})\b[.,;:)]*")
+
+
+def unbroken(sentence: str) -> Markup:
+    """Keep every amount and date of a sentence on one line. A browser breaks both at will."""
+    text, end = Markup(), 0
+    for piece in _ONE_PIECE.finditer(sentence):
+        text += escape(sentence[end : piece.start()])
+        text += Markup('<span class="nowrap">{}</span>').format(piece[0])
+        end = piece.end()
+    return text + escape(sentence[end:])
+
+
 templates.env.filters["money"] = money
 templates.env.filters["money2"] = money_to_cents
 templates.env.filters["percent"] = percent
@@ -135,6 +151,7 @@ templates.env.filters["cents"] = _cents
 templates.env.filters["cents_input"] = cents_input
 templates.env.filters["moment"] = _moment
 templates.env.filters["currency_name"] = currency_name
+templates.env.filters["unbroken"] = unbroken
 
 
 @pass_context
