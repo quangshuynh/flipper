@@ -190,9 +190,12 @@ def estimate_sale(price_cents: int, assumptions: SellingAssumptions) -> SellingE
 
 
 def net_profit_cents(estimate: SellingEstimate, cost_basis_cents: int | None) -> int | None:
-    """Estimated profit once the item's own cost is taken off. Negative is a loss."""
+    """Estimated profit once the item's own cost is taken off. Negative is a loss.
+
+    The cost itself is negative when rebates and refunds came to more than was paid.
+    """
     if cost_basis_cents is not None:
-        _check_cents("item cost", cost_basis_cents)
+        _check_whole("item cost", cost_basis_cents)
     if estimate.net_cents is None or cost_basis_cents is None:
         return None
     return estimate.net_cents - cost_basis_cents
@@ -201,14 +204,14 @@ def net_profit_cents(estimate: SellingEstimate, cost_basis_cents: int | None) ->
 def return_on_investment(profit_cents: int | None, cost_basis_cents: int | None) -> Decimal | None:
     """Profit as a ratio of the item's cost, so 0.25 is 25 %.
 
-    None when an input is unknown, and for an item that cost nothing: any return on zero is
+    None when an input is unknown, and for an item that cost nothing or less: any return on zero is
     undefined, not infinite.
     """
     if profit_cents is not None:
         _check_whole("profit", profit_cents)
     if cost_basis_cents is not None:
-        _check_cents("item cost", cost_basis_cents)
-    if profit_cents is None or not cost_basis_cents:
+        _check_whole("item cost", cost_basis_cents)
+    if profit_cents is None or cost_basis_cents is None or cost_basis_cents <= 0:
         return None
     return Decimal(profit_cents) / Decimal(cost_basis_cents)
 
@@ -342,7 +345,7 @@ def price_for_profit(
     _check_whole("target profit", profit_cents)
     if cost_basis_cents is None:
         return PriceTarget(None, ("item cost", *_missing_inputs(assumptions)))
-    _check_cents("item cost", cost_basis_cents)
+    _check_whole("item cost", cost_basis_cents)
     return price_for_net(cost_basis_cents + profit_cents, assumptions)
 
 
@@ -353,8 +356,8 @@ def price_for_roi(
     _check_return(roi_bps)
     if cost_basis_cents is None:
         return price_for_profit(None, 0, assumptions)
-    _check_cents("item cost", cost_basis_cents)
-    if cost_basis_cents == 0:
+    _check_whole("item cost", cost_basis_cents)
+    if cost_basis_cents <= 0:
         return PriceTarget(
             None,
             impossible=(

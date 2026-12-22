@@ -299,8 +299,19 @@ def test_return_on_investment_is_undefined_when_unknown_or_when_the_item_was_fre
     assert return_on_investment(profit, cost) is None
 
 
-@pytest.mark.parametrize("cost", [-1, 35.00, True])
-def test_an_item_cost_is_a_nonnegative_whole_number_of_cents(cost):
+def test_an_item_can_cost_less_than_nothing_after_its_rebates():
+    kept = estimate_sale(5000, assume(label=800))
+    assert kept.net_cents == 4200
+    assert net_profit_cents(kept, -200) == 4400
+    # The sale may lose what the rebates left over. A return on such a cost has no meaning.
+    assert break_even_price(-200, assume(label=800)) == PriceTarget(600)
+    assert break_even_price(-900, assume(label=800)) == PriceTarget(0)
+    assert return_on_investment(4400, -200) is None
+    assert price_for_roi(-200, 2500, assume()) == price_for_roi(0, 2500, assume())
+
+
+@pytest.mark.parametrize("cost", [35.00, True])
+def test_an_item_cost_is_a_whole_number_of_cents(cost):
     with pytest.raises(ValueError):
         net_profit_cents(estimate_sale(5000, assume()), cost)
     with pytest.raises(ValueError):
