@@ -12,7 +12,7 @@ contradicting records is the right one.
 from __future__ import annotations
 
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -196,13 +196,26 @@ def check_records(store: InventoryStore) -> RecordsCheck:
 
 
 def _check(connection: sqlite3.Connection, store: InventoryStore) -> RecordsCheck:
+    unreadable = [*_broken_links(connection), *_impossible_dates(connection)]
     findings = [
         *_damage(connection),
+        *unreadable,
         *_contradictions(connection),
         *_amounts(connection),
         *_counters(connection),
-        *_recalculate(connection, store),
     ]
+    if unreadable:
+        # The reports would stop at such a record too, so there is nothing to compare with.
+        findings.append(
+            Finding(
+                Severity.PROBLEM,
+                "Reports",
+                "No profit can be calculated while a record cannot be read. Your newest backup "
+                "may still have it.",
+            )
+        )
+    else:
+        findings += _recalculate(connection, store)
     items, sales, costs = (
         connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         for table in ("inventory_items", "sales", "sale_costs")
@@ -216,13 +229,43 @@ def _check(connection: sqlite3.Connection, store: InventoryStore) -> RecordsChec
 
 
 def _damage(connection: sqlite3.Connection) -> list[Finding]:
-    """Let SQLite check the file itself. Links between records are checked on every start."""
+    """Let SQLite check the file itself."""
     report = [row[0] for row in connection.execute("PRAGMA integrity_check(5)")]
     return [
         Finding(Severity.PROBLEM, "Database", f"SQLite reports damage: {line}")
         for line in report
         if line != "ok"
     ]
+
+
+def _broken_links(connection: sqlite3.Connection) -> list[Finding]:
+    broken = Counter(row[0] for row in connection.execute("PRAGMA foreign_key_check"))
+    return [
+        Finding(
+            Severity.PROBLEM,
+            "Database",
+            f"In {table}, {count} {'entry refers' if count == 1 else 'entries refer'} to a record "
+            "that does not exist.",
+        )
+        for table, count in sorted(broken.items())
+    ]
+
+
+def _impossible_dates(connection: sqlite3.Connection) -> list[Finding]:
+    """Find sale dates like 2026-11-31, which have the right form but are no day at all."""
+    found = []
+    for row in connection.execute("SELECT sale_id, sold_at FROM sales"):
+        try:
+            utc_date(row["sold_at"])
+        except (AttributeError, TypeError, ValueError):
+            found.append(
+                Finding(
+                    Severity.PROBLEM,
+                    row["sale_id"],
+                    f"has a sale date that does not exist: {row['sold_at']}.",
+                )
+            )
+    return found
 
 
 def _contradictions(connection: sqlite3.Connection) -> list[Finding]:
@@ -284,16 +327,15 @@ def _counters(connection: sqlite3.Connection) -> list[Finding]:
         highest = connection.execute(
             f"SELECT max(CAST(substr({column}, 2) AS INTEGER)) FROM {table}"
         ).fetchone()[0]
-        counter = connection.execute(f"SELECT last_value FROM {sequence}").fetchone()[0]
-        if highest is not None and highest > counter:
-            found.append(
-                Finding(
-                    Severity.PROBLEM,
-                    "Database",
-                    f"The counter for {column.replace('_', ' ')}s is at {counter}, below the "
-                    f"highest number in use, {highest}.",
-                )
-            )
+        row = connection.execute(f"SELECT last_value FROM {sequence}").fetchone()
+        name = f"The counter for {column.replace('_', ' ')}s"
+        if row is None:
+            text = f"{name} is missing, so no new number can be given out."
+        elif highest is not None and highest > row[0]:
+            text = f"{name} is at {row[0]}, below the highest number in use, {highest}."
+        else:
+            continue
+        found.append(Finding(Severity.PROBLEM, "Database", text))
     return found
 
 

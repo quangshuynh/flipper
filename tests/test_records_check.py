@@ -270,6 +270,41 @@ def test_books_that_cannot_be_calculated_are_reported_instead_of_failing(store):
     assert "No profit can be calculated" in found(store)[Severity.PROBLEM, "Reports"]
 
 
+@pytest.mark.parametrize(
+    ("statement", "subject", "words"),
+    [
+        (
+            "UPDATE sales SET sold_at = '2026-11-31T00:00:00Z' WHERE sale_id = 'S000002'",
+            "S000002",
+            "has a sale date that does not exist: 2026-11-31T00:00:00Z.",
+        ),
+        (
+            "UPDATE sales SET inventory_internal_id = 99 WHERE sale_id = 'S000002'",
+            "Database",
+            "In sales, 1 entry refers to a record that does not exist.",
+        ),
+    ],
+)
+def test_records_no_report_can_read_are_found_without_stopping_the_check(
+    store, statement, subject, words
+):
+    tamper(store, statement)
+    tamper(store, "UPDATE inventory_items SET quantity = 3 WHERE inventory_id = 'Q0008'")
+
+    # As in the running web app: it opened the records before they were damaged.
+    result = found(InventoryStore(store.path, reuse_schema_check=True, schema_verified=True))
+
+    assert words in result[Severity.PROBLEM, subject]
+    assert "No profit can be calculated" in result[Severity.PROBLEM, "Reports"]
+    # Everything that does not depend on the broken record is still checked.
+    assert "stands for 3 units" in result[Severity.NOTICE, "Q0008"]
+
+
+def test_a_missing_counter_is_named(store):
+    tamper(store, "DELETE FROM sale_id_sequence")
+    assert "The counter for sale ids is missing" in found(store)[Severity.PROBLEM, "Database"]
+
+
 def test_problems_come_before_notices(store):
     tamper(
         store,
