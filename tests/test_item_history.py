@@ -148,8 +148,10 @@ def test_repeating_a_confirmation_or_travel_entry_adds_no_event(store):
         "travel_recorded",
         "travel_cleared",
     ]
-    assert events[3].changes == {"fuel": (None, "4.2"), "note": (None, "Meetup")}
-    assert events[4].changes == {"fuel": ("4.2", None), "note": ("Meetup", None)}
+    assert events[3].summary == "Sourcing travel recorded: fuel, note"
+    # The note can name a seller or an address, and the history can never be edited.
+    assert events[3].changes == {"fuel": (None, "4.2")}
+    assert events[4].changes == {"fuel": ("4.2", None)}
 
 
 def test_a_rejected_change_leaves_no_event(store):

@@ -3167,12 +3167,15 @@ class InventoryStore:
             )
             edited = changed_fields(before, self._travel_facts(connection, item.internal_id))
             if edited:
+                fields = ", ".join(edited)
+                # History can never be edited, so it says that a note changed but not what it said.
+                edited.pop("note", None)
                 record_event(
                     connection,
                     item.internal_id,
                     at=self._utc_now(),
                     kind="travel_recorded",
-                    summary=f"Sourcing travel recorded: {', '.join(edited)}",
+                    summary=f"Sourcing travel recorded: {fields}",
                     changes=edited,
                 )
         return self.get_sourcing_travel(item.inventory_id)  # type: ignore[return-value]
@@ -3202,7 +3205,8 @@ class InventoryStore:
         if record is None:
             raise SourcingTravelValidationError("actual sourcing travel was not found")
         with self.transaction() as connection:
-            before = self._travel_facts(connection, record.inventory_internal_id)
+            erased = self._travel_facts(connection, record.inventory_internal_id)
+            erased.pop("note")
             connection.execute(
                 "DELETE FROM sourcing_travel WHERE inventory_internal_id = ?",
                 (record.inventory_internal_id,),
@@ -3213,7 +3217,7 @@ class InventoryStore:
                 at=self._utc_now(),
                 kind="travel_cleared",
                 summary="Sourcing travel cleared",
-                changes=changed_fields(before, self._travel_facts(connection, -1)),
+                changes=changed_fields(erased, dict.fromkeys(erased)),
             )
         return record
 
