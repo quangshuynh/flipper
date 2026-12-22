@@ -3,7 +3,8 @@
 The purchase price on an item keeps its original meaning: the amount actually paid. By default it
 covers everything ("all in"). An item can instead be itemized, which records purchase tax and
 inbound shipping separately; a part that has not been entered then stays unknown and keeps every
-profit figure provisional.
+profit figure provisional. The same goes for a recorded trip whose fuel or other expenses are not
+known.
 
 Repairs, parts, supplies, and money received back from the seller go into an expense ledger.
 Ledger rows are voided rather than deleted, so a mistake can always be reviewed and restored.
@@ -65,7 +66,8 @@ class CostBasis:
     purchase_tax: Decimal | None = None
     inbound_shipping: Decimal | None = None
     expenses: Decimal = Decimal(0)
-    travel: Decimal = Decimal(0)
+    travel: Decimal = Decimal(0)  # what is known about the trip to fetch it
+    unknown_travel: tuple[str, ...] = ()  # expenses of that trip without an amount
 
     @property
     def additions(self) -> Decimal:
@@ -92,7 +94,7 @@ class CostBasis:
                 ("purchase tax", self.purchase_tax),
                 ("inbound shipping", self.inbound_shipping),
             ]
-        return tuple(name for name, amount in parts if amount is None)
+        return (*(name for name, amount in parts if amount is None), *self.unknown_travel)
 
     @property
     def complete(self) -> bool:

@@ -114,6 +114,19 @@ def test_books_with_every_kind_of_record_agree_with_the_second_calculation(store
     assert (result.items, result.sales) == (9, 7)
 
 
+@pytest.mark.parametrize("trip", [{"fuel_cost": "1.25"}, {"round_trip_miles": "9"}, None])
+def test_both_calculations_treat_an_unknown_cost_of_the_trip_alike(store, trip):
+    if trip is None:
+        store.clear_sourcing_travel("Q0001")
+    else:
+        store.set_sourcing_travel("Q0001", **trip)
+
+    states = {row.sale.sale_id: row.profit_state for row in service.load_sales_report(store).rows}
+    expected = service.ProfitState.REALIZED if trip is None else service.ProfitState.PROVISIONAL
+    assert states["S000001"] is expected
+    assert check_records(store).findings == ()
+
+
 def test_an_empty_database_is_fine(tmp_path):
     result = check_records(InventoryStore(tmp_path / "empty.db"))
     assert (result.ok, result.items, result.sales, result.costs) == (True, 0, 0, 0)

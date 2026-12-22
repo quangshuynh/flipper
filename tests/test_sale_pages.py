@@ -400,6 +400,19 @@ def test_a_cost_of_the_item_that_is_unknown_keeps_the_sale_provisional(browser, 
     assert f'href="/inventory/{sale.inventory_id}/costs">Enter what you paid</a>' in page.text
 
 
+def test_an_unknown_expense_of_the_trip_keeps_the_sale_provisional(browser, store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    store.set_sourcing_travel(sale.inventory_id, round_trip_miles="18", fuel_cost="2.50")
+    text = _text(browser.get("/sales/S000001"))
+    assert "Trip to fetch it USD -2.50 Other expenses of the trip Unknown" in text
+    assert "until these are known: other expenses of the trip" in text
+
+    store.set_sourcing_travel(sale.inventory_id, fuel_cost="2.50", additional_expense="0")
+    text = _text(browser.get("/sales/S000001"))
+    assert "Every cost is confirmed, so this result is final." in text
+    assert "Trip to fetch it USD -2.50" in text and "Unknown" not in text
+
+
 def test_a_sale_in_another_currency_shows_no_profit_and_no_dollar_form(browser, store):
     _import(store, currency="EUR", buyer_shipping=Decimal("8.07"), item_revenue=Decimal("91.93"))
     page = browser.get("/sales/S000001?edit_accounting=true")

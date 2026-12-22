@@ -101,7 +101,7 @@ def test_every_recorded_cost_counts_and_unknown_parts_are_named(store, pricing):
     ledger = CostLedger(store)
     ledger.set_purchase_costs("Q0001", PurchaseCosts(3500, True, None, 800))
     ledger.add_expense("Q0001", category="repair", amount="12.50", incurred_on="2026-09-03")
-    store.set_sourcing_travel("Q0001", fuel_cost="1.255")
+    store.set_sourcing_travel("Q0001", fuel_cost="1.255", additional_expense="0")
 
     plan = pricing.save(
         "Q0001", PricingInputs(10000, own_rate_bps=0, own_fixed_cents=0, seller_shipping_cents=0)

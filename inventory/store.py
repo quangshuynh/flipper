@@ -52,10 +52,16 @@ _SALE_COST_LABELS = {
     "other_adjustment": "other adjustment",
 }
 _UNSET = object()
+# What a trip to fetch an item can cost, and what each part is called while it is unknown.
+_TRAVEL_EXPENSES = {
+    "fuel_cost": "fuel for the trip",
+    "additional_expense": "other expenses of the trip",
+}
 # Every inventory read uses this query, so a record always carries its complete cost basis.
 _ITEM_SELECT = """SELECT inventory_items.*,
         purchase_costs.cost_scope, purchase_costs.purchase_tax_cents,
         purchase_costs.inbound_shipping_cents,
+        sourcing_travel.inventory_internal_id AS trip,
         sourcing_travel.fuel_cost_minor, sourcing_travel.fuel_cost_scale,
         sourcing_travel.additional_expense_minor, sourcing_travel.additional_expense_scale,
         (SELECT SUM(CASE effect WHEN 'cost' THEN amount_cents ELSE -amount_cents END)
@@ -169,6 +175,7 @@ class InventoryRecord:
     inbound_shipping_cents: int | None = None
     expenses_cents: int = 0
     travel_expense: Decimal = Decimal(0)
+    unknown_travel: tuple[str, ...] = ()
     archived_at: str | None = None
     archive_reason: str | None = None
     archive_note: str = ""
@@ -192,6 +199,7 @@ class InventoryRecord:
             inbound_shipping=_usd(self.inbound_shipping_cents),
             expenses=Decimal(self.expenses_cents) / 100,
             travel=self.travel_expense,
+            unknown_travel=self.unknown_travel,
         )
 
 
@@ -3316,10 +3324,15 @@ class InventoryStore:
             travel_expense=sum(
                 (
                     Decimal(row[f"{name}_minor"]).scaleb(-row[f"{name}_scale"])
-                    for name in ("fuel_cost", "additional_expense")
+                    for name in _TRAVEL_EXPENSES
                     if row[f"{name}_minor"] is not None
                 ),
                 Decimal(0),
+            ),
+            unknown_travel=tuple(
+                label
+                for name, label in _TRAVEL_EXPENSES.items()
+                if row["trip"] is not None and row[f"{name}_minor"] is None
             ),
             archived_at=row["archived_at"],
             archive_reason=row["archive_reason"],

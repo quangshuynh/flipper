@@ -380,9 +380,12 @@ def _item_costs(connection: sqlite3.Connection) -> dict[int, tuple[Fraction | No
     for row in connection.execute("SELECT * FROM item_expenses WHERE voided_at IS NULL"):
         sign = 1 if row["effect"] == "cost" else -1
         extra[row["inventory_internal_id"]] += sign * Fraction(row["amount_cents"], 100)
+    open_trips = set()
     for row in connection.execute("SELECT * FROM sourcing_travel"):
         for name in ("fuel_cost", "additional_expense"):
-            if row[f"{name}_minor"] is not None:
+            if row[f"{name}_minor"] is None:
+                open_trips.add(row["inventory_internal_id"])
+            else:
                 extra[row["inventory_internal_id"]] += _exact(
                     row[f"{name}_minor"], row[f"{name}_scale"]
                 )
@@ -396,7 +399,8 @@ def _item_costs(connection: sqlite3.Connection) -> dict[int, tuple[Fraction | No
         if row["acquisition_cost_cents"] is None:
             costs[key] = (None, False)
             continue
-        cost, known = Fraction(row["acquisition_cost_cents"], 100) + extra[key], True
+        cost = Fraction(row["acquisition_cost_cents"], 100) + extra[key]
+        known = key not in open_trips
         if key in itemized:
             for name in ("purchase_tax_cents", "inbound_shipping_cents"):
                 part = itemized[key][name]

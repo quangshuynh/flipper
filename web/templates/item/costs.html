@@ -12,6 +12,7 @@
 {% else %}<div><dt>Tax and shipping</dt><dd>{% if basis.purchase_price is none %}{{ v.unknown() }}{% else %}In the price{% endif %}</dd></div>{% endif %}
 {% for expense in expenses %}<div><dt>{{ expense.label }}</dt><dd>{{ expense.signed_cents|cents }}</dd></div>{% endfor %}
 {% if basis.travel %}<div><dt>Trip to fetch it</dt><dd>{{ basis.travel|money }}</dd></div>{% endif %}
+{% for name in basis.unknown_travel %}<div><dt>{{ name[0]|upper }}{{ name[1:] }}</dt><dd>{{ v.unknown() }}</dd></div>{% endfor %}
 <div class="receipt-total"><dt>{{ 'Total' if basis.complete else 'Known so far' }}</dt><dd>{{ v.usd(basis.recorded) }}</dd></div>
 </dl>
 {% if basis.missing %}<p>Still unknown: {{ basis.missing|join(', ') }}. Profit stays provisional until you enter {{ 'it' if basis.missing|length == 1 else 'them' }}, with 0 where there was none.</p>{% endif %}
@@ -37,7 +38,7 @@
 </section>
 
 <section class="panel" id="travel" aria-labelledby="travel-title"><h2 id="travel-title">Actual sourcing travel</h2>
-<p class="muted">The trip to fetch it. Fuel and other expenses count as cost; miles and minutes are only for you. Blank stays unknown, and 0 is a known zero.</p>
+<p class="muted">The trip to fetch it. Fuel and other expenses count as cost; miles and minutes are only for you. A sale stays provisional while one of the two amounts is unknown, so enter 0 where there was none.</p>
 {% if linked_snapshots %}<p>Expected / modeled travel: {% for snapshot in linked_snapshots %}<a href="/deals/history/{{ snapshot.snapshot_id }}">{{ snapshot.saved_at[:10] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 <form class="form" method="post" action="{{ page }}/sourcing-travel">
 <div class="field-row"><div class="field"><label for="travel-miles">Round-trip miles</label><input id="travel-miles" name="round_trip_miles" inputmode="decimal" value="{{ travel.round_trip_miles if travel and travel.round_trip_miles is not none else '' }}"></div>

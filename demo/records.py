@@ -537,6 +537,7 @@ STORIES: dict[str, tuple[Step, ...]] = {
             "add_travel",
             round_trip_miles="18",
             fuel_cost="2.70",
+            additional_expense="0",
             travel_minutes="40",
         ),
         at(
@@ -828,6 +829,7 @@ STORIES: dict[str, tuple[Step, ...]] = {
             "add_travel",
             round_trip_miles="12",
             fuel_cost="1.80",
+            additional_expense="0",
             travel_minutes="30",
         ),
         at(104, "17:35", "list_on", platform="facebook", price="240.00", buyer_shipping="0"),

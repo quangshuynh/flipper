@@ -496,6 +496,20 @@ def test_costs_add_up_on_the_receipt_and_say_what_is_missing(browser, store):
     assert "Total USD 451.85" in _text(restored)
 
 
+def test_a_trip_counts_as_unknown_until_both_of_its_expenses_are_entered(browser, store):
+    _add(store, "120 mm fan", paid="10")
+    page = "/inventory/Q0001/sourcing-travel"
+    text = _text(_follow(browser, _press(browser, page, round_trip_miles="12")))
+    assert "Fuel for the trip Unknown Other expenses of the trip Unknown Known so far" in text
+    assert "Still unknown: fuel for the trip, other expenses of the trip." in text
+    assert "A sale stays provisional while one of the two amounts is unknown" in text
+
+    trip = {"round_trip_miles": "12", "fuel_cost": "1.80", "additional_expense": "0"}
+    text = _text(_follow(browser, _press(browser, page, **trip)))
+    assert "Trip to fetch it USD 1.80 Total USD 11.80" in text
+    assert "Still unknown" not in text
+
+
 def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
     _add(store, "Ryzen 9 9950X", paid="420")
     bad_price = browser.post("/inventory/Q0001/costs", data={"price": "4,20", "all_in": "yes"})

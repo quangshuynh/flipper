@@ -109,4 +109,5 @@ def _item(basis: CostBasis) -> tuple[Line, ...]:
         lines.append(Line(label, less(basis.expenses)))
     if basis.travel:
         lines.append(Line("Trip to fetch it", less(basis.travel)))
+    lines += [Line(name[0].upper() + name[1:], None) for name in basis.unknown_travel]
     return tuple(lines)

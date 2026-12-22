@@ -136,6 +136,33 @@ def test_tax_cannot_be_added_on_top_of_an_all_in_price():
         parse_purchase_costs(price="180", all_in=True, tax="14.85")
 
 
+@pytest.mark.parametrize(
+    ("trip", "recorded", "missing"),
+    [
+        ({"fuel_cost": "3.50"}, "203.50", ("other expenses of the trip",)),
+        ({"additional_expense": "4"}, "204", ("fuel for the trip",)),
+        ({"round_trip_miles": "22"}, "200", ("fuel for the trip", "other expenses of the trip")),
+        ({"fuel_cost": "0", "additional_expense": "0"}, "200", ()),
+    ],
+)
+def test_a_trip_leaves_the_result_open_until_both_expenses_are_known(
+    store, trip, recorded, missing
+):
+    add(store)
+    sale = sell(store)
+    assert load_sale_row(store, sale).profit_state is ProfitState.REALIZED
+
+    store.set_sourcing_travel("Q0001", **trip)
+    row = load_sale_row(store, sale)
+
+    assert (row.cost_basis.recorded, row.cost_basis.missing) == (Decimal(recorded), missing)
+    assert row.economics.recorded_profit == Decimal(400) - Decimal(recorded)
+    assert row.profit_state is (ProfitState.PROVISIONAL if missing else ProfitState.REALIZED)
+
+    store.clear_sourcing_travel("Q0001")
+    assert load_sale_row(store, sale).profit_state is ProfitState.REALIZED
+
+
 def test_an_unknown_purchase_price_makes_the_basis_unavailable_not_zero(store):
     add(store)
     CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(None))
