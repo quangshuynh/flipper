@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 import main as cli
-import web.app as web_app
+import web.context as web_context
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
 from storage_config import StorageConfigurationError
 from web.app import app
@@ -19,7 +19,7 @@ def isolated_storage_environment(monkeypatch):
         "FLIPPER_CREDENTIAL_BACKEND",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(web_app, "_initialized_databases", set())
+    monkeypatch.setattr(web_context, "_initialized_databases", set())
     monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)
 
 
@@ -158,17 +158,17 @@ def test_migration_failure_prevents_startup_and_is_not_cached(monkeypatch, tmp_p
         with local_client(app):
             pass
 
-    assert web_app._initialized_databases == set()
+    assert web_context._initialized_databases == set()
     assert local_client(app).get("/inventory").status_code == 503
 
 
 def test_web_attachment_root_follows_shared_configuration(monkeypatch, tmp_path):
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "web.db"))
-    store = web_app._store()
-    assert web_app._attachments(store).root == tmp_path / "attachments"
+    store = web_context.open_store()
+    assert web_context.open_attachments(store).root == tmp_path / "attachments"
 
     monkeypatch.setenv("FLIPPER_ATTACHMENT_ROOT", str(tmp_path / "files"))
-    assert web_app._attachments(store).root == tmp_path / "files"
+    assert web_context.open_attachments(store).root == tmp_path / "files"
 
 
 def test_cli_initializes_an_independent_database_without_the_web_app(tmp_path, capsys):
@@ -177,7 +177,7 @@ def test_cli_initializes_an_independent_database_without_the_web_app(tmp_path, c
     assert cli.main(["inventory", "--database", str(database), "list"]) == 0
 
     assert _versions(database) == list(range(1, CURRENT_SCHEMA_VERSION + 1))
-    assert str(database) not in web_app._initialized_databases
+    assert str(database) not in web_context._initialized_databases
 
 
 def test_cli_default_database_is_unchanged_working_directory_path(monkeypatch, tmp_path):

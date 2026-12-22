@@ -5,8 +5,7 @@ from decimal import Decimal
 import pytest
 
 import main
-import web.app as web_app
-from ebay.compliance import app
+from web.app import app
 from inventory.amounts import parse_day, parse_usd
 from inventory.costs import CostLedger, ExpenseNotFoundError, PurchaseCosts, parse_purchase_costs
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
@@ -262,7 +261,6 @@ def test_every_profit_view_agrees_when_all_kinds_of_cost_exist(store, monkeypatc
     assert "Purchase tax, inbound shipping, and repairs: -USD 27.25" in shown
 
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(store.path))
-    web_app._initialized_databases.clear()
     client = local_client(app)
     for path in ("/inventory/Q0001", f"/sales/{sale.sale_id}", "/sales"):
         assert "USD 115.00" in client.get(path).text, path

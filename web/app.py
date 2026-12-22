@@ -2,26 +2,22 @@
 
 from __future__ import annotations
 
-import os
 import sqlite3
 import threading
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from pathlib import Path
+from decimal import Decimal
 from uuid import uuid4
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from jinja2 import pass_context
 from dotenv import load_dotenv
 from starlette.concurrency import run_in_threadpool
-from starlette.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acquisition import acquire_opportunity
@@ -66,7 +62,6 @@ from ebay.fulfillment import FulfillmentApiError, FulfillmentClient
 from ebay.reconciliation import reconcile_ebay_orders
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthError
-from inventory.attachments import AttachmentService
 from inventory.listing_prep import (
     CONDITION_LABELS,
     default_title,
@@ -98,13 +93,22 @@ from reports.service import (
     sales_report,
     valuation_accuracy_report,
 )
-from storage_config import StorageConfig, resolve_storage
 from web import security as web_security
+from web.context import (
+    ROOT,
+    cents_input as _cents_input,
+    initialize_storage,
+    open_attachments as _attachments,
+    open_store as _store,
+    post_fields as _post_fields,
+    redirect as _redirect,
+    render as _render,
+    templates,
+    today as _today,
+)
 from web.passwords import verify_password
 
-ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
-templates = Jinja2Templates(directory=ROOT / "web" / "templates")
 
 # The private web app has no API clients, so FastAPI's generated schema and interactive docs are
 # dropped rather than exposed. The standalone `ebay.compliance:app` entry point is unaffected.
@@ -120,31 +124,6 @@ research_store = EphemeralResearchStore()
 RESEARCH_COOKIE = "flipper_research"
 
 
-_schema_lock = threading.Lock()
-_initialized_databases: set[str] = set()
-
-
-def _storage() -> StorageConfig:
-    return resolve_storage(default_root=ROOT)
-
-
-def initialize_storage() -> Path:
-    """Validate storage configuration and migrate the selected database once per process.
-
-    Application startup calls this before serving. Request handlers call it too, but after the
-    first success for a path it is only a set lookup, so ordinary requests never repeat the
-    migration transaction. A failure is never cached and raises to the caller.
-    """
-    path = _storage().inventory_database
-    key = os.path.abspath(path)
-    if key not in _initialized_databases:
-        with _schema_lock:
-            if key not in _initialized_databases:
-                InventoryStore(path).initialize()
-                _initialized_databases.add(key)
-    return path
-
-
 _base_lifespan = app.router.lifespan_context
 
 
@@ -158,72 +137,6 @@ async def _lifespan(application):
 
 
 app.router.lifespan_context = _lifespan
-
-
-def _store() -> InventoryStore:
-    return InventoryStore(initialize_storage(), reuse_schema_check=True, schema_verified=True)
-
-
-def _attachments(store: InventoryStore) -> AttachmentService:
-    return AttachmentService(store, _storage().attachment_root)
-
-
-def _today() -> date:
-    return datetime.now(timezone.utc).date()
-
-
-def _money(value: Decimal | None, currency: str = "USD") -> str:
-    if value is None:
-        return "Unavailable"
-    places = max(2, -value.as_tuple().exponent)
-    return f"{currency} {value:,.{places}f}"
-
-
-def _percent(value: Decimal | None) -> str:
-    return "Unavailable" if value is None else f"{value * 100:,.1f}%"
-
-
-def _money_two_places(value: Decimal | None, currency: str = "USD") -> str:
-    if value is None:
-        return "Unavailable"
-    rounded = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return f"{currency} {rounded:,.2f}"
-
-
-def _snapshot_money(value) -> str:
-    if not value:
-        return "Unknown"
-    return _money(Decimal(value["amount"]), value["currency"])
-
-
-templates.env.filters["money"] = _money
-templates.env.filters["money2"] = _money_two_places
-templates.env.filters["percent"] = _percent
-templates.env.filters["snapshot_money"] = _snapshot_money
-
-
-def _cents(value: int | None) -> str:
-    return "Unavailable" if value is None else _money(Decimal(value).scaleb(-2))
-
-
-def _cents_input(value: int | None) -> str:
-    return "" if value is None else f"{Decimal(value).scaleb(-2):.2f}"
-
-
-templates.env.filters["cents"] = _cents
-
-
-@pass_context
-def _nav_class(context, name: str) -> str:
-    return "active" if context.get("section") == name else ""
-
-
-templates.env.globals["nav_class"] = _nav_class
-
-
-def _render(request: Request, template: str, **context):
-    status_code = context.pop("status_code", 200)
-    return templates.TemplateResponse(request, template, context, status_code=status_code)
 
 
 def _load_reports(store: InventoryStore):
@@ -387,31 +300,6 @@ def _safe_discovery_error(exc: Exception) -> str:
     if "http 4" in message:
         return "eBay discovery access was rejected. Check configuration and search filters."
     return "eBay discovery is temporarily unavailable. Try again later."
-
-
-async def _post_fields(request: Request, *, strip: bool = True) -> dict[str, str]:
-    """Parse small URL-encoded local forms without introducing multipart handling.
-
-    Same-origin and authentication checks have already run in the security middleware before
-    any route is reached, so this only validates encoding and size.
-    """
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if content_type != "application/x-www-form-urlencoded":
-        raise HTTPException(status_code=415, detail="Unsupported form encoding")
-    raw = await request.body()
-    if len(raw) > 16_384:
-        raise HTTPException(status_code=413, detail="Form is too large")
-    values = parse_qs(raw.decode("utf-8", errors="strict"), keep_blank_values=True)
-    return {
-        key: entries[-1].strip() if strip else entries[-1]
-        for key, entries in values.items()
-        if entries
-    }
-
-
-def _redirect(path: str, **params: str) -> RedirectResponse:
-    target = f"{path}?{urlencode(params)}" if params else path
-    return RedirectResponse(target, status_code=303)
 
 
 def _research_session(request: Request) -> str | None:

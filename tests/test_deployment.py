@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from fastapi.testclient import TestClient
 
-import web.app as web_app
+import web.context as web_context
 import web.security as web_security
 from storage_config import FILE_BACKEND, resolve_storage
 from web.app import app
@@ -196,7 +196,7 @@ def hosted_env(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     for name, value in values.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(web_app, "_initialized_databases", set())
+    monkeypatch.setattr(web_context, "_initialized_databases", set())
     monkeypatch.setattr(web_security, "login_throttle", web_security.LoginThrottle())
     return data_dir
 
@@ -205,7 +205,7 @@ def test_hosted_startup_creates_the_database_under_the_data_dir(hosted_env):
     with TestClient(app, base_url=ORIGIN):
         pass
     assert (hosted_env / "flipper_inventory.db").is_file()
-    assert web_app._storage().inventory_database == hosted_env / "flipper_inventory.db"
+    assert web_context.storage().inventory_database == hosted_env / "flipper_inventory.db"
 
 
 def test_hosted_startup_fails_without_required_secrets(hosted_env, monkeypatch):

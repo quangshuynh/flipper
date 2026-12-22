@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import main
 import web.app as web_app
+import web.context as web_context
 import web.lan as web_lan
 import web.security as web_security
 from backup.fingerprint import database_state
@@ -426,7 +427,7 @@ def test_lan_resolves_the_same_database_as_the_web_app(
         monkeypatch.setenv(name, value)
     plan = web_lan.plan_lan(environ=_lan_env(password_hash, **storage), routed=lambda: None)
     assert plan.storage.inventory_database == expected
-    assert plan.storage == web_app._storage()
+    assert plan.storage == web_context.storage()
     assert not (tmp_path / "data-dir").exists() and not (tmp_path / "explicit.db").exists()
 
 
