@@ -205,7 +205,7 @@ def test_excluding_every_sale_leaves_no_value_even_beside_asking_prices():
     estimate = _estimate([_sold(excluded=True), _sold(excluded=True), _asking(300_00)])
     assert estimate.confidence is Confidence.NONE
     assert (estimate.value_cents, estimate.sold, estimate.excluded) == (None, None, 2)
-    assert "excluded" in estimate.reasons[0]
+    assert "left out" in estimate.reasons[0]
 
 
 def test_excluded_prices_are_left_out_counted_and_disclosed():
@@ -223,7 +223,7 @@ def test_excluded_prices_are_left_out_counted_and_disclosed():
     assert estimate.used == ("M000001", "M000004")
     assert estimate.excluded == 2
     assert estimate.asking.count == 1
-    assert any("excluded 1 sold price" in text for text in estimate.limitations)
+    assert any("left 1 sold price out" in text for text in estimate.limitations)
 
 
 # Confidence

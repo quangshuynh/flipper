@@ -463,7 +463,7 @@ def test_the_item_history_never_calls_an_asking_price_a_sale(store, comparables)
             "M000001",
             "M000001: edited price, condition, now sold price USD 310.00",
         ),
-        ("comparable_edited", "M000002", "M000002: asking price CAD 1,250.00 excluded"),
+        ("comparable_edited", "M000002", "M000002: asking price CAD 1,250.00 left out"),
         ("comparable_edited", "M000002", "M000002: asking price CAD 1,250.00 counted again"),
         ("comparable_removed", "M000002", "M000002: asking price CAD 1,250.00 removed"),
     ]

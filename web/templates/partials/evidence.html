@@ -1,0 +1,61 @@
+{# Prices of similar things, the same for something you own and for something you may buy. #}
+{% import "partials/forms.html" as f with context %}
+
+{% macro drawing(chart) %}<figure class="price-strip">
+<svg class="strip-labels" width="58" height="{{ chart.height }}" aria-hidden="true">{% for row in chart.rows %}<text x="0" y="{{ row.y + 4 }}">{{ row.label }}</text>{% endfor %}</svg>
+<svg class="strip-plot" width="100%" height="{{ chart.height }}" role="img" aria-label="{{ chart.description }}">
+{% if chart.band_x is not none %}<rect class="strip-band" x="{{ chart.band_x }}%" y="{{ chart.top }}" width="{{ [chart.band_width, 0.8]|max }}%" height="{{ chart.axis_y - chart.top }}"/>{% endif %}
+{% for tick in chart.ticks %}<line class="strip-grid" x1="{{ tick.x }}%" x2="{{ tick.x }}%" y1="{{ chart.top }}" y2="{{ chart.axis_y }}"/><text class="strip-tick" x="{{ tick.x }}%" y="{{ chart.axis_y + 16 }}" text-anchor="middle">{{ tick.text }}</text>{% endfor %}
+<line class="strip-axis" x1="0" x2="100%" y1="{{ chart.axis_y }}" y2="{{ chart.axis_y }}"/>
+{% if chart.middle_x is not none %}<line class="strip-middle" x1="{{ chart.middle_x }}%" x2="{{ chart.middle_x }}%" y1="{{ chart.top }}" y2="{{ chart.axis_y }}"/>{% endif %}
+{% for line in chart.lines %}<line class="strip-mark" x1="{{ line.x }}%" x2="{{ line.x }}%" y1="{{ line.text_y + 5 }}" y2="{{ chart.axis_y }}"/><text class="strip-mark-text" x="{{ line.x }}%" y="{{ line.text_y }}" text-anchor="{{ line.anchor }}">{{ line.text }}</text>{% endfor %}
+{% for row in chart.rows %}{% for dot in row.dots %}<g class="strip-dot is-{{ row.kind }}{% if dot.excluded %} is-out{% endif %}"><title>{{ dot.text }}</title><circle class="strip-hit" cx="{{ dot.x }}%" cy="{{ dot.y }}" r="12"/><circle cx="{{ dot.x }}%" cy="{{ dot.y }}" r="7"/></g>{% endfor %}{% endfor %}
+</svg>
+<figcaption>{{ chart.caption }}</figcaption>
+</figure>{% endmacro %}
+
+{% macro estimate_text(estimate, confidence) %}
+{% if estimate.value_cents is not none %}<div class="estimate"><p class="estimate-value"><strong>{{ estimate.value_cents|cents }}</strong>{% if estimate.range_low_cents != estimate.range_high_cents %} <span>between {{ estimate.range_low_cents|cents }} and {{ estimate.range_high_cents|cents }}</span>{% endif %}</p>
+<div><p class="estimate-confidence">{{ confidence }}</p><ul>{% for reason in estimate.reasons %}<li>{{ reason }}</li>{% endfor %}</ul></div></div>
+{% if estimate.limitations %}<details><summary>What this estimate leaves open</summary><ul>{% for text in estimate.limitations %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}
+{% else %}<p><strong>{{ confidence }}.</strong> {{ estimate.reasons|join(' ') }}</p>{% for text in estimate.limitations %}<p class="muted">{{ text }}</p>{% endfor %}{% endif %}
+{% endmacro %}
+
+{% macro _rows(found, page, change, out=false) %}<ul class="ledger prices{% if out %} is-void{% endif %}">{% for row in found %}<li id="{{ row.record.comparable_id }}"><div><strong>{{ row.amount }}</strong> <span>{{ row.when }}{% if row.record.marketplace %} on {{ row.record.marketplace }}{% endif %}</span>
+<small>{{ row.condition }}.{% if row.record.title %} {{ row.record.title }}.{% endif %}{% if row.record.url %} <a href="{{ row.record.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>
+<small>{{ row.origin }}.{% if row.record.notes %} {{ row.record.notes }}{% endif %}</small></div>
+{% if change %}<div class="card-actions"><a class="button secondary small" href="{{ page }}/comparables/{{ row.record.comparable_id }}" aria-label="Edit {{ row.amount }}, {{ row.when }}">Edit</a><form method="post" action="{{ page }}/comparables/{{ row.record.comparable_id }}/{{ 'count-again' if out else 'leave-out' }}"><button class="button secondary small" type="submit" aria-label="{{ 'Count' if out else 'Leave out' }} {{ row.amount }}, {{ row.when }}">{{ 'Count again' if out else 'Leave out' }}</button></form></div>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+
+{% macro price_list(sold, asking, left_out, page, change=true) %}
+{% if sold %}<h3>Sold</h3>{{ _rows(sold, page, change) }}{% endif %}
+{% if asking %}<h3>Asking prices</h3><p class="muted">Nobody has paid these yet, so they never change the estimate.</p>{{ _rows(asking, page, change) }}{% endif %}
+{% if left_out %}<h3>Left out</h3>{{ _rows(left_out, page, change, true) }}{% endif %}
+{% endmacro %}
+
+{% macro lookup(links, query, page) %}
+<form class="inline-form" method="get" action="{{ page }}#look">{{ f.field('look', 'q', 'Search for', query, maxlength=200) }}<button class="button secondary" type="submit">Update links</button></form>
+{% if links %}<ul class="search-links">{% for link in links %}<li><a href="{{ link.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ link.label }}</a>{% if link.shows == 'sold' %} <small>what buyers paid</small>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<p class="muted">These open the marketplace in a new tab. Flipper never reads those pages, so enter the prices you find yourself.</p>
+{% endmacro %}
+
+{% macro price_fields(scope, price) %}
+<div class="field-row">{{ f.choice(scope, 'evidence_type', 'Kind of price', price_kinds, price.get('evidence_type', 'sold')) }}{{ f.money(scope, 'price', 'Price', price.get('price', ''), required=true) }}{{ f.money(scope, 'shipping', 'Shipping the buyer paid', price.get('shipping', ''), hint='0 if it was free. Blank means you do not know.') }}</div>
+<div class="field-row">{{ f.field(scope, 'event_date', 'Sold on', price.get('event_date', ''), kind='date', hint='For an asking price, the day it was listed.') }}{{ f.choice(scope, 'condition', 'Condition', price_conditions, price.get('condition', 'unknown')) }}{{ f.field(scope, 'source', 'Where', price.get('source', ''), maxlength=100, suggestions=price_sites) }}</div>
+<div class="field-row">{{ f.field(scope, 'title', 'Title of the listing', price.get('title', ''), maxlength=300, optional=true) }}{{ f.field(scope, 'source_url', 'Link', price.get('source_url', ''), kind='url', maxlength=2000, optional=true, placeholder='https://') }}</div>
+<details{% if price.get('adjustment_percent') or price.get('adjustment_amount') or price.get('adjustment_note') or price.get('notes') %} open{% endif %}><summary>Adjust for differences, or add a note</summary>
+<div class="form"><p class="muted">When it was better or worse than yours, say by how much. A minus sign lowers the price. The price you entered stays as it is.</p>
+<div class="field-row">{{ f.field(scope, 'adjustment_percent', 'Percent', price.get('adjustment_percent', ''), placeholder='-5') }}{{ f.field(scope, 'adjustment_amount', 'Amount (USD)', price.get('adjustment_amount', ''), placeholder='-20.00') }}{{ f.field(scope, 'adjustment_note', 'Why', price.get('adjustment_note', ''), maxlength=200, placeholder='Came with the box') }}</div>
+<div class="field-row">{{ f.field(scope, 'observed_date', 'Seen on', price.get('observed_date', local_today), kind='date', required=true) }}{{ f.area(scope, 'notes', 'Note', price.get('notes', ''), maxlength=1000, rows=2) }}</div></div></details>
+{% endmacro %}
+
+{% macro add_form(price, page, just_added, estimate, confidence) %}{% if just_added %}<p class="notice" role="status">{{ just_added }} added. {% if estimate.value_cents is not none %}The estimate is now {{ estimate.value_cents|cents }}, with {{ confidence|lower }}.{% else %}There is no estimate yet, because it needs sold prices in US dollars.{% endif %}</p>{% endif %}<form class="form" method="post" action="{{ page }}/comparables">{{ f.token() }}{{ price_fields('price', price) }}<div class="form-actions"><button type="submit">Add price</button></div></form>{% endmacro %}
+
+{% macro import_form(pasted, problems, omitted, page) %}
+<details class="panel put-away" id="paste"{% if problems or pasted.get('rows') %} open{% endif %}><summary>Paste several from a spreadsheet</summary>
+<form class="form" method="post" action="{{ page }}/comparables/import">
+<p class="muted">Copy the rows with their header. The columns are {{ import_columns|join(', ') }}. Only type and price are needed, and type is "sold" or "asking". <a href="/research/prices-template.csv">Download an empty spreadsheet</a></p>
+{% if problems %}<ul class="checklist problems">{% for text in problems %}<li>{{ text }}</li>{% endfor %}{% if omitted %}<li>And {{ omitted }} more.</li>{% endif %}</ul>{% endif %}
+{{ f.area('paste', 'rows', 'Rows', pasted.get('rows', ''), rows=7) }}
+{{ f.field('paste', 'observed_date', 'Seen on', pasted.get('observed_date', local_today), kind='date', required=true) }}
+<div class="form-actions"><button class="button secondary" type="submit">Add these prices</button></div></form></details>
+{% endmacro %}

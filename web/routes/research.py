@@ -1,0 +1,246 @@
+"""What an item is worth: prices of similar ones, the estimate from them, and the value to keep."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, Response
+
+from inventory.amounts import format_money
+from inventory.details import ItemDetailsRepository
+from inventory.errors import InventoryValidationError
+from inventory.store import InventoryRecord, InventoryStore
+from marketplace.listings import MarketplaceListings
+from marketplace.pricing import ItemPricing
+from reports.portfolio import STALE_VALUE_DAYS
+from research.comparable_import import template_csv
+from research.evidence import Comparables, comparable_fields
+from research.values import FROM_COMPARABLES, ItemValues
+from web import evidence
+from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
+from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
+from web.price_chart import Mark
+
+router = APIRouter()
+
+
+def _subject(store: InventoryStore, record: InventoryRecord) -> evidence.Subject:
+    details = ItemDetailsRepository(store).get(record.inventory_id)
+    return evidence.Subject(
+        number=record.inventory_id,
+        page=f"/inventory/{record.inventory_id}/research",
+        name=evidence.search_name(record.title, details),
+        condition=None if details is None else details.condition,
+    )
+
+
+def _marks(store: InventoryStore, record: InventoryRecord) -> tuple[Mark, ...]:
+    """What the item cost and what is asked for it, as far as either is known."""
+    marks = []
+    basis = record.cost_basis
+    if basis.recorded is not None:
+        paid = "It cost you at least" if basis.missing else "It cost you"
+        marks.append(Mark(paid, int(basis.recorded * 100)))
+    if record.status not in IN_STOCK:
+        return tuple(marks)
+    listings = MarketplaceListings(store).list(record.inventory_id, active_only=True)
+    if listings:
+        marks.append(Mark("You ask", listings[0].asking_price_cents))
+    elif (planned := ItemPricing(store).inputs(record.inventory_id).asking_price_cents) is not None:
+        marks.append(Mark("You plan to ask", planned))
+    return tuple(marks)
+
+
+def _show(
+    request: Request,
+    store: InventoryStore,
+    record: InventoryRecord,
+    *,
+    query: str = "",
+    added: str = "",
+    **context,
+) -> Response:
+    subject = replace(_subject(store, record), marks=_marks(store, record))
+    found = evidence.evidence(store, subject, query=query, added=added)
+    values = ItemValues(store).history(record.inventory_id)
+    value = values[0] if values else None
+    estimate = found["estimate"]
+    cost = record.cost_basis.recorded
+    return item_page(
+        request,
+        record,
+        "research",
+        "research",
+        value=value,
+        earlier_values=values[1:],
+        value_is_stale=(value is not None and (today() - value.valued_on).days > STALE_VALUE_DAYS),
+        # Adopting the same estimate again on the same day would only repeat it.
+        is_current=(
+            value is not None
+            and value.basis == FROM_COMPARABLES
+            and value.value_cents == estimate.value_cents
+            and value.valued_on >= local_today()
+        ),
+        gain=None if value is None or cost is None else value.value_cents - int(cost * 100),
+        **{
+            **found,
+            "price": {"observed_date": local_today().isoformat()},
+            "pasted": {"observed_date": local_today().isoformat()},
+            "own": {"valued_on": local_today().isoformat()},
+            "import_problems": (),
+            "import_omitted": 0,
+            **context,
+        },
+    )
+
+
+@router.get("/inventory/{inventory_id}/research", response_class=HTMLResponse)
+def research_page(request: Request, inventory_id: str, q: str = "", added: str = ""):
+    store = open_store()
+    return _show(request, store, find_item(store, inventory_id), query=q, added=added)
+
+
+@router.get("/research/prices-template.csv")
+def prices_template():
+    """An empty spreadsheet with the columns that the import reads."""
+    return Response(
+        template_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="flipper-prices.csv"'},
+    )
+
+
+@router.post("/inventory/{inventory_id}/research/comparables")
+async def add_price(request: Request, inventory_id: str):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    return await evidence.add_price(
+        request,
+        store,
+        _subject(store, record),
+        lambda **context: _show(request, store, record, **context),
+    )
+
+
+@router.post("/inventory/{inventory_id}/research/comparables/import")
+async def import_prices(request: Request, inventory_id: str):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    return await evidence.import_prices(
+        request,
+        store,
+        _subject(store, record),
+        lambda **context: _show(request, store, record, **context),
+    )
+
+
+def _show_price(
+    request: Request, record: InventoryRecord, comparable_id: str, price, **context
+) -> Response:
+    return item_page(
+        request,
+        record,
+        "research",
+        "comparable",
+        prices_page=f"/inventory/{record.inventory_id}/research",
+        comparable_id=comparable_id,
+        price=price,
+        **evidence.choices(),
+        **context,
+    )
+
+
+@router.get(
+    "/inventory/{inventory_id}/research/comparables/{comparable_id}", response_class=HTMLResponse
+)
+def price_page(request: Request, inventory_id: str, comparable_id: str):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    found = evidence.own_price(store, _subject(store, record), comparable_id)
+    return _show_price(request, record, found.comparable_id, comparable_fields(found))
+
+
+@router.post("/inventory/{inventory_id}/research/comparables/{comparable_id}/edit")
+async def save_price(request: Request, inventory_id: str, comparable_id: str):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    return await evidence.save_price(
+        request,
+        store,
+        _subject(store, record),
+        comparable_id,
+        lambda **context: _show_price(request, record, comparable_id, **context),
+    )
+
+
+@router.post("/inventory/{inventory_id}/research/comparables/{comparable_id}/leave-out")
+async def leave_out_price(request: Request, inventory_id: str, comparable_id: str):
+    store = open_store()
+    subject = _subject(store, find_item(store, inventory_id))
+    return await evidence.leave_out(request, store, subject, comparable_id, True)
+
+
+@router.post("/inventory/{inventory_id}/research/comparables/{comparable_id}/count-again")
+async def count_price_again(request: Request, inventory_id: str, comparable_id: str):
+    store = open_store()
+    subject = _subject(store, find_item(store, inventory_id))
+    return await evidence.leave_out(request, store, subject, comparable_id, False)
+
+
+@router.post("/inventory/{inventory_id}/research/comparables/{comparable_id}/remove")
+async def remove_price(request: Request, inventory_id: str, comparable_id: str):
+    store = open_store()
+    subject = _subject(store, find_item(store, inventory_id))
+    return await evidence.remove_price(request, store, subject, comparable_id)
+
+
+@router.post("/inventory/{inventory_id}/research/value")
+async def adopt_estimate(request: Request, inventory_id: str):
+    """Keep the estimate as the item's value, but only the one that was on the page."""
+    fields = await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    page = f"/inventory/{record.inventory_id}/research"
+    estimate = Comparables(store).estimate(
+        record.inventory_id, condition=_subject(store, record).condition, today=today()
+    )
+    try:
+        if fields.get("shown") != str(estimate.value_cents):
+            raise InventoryValidationError(
+                "the sold prices have changed since you opened the page, so look at the new "
+                "estimate first"
+            )
+        value = ItemValues(store).adopt(record.inventory_id, estimate, valued_on=local_today())
+    except CORRECTABLE as exc:
+        return redirect(page, error_message=explain(exc))
+    return redirect(page, message=f"{format_money(value.value_cents)} is now its value.")
+
+
+@router.post("/inventory/{inventory_id}/research/own-value")
+async def set_own_value(request: Request, inventory_id: str):
+    fields = await post_fields(request)
+    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+        return earlier
+    store = open_store()
+    record = find_item(store, inventory_id)
+    try:
+        value = ItemValues(store).set_own(
+            record.inventory_id,
+            value=fields.get("value", ""),
+            low=fields.get("low", ""),
+            high=fields.get("high", ""),
+            valued_on=fields.get("valued_on", ""),
+            note=fields.get("note", ""),
+        )
+    except CORRECTABLE as exc:
+        return _show(
+            request, store, record, own=fields, error_message=explain(exc), status_code=400
+        )
+    return submitted_forms.remember(
+        fields.get("form_token", ""),
+        redirect(
+            f"/inventory/{record.inventory_id}/research",
+            message=f"{format_money(value.value_cents)} is now its value.",
+        ),
+    )

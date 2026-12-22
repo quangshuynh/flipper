@@ -140,7 +140,7 @@ def estimate_market(
     summary = _summarize(sold)
     if summary is None:
         if sales:
-            reason = "Every recorded sold price is excluded, and asking prices never replace them."
+            reason = "Every recorded sold price is left out, and asking prices never replace them."
         elif observations:
             reason = "Only asking prices are recorded, and asking prices are not sales."
         else:
@@ -338,7 +338,7 @@ def _limitations(
     limitations.extend(_share(part, len(sold), one, many) for part, one, many in weak_spots if part)
     if excluded_sales:
         limitations.append(
-            f"You excluded {_counted(excluded_sales, 'sold price')} from this estimate."
+            f"You left {_counted(excluded_sales, 'sold price')} out of this estimate."
         )
     return tuple(limitations)
 

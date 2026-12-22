@@ -189,6 +189,40 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
 .receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
+.receipt>details{margin-top:.9rem}
+.receipt>details>.form{margin-top:.8rem}
+.field-row.is-tight{grid-template-columns:1fr 1fr}
+
+/* Where prices lie: one dot for each price, with what the owner paid and asks as dashed lines */
+.price-strip{display:grid;grid-template-columns:auto minmax(0,1fr);margin:1.2rem 0}
+.price-strip figcaption{grid-column:1/-1;max-width:72ch;margin-top:.4rem;color:var(--muted);font-size:.82rem}
+.price-strip svg{display:block}
+.price-strip text{fill:var(--ink-2);font:600 12px/1 var(--font-body)}
+.price-strip .strip-tick{fill:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.strip-grid{stroke:var(--line-soft);stroke-width:1}
+.strip-axis{stroke:var(--muted);stroke-width:1}
+.strip-band{fill:var(--sky)}
+.strip-middle{stroke:var(--ink);stroke-width:2}
+.strip-mark{stroke:var(--ink-2);stroke-width:1.5;stroke-dasharray:6 4}
+.strip-hit{fill:transparent}
+.strip-dot circle:last-child{fill:var(--mint);stroke:var(--ink);stroke-width:1.5}
+.strip-dot.is-asking circle:last-child{fill:var(--paper)}
+.strip-dot.is-out circle:last-child{fill:var(--unknown-soft);stroke:var(--line-soft)}
+.strip-dot:hover circle:last-child{stroke-width:3}
+
+/* An estimate and how far to trust it */
+.estimate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:.5rem 2rem}
+.estimate p{margin:0}
+.estimate-value strong{display:block;font:900 clamp(1.7rem,3vw,2.3rem)/1.1 var(--font-display);letter-spacing:-.02em}
+.estimate-value span{color:var(--ink-2)}
+.estimate-confidence{font-weight:750}
+.estimate ul{margin:.25rem 0 0;padding-left:1.1rem;color:var(--ink-2)}
+.prices strong{font-variant-numeric:tabular-nums}
+.prices .card-actions{flex:none}
+.stack>.panel>:last-child,.stack>.panel>.ledger:last-child{margin-bottom:0}
+.search-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:.35rem 1.2rem;margin:1rem 0;padding:0;list-style:none}
+.search-links small{color:var(--muted)}
+.problems li{color:var(--loss-ink)}
 
 /* Lists of records with one action each */
 .ledger,.serials{display:grid;margin:0 0 1rem;padding:0;list-style:none}
@@ -198,7 +232,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .ledger small{display:block;color:var(--muted)}
 .ledger.is-void strong,.ledger.is-void .nowrap{text-decoration:line-through;color:var(--muted)}
 .serials code{font-size:.95rem}
-.serials .card-actions{flex-direction:row;flex-wrap:nowrap}
+.serials .card-actions,.prices .card-actions{flex-direction:row;flex-wrap:nowrap}
 
 /* History */
 .timeline{display:grid;margin:0 0 1rem;padding:0;list-style:none}
@@ -220,6 +254,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows td,.table-wrap .table-rows td:first-child{position:static;display:block;max-width:none;padding:0;border:0;box-shadow:none}.table-rows td:first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem}}
 @media(max-width:1100px){.with-receipt{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
 @media(max-width:900px){.item-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto;overflow:visible}.item-tabs a{justify-content:center;min-height:44px;padding:.35rem .3rem;border-radius:var(--radius-xs);font-size:.86rem;line-height:1.2;text-align:center;white-space:normal}}
+@media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger.prices li{align-items:start;flex-direction:column}}
 @media(max-width:520px){.item-header h1{max-width:none}.figures{grid-template-columns:1fr 1fr}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
 @media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}.dash-hero,.dash-money{grid-template-columns:1fr}}

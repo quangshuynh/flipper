@@ -34,6 +34,7 @@ from deals.models import Money, SourceIdentity
 from inventory.amounts import (
     clean_text,
     format_money,
+    format_percent,
     parse_day,
     parse_percent,
     parse_usd,
@@ -215,6 +216,34 @@ def parse_comparable(fields: Mapping[str, str], *, today: date) -> ComparableInp
             fields.get("adjustment_note"), "adjustment note", ADJUSTMENT_NOTE_MAX
         ),
     )
+
+
+def comparable_fields(item: ComparableInput) -> dict[str, str]:
+    """The form text that ``parse_comparable`` turns back into the same comparable."""
+    return {
+        "evidence_type": item.evidence_type.value,
+        "price": _amount(item.price_cents),
+        "shipping": "" if item.buyer_shipping_cents is None else _amount(item.buyer_shipping_cents),
+        "currency": item.currency,
+        "event_date": "" if item.event_date is None else item.event_date.isoformat(),
+        "observed_date": item.observed_on.isoformat(),
+        "condition": item.condition.value,
+        "source": item.marketplace,
+        "title": item.title,
+        "source_url": item.url or "",
+        "notes": item.notes,
+        "adjustment_percent": (
+            f"{'-' if item.adjustment_bps < 0 else ''}{format_percent(abs(item.adjustment_bps))}"
+            if item.adjustment_bps
+            else ""
+        ),
+        "adjustment_amount": _amount(item.adjustment_cents) if item.adjustment_cents else "",
+        "adjustment_note": item.adjustment_note,
+    }
+
+
+def _amount(cents: int) -> str:
+    return f"{Decimal(cents).scaleb(-2):.2f}"
 
 
 def _day(value: str | date | None, label: str, *, now: str, required: bool = True) -> date | None:
@@ -450,7 +479,7 @@ class Comparables:
         with self._store.transaction() as connection:
             before = _find(connection, comparable_id)
             changes = changed_fields({"excluded": before.excluded}, {"excluded": excluded})
-            outcome = "excluded" if excluded else "counted again"
+            outcome = "left out" if excluded else "counted again"
             return self._change(connection, before, changes, f"{_describe(before)} {outcome}")
 
     def remove(self, comparable_id: str) -> None:

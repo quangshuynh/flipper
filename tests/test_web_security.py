@@ -73,6 +73,20 @@ EXPECTED_ROUTES = {
     ("POST", "/inventory/{inventory_id}/sourcing-travel/clear"): MUTATION,
     ("GET", "/inventory/{inventory_id}/attachments/{attachment_id}"): READ,
     ("POST", "/inventory/{inventory_id}/notes"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/research"): READ,
+    ("POST", "/inventory/{inventory_id}/research/comparables"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/import"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/research/comparables/{comparable_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/edit"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/leave-out"): MUTATION,
+    (
+        "POST",
+        "/inventory/{inventory_id}/research/comparables/{comparable_id}/count-again",
+    ): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/remove"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/value"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/own-value"): MUTATION,
+    ("GET", "/research/prices-template.csv"): READ,
     ("GET", "/inventory/{inventory_id}/listing"): READ,
     ("POST", "/inventory/{inventory_id}/listing"): MUTATION,
     ("GET", "/sales"): READ,
@@ -116,6 +130,7 @@ SAMPLE_PARAMETERS = {
     "event_id": "1",
     "serial_key": "1",
     "expense_id": "E000001",
+    "comparable_id": "M000001",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
@@ -130,6 +145,16 @@ SAMPLE_FORMS = {
         "amount": "9.99",
         "incurred_on": "2026-09-01",
     },
+    "/inventory/{inventory_id}/research/comparables": {
+        "evidence_type": "sold",
+        "price": "1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/research/comparables/import": {
+        "rows": "type,price\nsold,1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/research/own-value": {"value": "1.00", "valued_on": "2026-09-01"},
     "/inventory/{inventory_id}/notes": {"notes": "attacker note"},
     "/inventory/{inventory_id}/sourcing-travel": {"round_trip_miles": "10", "fuel_cost": "5"},
     "/sales/{sale_id}/accounting": {"category": "fees", "action": "record", "amount": "9.99"},
