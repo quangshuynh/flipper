@@ -162,7 +162,7 @@ async def find_serial(request: Request):
     found = ItemDetailsRepository(open_store()).find_serial(fields.get("serial_number", ""))
     if len(found) == 1:
         return redirect(
-            f"/inventory/{found[0]}/details#serials",
+            f"/inventory/{found[0]}/details#content",
             message=f"That serial number belongs to {found[0]}.",
         )
     if found:

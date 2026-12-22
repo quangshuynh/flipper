@@ -94,7 +94,7 @@ async def add_serial(request: Request, inventory_id: str):
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/details#serials"
+    path = f"/inventory/{record.inventory_id}/details#content"
     try:
         serial = ItemDetailsRepository(store).add_serial(
             record.inventory_id, fields.get("serial_number", ""), label=fields.get("label", "")
@@ -135,7 +135,7 @@ async def remove_serial(request: Request, inventory_id: str, serial_key: int):
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/details#serials"
+    path = f"/inventory/{record.inventory_id}/details#content"
     try:
         ItemDetailsRepository(store).remove_serial(record.inventory_id, serial_key)
     except CORRECTABLE as exc:

@@ -118,7 +118,7 @@ async def add_expense(request: Request, inventory_id: str):
     return submitted_forms.remember(
         fields.get("form_token", ""),
         redirect(
-            f"/inventory/{record.inventory_id}/costs#added",
+            f"/inventory/{record.inventory_id}/costs#content",
             message=f"{expense.label} added as {expense.expense_id}.",
         ),
     )
@@ -137,7 +137,7 @@ async def void_expense(request: Request, inventory_id: str, expense_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/costs#added"
+    path = f"/inventory/{record.inventory_id}/costs#content"
     try:
         expense = _own_expense(store, record, expense_id)
         CostLedger(store).void_expense(expense.expense_id, reason=fields.get("reason", ""))
@@ -151,7 +151,7 @@ async def restore_expense(request: Request, inventory_id: str, expense_id: str):
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/costs#added"
+    path = f"/inventory/{record.inventory_id}/costs#content"
     try:
         expense = _own_expense(store, record, expense_id)
         CostLedger(store).restore_expense(expense.expense_id)
@@ -176,8 +176,8 @@ async def save_sourcing_travel(request: Request, inventory_id: str):
             note=fields.get("note", ""),
         )
     except (InventoryValidationError, SourcingTravelValidationError) as exc:
-        return redirect(f"{path}#travel", error_message=explain(exc))
-    return redirect(f"{path}#travel", message="Actual sourcing travel saved.")
+        return redirect(f"{path}#content", error_message=explain(exc))
+    return redirect(f"{path}#content", message="Actual sourcing travel saved.")
 
 
 @router.post("/inventory/{inventory_id}/sourcing-travel/clear")
@@ -185,7 +185,7 @@ async def clear_sourcing_travel(request: Request, inventory_id: str):
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    path = f"/inventory/{record.inventory_id}/costs#travel"
+    path = f"/inventory/{record.inventory_id}/costs#content"
     try:
         store.clear_sourcing_travel(record.inventory_id)
     except (InventoryValidationError, SourcingTravelValidationError) as exc:

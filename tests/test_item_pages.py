@@ -499,6 +499,32 @@ def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
     assert CostLedger(store).list_expenses("Q0001") == []
 
 
+@pytest.mark.parametrize(
+    ("path", "fields"),
+    [
+        ("expenses", {"category": "repair", "amount": "5", "incurred_on": "2026-12-01"}),
+        ("expenses/E000001/void", {}),
+        ("expenses/E000001/restore", {}),
+        ("sourcing-travel", {"fuel_cost": "4"}),
+        ("sourcing-travel", {"fuel_cost": "a lot"}),
+        ("sourcing-travel/clear", {"confirm": "1"}),
+        ("serials", {"serial_number": SERIAL}),
+        ("serials", {"serial_number": ""}),
+        ("serials/00000000/remove", {}),
+    ],
+)
+def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, path, fields):
+    """The answer is above the tabs' content. Opening at the form would scroll past it."""
+    _add(store, "RTX 4080", paid="560")
+    CostLedger(store).add_expense(
+        "Q0001", category="repair", amount="18.40", incurred_on="2026-12-01"
+    )
+    answer = _press(browser, f"/inventory/Q0001/{path}", **fields)
+    assert answer.status_code == 303
+    assert "message=" in answer.headers["location"]
+    assert answer.headers["location"].endswith("#content")
+
+
 def test_an_expense_is_only_reached_through_its_own_item(browser, store):
     _add(store, "Card")
     _add(store, "Chip")
