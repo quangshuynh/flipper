@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from inventory.amounts import (
     clean_text,
-    format_usd,
+    format_money,
     parse_day,
     parse_url,
     parse_usd,
@@ -353,7 +353,7 @@ class MarketplaceListings:
                 listing,
                 at=at,
                 kind="listing_started",
-                summary=f"listed on {listing.label} for {format_usd(price)} on {day}",
+                summary=f"listed on {listing.label} for {format_money(price)} on {day}",
                 changes=changes,
             )
             return listing
@@ -437,8 +437,8 @@ class MarketplaceListings:
                 at=at,
                 kind="listing_repriced",
                 summary=(
-                    f"{listing.label} price changed from {format_usd(listing.asking_price_cents)} "
-                    f"to {format_usd(cents)} on {day}"
+                    f"{listing.label} price changed from "
+                    f"{format_money(listing.asking_price_cents)} to {format_money(cents)} on {day}"
                 ),
                 changes={"asking_price_cents": (listing.asking_price_cents, cents)},
             )

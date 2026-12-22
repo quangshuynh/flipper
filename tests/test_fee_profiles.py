@@ -199,18 +199,18 @@ def test_removing_a_profile_leaves_its_items_without_fees_instead_of_with_none(s
         (
             preset("ebay_no_store").schedule,
             800,
-            "13.6 % of price + shipping + sales tax, $0.40 per order, assumes 8 % sales tax",
+            "13.6 % of price + shipping + sales tax, USD 0.40 per order, assumes 8 % sales tax",
         ),
         (
             FeeSchedule(percent_bps=1000, minimum_cents=80, promoted_bps=205, on_sales_tax=True),
             None,
-            "10 % of price + shipping + sales tax, at least $0.80, 2.05 % promotion on price + "
+            "10 % of price + shipping + sales tax, at least USD 0.80, 2.05 % promotion on price + "
             "shipping + sales tax, sales tax rate unknown",
         ),
         (
             FeeSchedule(payment_percent_bps=349, payment_fixed_cents=49),
             0,
-            "3.49 % payment processing on everything the buyer pays, $0.49 payment processing, "
+            "3.49 % payment processing on everything the buyer pays, USD 0.49 payment processing, "
             "assumes 0 % sales tax",
         ),
     ],

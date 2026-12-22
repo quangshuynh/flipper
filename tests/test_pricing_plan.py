@@ -63,7 +63,7 @@ def test_the_owners_own_fees_give_the_exact_net_profit_and_return(pricing):
     assert plan.asking.estimate.net_cents == 11999 - 1620 - 1200
     assert plan.asking.profit_cents == 11999 - 1620 - 1200 - 3500
     assert plan.asking.roi == Decimal(5679) / Decimal(3500)
-    assert plan.fee_summary == "13.25 % of price + shipping, $0.30 per order"
+    assert plan.fee_summary == "13.25 % of price + shipping, USD 0.30 per order"
     assert plan.missing == ()
     assert plan.at(plan.break_even.price_cents).profit_cents >= 0
     assert plan.at(plan.break_even.price_cents - 1).profit_cents < 0

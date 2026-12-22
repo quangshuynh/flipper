@@ -108,7 +108,7 @@ def test_two_sales_that_disagree_wildly_show_both_prices_and_low_confidence():
     assert estimate.value_cents == 275_00
     assert _range(estimate) == (50_00, 500_00)
     assert estimate.confidence is LOW
-    assert any("$50.00" in reason and "$500.00" in reason for reason in estimate.reasons)
+    assert any("USD 50.00" in reason and "USD 500.00" in reason for reason in estimate.reasons)
 
 
 @pytest.mark.parametrize(
@@ -295,7 +295,7 @@ def test_prices_adjusted_down_to_zero_still_count_and_are_called_out():
     assert estimate.value_cents == 0
     assert _range(estimate) == (0, 100_00)
     assert estimate.confidence is LOW
-    assert any("2 of 3" in text and "$0.00" in text for text in estimate.limitations)
+    assert any("2 of 3" in text and "USD 0.00" in text for text in estimate.limitations)
 
 
 @pytest.mark.parametrize(
@@ -350,7 +350,7 @@ def test_reasons_name_every_weakness_and_start_with_the_worst():
     worst, *others = estimate.reasons
     assert "200 days old" in worst
     assert len(others) == 3
-    for fact in ("only 4 sold prices", "$87.50 to $200.00", "Only 1 of 4 sold prices"):
+    for fact in ("only 4 sold prices", "USD 87.50 to USD 200.00", "Only 1 of 4 sold prices"):
         assert any(fact in reason for reason in others)
 
 
@@ -363,7 +363,7 @@ def test_a_reason_says_so_when_no_sale_is_a_clean_match():
 def test_high_confidence_is_explained_too():
     sales = [_sold(price, days_ago=12) for price in (90_00, 95_00, 100_00, 105_00, 110_00)]
     reasons = " ".join(_estimate([*sales, _sold(115_00, days_ago=10, condition=NEW)]).reasons)
-    for fact in ("6 sold prices", "10 days old", "$96.25 to $108.75", "5 of 6 sold prices"):
+    for fact in ("6 sold prices", "10 days old", "USD 96.25 to USD 108.75", "5 of 6 sold prices"):
         assert fact in reasons
 
 

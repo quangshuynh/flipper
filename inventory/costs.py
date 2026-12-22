@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
+from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import Scalar, changed_fields, record_event
 
@@ -308,7 +308,7 @@ class CostLedger:
                 at=at,
                 kind="expense_added",
                 subject_id=expense_id,
-                summary=f"{expense_id}: {label} {format_usd(cents)} on {day}",
+                summary=f"{expense_id}: {label} {format_money(cents)} on {day}",
             )
         return self.get_expense(expense_id)
 
@@ -345,7 +345,7 @@ class CostLedger:
                 kind=f"expense_{action}",
                 subject_id=expense.expense_id,
                 summary=(
-                    f"{expense.expense_id}: {expense.label} {format_usd(expense.amount_cents)} "
+                    f"{expense.expense_id}: {expense.label} {format_money(expense.amount_cents)} "
                     f"{action}{f' ({reason})' if reason else ''}"
                 ),
             )

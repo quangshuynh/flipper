@@ -17,6 +17,7 @@ from enum import StrEnum
 from fractions import Fraction
 
 from deals.comparables import STALE_AFTER_DAYS, ComparableCondition, ComparableType
+from inventory.amounts import format_money
 
 METHOD_VERSION = 1  # raise this when the same observations would produce a different estimate
 
@@ -270,10 +271,11 @@ def _within(part: int, total: int, days: int) -> str:
 def _judge_spread(summary: PriceSummary) -> _Finding:
     low, high = _range(summary)
     whole = summary.lower_quartile_cents is None
-    span = f"{'They run' if whole else 'The middle half runs'} from {_usd(low)} to {_usd(high)}"
+    subject = "They run" if whole else "The middle half runs"
+    span = f"{subject} from {format_money(low)} to {format_money(high)}"
     # Multiplying instead of dividing also gives the right answer for a median of zero.
     if (high - low) * 100 > WIDE_SPREAD_PERCENT * summary.median_cents:
-        limit = f"{WIDE_SPREAD_PERCENT}% of the {_usd(summary.median_cents)} median"
+        limit = f"{WIDE_SPREAD_PERCENT}% of the {format_money(summary.median_cents)} median"
         return _Finding(1, f"Sold prices disagree. {span}, a gap of more than {limit}.")
     return _Finding(0, f"Sold prices agree. {span}.")
 
@@ -307,8 +309,8 @@ def _limitations(
     weak_spots = (
         (
             sum(row.adjusted_cents == 0 for row in sold),
-            "counts as $0.00. Check that this is right.",
-            "count as $0.00. Check that this is right.",
+            "counts as USD 0.00. Check that this is right.",
+            "count as USD 0.00. Check that this is right.",
         ),
         (
             sum(condition is not None and row.condition is not condition for row in sold),
@@ -355,10 +357,6 @@ def _require_whole(name: str, value: int, *, minimum: int | None = None) -> None
 
 def _half_up(cents: Fraction) -> int:
     return math.floor(cents + Fraction(1, 2))
-
-
-def _usd(cents: int) -> str:
-    return f"${cents // 100:,}.{cents % 100:02d}"
 
 
 def _counted(count: int, noun: str) -> str:

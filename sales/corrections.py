@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_usd, parse_day, parse_usd
+from inventory.amounts import clean_text, format_money, parse_day, parse_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import record_event
 
@@ -227,7 +227,7 @@ class SaleCorrections:
                 # an item is already in stock, so only a sold one moves.
                 status = store.return_to_stock(connection, item)
             refund = (
-                f"refund {format_usd(facts.refund_cents)}"
+                f"refund {format_money(facts.refund_cents)}"
                 if facts.refund_cents is not None
                 else "refund not recorded yet"
             )
@@ -426,4 +426,4 @@ def _status_change(before: str, after: str) -> dict[str, tuple[str, str]] | None
 
 
 def _money(amount: Decimal) -> str:
-    return format_usd(int(amount.scaleb(2).to_integral_value()))
+    return format_money(int(amount.scaleb(2).to_integral_value()))

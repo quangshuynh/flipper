@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_usd, parse_day, required_usd
+from inventory.amounts import clean_text, format_money, parse_day, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import changed_fields, record_event
 from marketplace.channels import channel_label
@@ -157,7 +157,7 @@ def _require_no_other_accepted(connection: sqlite3.Connection, offer: OfferRecor
 
 
 def _of(offer: OfferRecord) -> str:
-    return f"offer of {format_usd(offer.amount_cents)}"
+    return f"offer of {format_money(offer.amount_cents)}"
 
 
 class Offers:
@@ -223,8 +223,8 @@ class Offers:
                 kind="offer_received",
                 subject_id=offer_id,
                 summary=(
-                    f"{offer_id}: offer of {format_usd(cents)} on {channel_label(key)} received on "
-                    f"{day}{f' for {listing.listing_id}' if listing is not None else ''}"
+                    f"{offer_id}: offer of {format_money(cents)} on {channel_label(key)} received"
+                    f" on {day}{f' for {listing.listing_id}' if listing is not None else ''}"
                 ),
             )
             return _offer_in(connection, offer_id)
@@ -245,7 +245,7 @@ class Offers:
                 connection,
                 offer,
                 kind="offer_countered",
-                summary=f"{_of(offer)} countered with {format_usd(cents)} on {day}",
+                summary=f"{_of(offer)} countered with {format_money(cents)} on {day}",
                 status="countered",
                 counter_cents=cents,
                 decided_on=day,
@@ -272,7 +272,7 @@ class Offers:
             if status == "accepted":
                 _require_no_other_accepted(connection, offer)
                 if offer.counter_cents is not None:
-                    agreed = f" at {format_usd(offer.counter_cents)}"
+                    agreed = f" at {format_money(offer.counter_cents)}"
             return self._change(
                 connection,
                 offer,

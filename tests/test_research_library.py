@@ -456,12 +456,12 @@ def test_the_item_history_never_calls_an_asking_price_a_sale(store, comparables)
     comparables.remove("M000002")
     history = events(store)
     assert [(event.kind, event.subject_id, event.summary) for event in history] == [
-        ("comparable_added", "M000001", "M000001: sold price $300.00 added"),
+        ("comparable_added", "M000001", "M000001: sold price USD 300.00 added"),
         ("comparable_added", "M000002", "M000002: asking price CAD 1,250.00 added"),
         (
             "comparable_edited",
             "M000001",
-            "M000001: edited price, condition, now sold price $310.00",
+            "M000001: edited price, condition, now sold price USD 310.00",
         ),
         ("comparable_edited", "M000002", "M000002: asking price CAD 1,250.00 excluded"),
         ("comparable_edited", "M000002", "M000002: asking price CAD 1,250.00 counted again"),
@@ -850,8 +850,8 @@ def test_the_owners_judgement_is_never_shown_as_an_estimate(store, comparables, 
     assert values.current("Q0001") == own
     assert values.history("Q0001") == [own, adopted]
     estimated, judged = events(store)[-2:]
-    assert estimated.summary == "Value estimated at $300.00 from 1 sold price, low confidence"
-    assert judged.summary == "Value set to $280.00 by your own judgement"
+    assert estimated.summary == "Value estimated at USD 300.00 from 1 sold price, low confidence"
+    assert judged.summary == "Value set to USD 280.00 by your own judgement"
     assert (estimated.kind, judged.kind) == ("value_recorded", "value_recorded")
     assert judged.changes == {
         "value_cents": (300_00, 280_00),

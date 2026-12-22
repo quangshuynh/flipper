@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
-from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
+from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
 from research.estimate import METHOD_VERSION, Confidence, MarketEstimate
@@ -169,7 +169,7 @@ class ItemValues:
                 note=text,
                 valued_on=day,
                 summary=(
-                    f"Value estimated at {format_usd(estimate.value_cents)} from {sales} sold "
+                    f"Value estimated at {format_money(estimate.value_cents)} from {sales} sold "
                     f"{'price' if sales == 1 else 'prices'}, {estimate.confidence} confidence"
                 ),
             )
@@ -205,7 +205,7 @@ class ItemValues:
                 evidence={},
                 note=text,
                 valued_on=day,
-                summary=f"Value set to {format_usd(value_cents)} by your own judgement",
+                summary=f"Value set to {format_money(value_cents)} by your own judgement",
             )
 
     def current(self, inventory_id: str) -> ValueRecord | None:

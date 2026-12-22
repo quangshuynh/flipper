@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from inventory.amounts import (
     clean_text,
     format_percent,
-    format_usd,
+    format_money,
     parse_day,
     parse_percent,
     parse_url,
@@ -107,9 +107,9 @@ def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> st
     if schedule.percent_bps:
         parts.append(f"{format_percent(schedule.percent_bps)} % of {charged_on}")
     if schedule.fixed_cents:
-        parts.append(f"{format_usd(schedule.fixed_cents)} per order")
+        parts.append(f"{format_money(schedule.fixed_cents)} per order")
     if schedule.minimum_cents:
-        parts.append(f"at least {format_usd(schedule.minimum_cents)}")
+        parts.append(f"at least {format_money(schedule.minimum_cents)}")
     if schedule.promoted_bps:
         parts.append(f"{format_percent(schedule.promoted_bps)} % promotion on {charged_on}")
     if schedule.payment_percent_bps:
@@ -118,7 +118,7 @@ def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> st
             "the buyer pays"
         )
     if schedule.payment_fixed_cents:
-        parts.append(f"{format_usd(schedule.payment_fixed_cents)} payment processing")
+        parts.append(f"{format_money(schedule.payment_fixed_cents)} payment processing")
     if not parts:
         return "No fees"
     if schedule.depends_on_sales_tax:

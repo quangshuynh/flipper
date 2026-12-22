@@ -294,7 +294,7 @@ def test_a_fee_credit_does_not_make_unknown_fees_known(store):
 def test_a_refund_cannot_exceed_what_is_left_of_the_sale(store):
     sale = ManualSales(store).record("Q0001", LOCAL)
     store.add_sale_cost(sale.sale_id, category="refund", amount=Decimal("20"))
-    with pytest.raises(InventoryValidationError, match=r"more than the \$400.00"):
+    with pytest.raises(InventoryValidationError, match=r"more than the USD 400.00"):
         SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 40001))
     assert store.get("Q0001").status == "sold"
     assert SaleCorrections(store).list_returns() == []

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
+from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
 from marketplace.channels import channel_key, channel_label
@@ -168,7 +168,7 @@ class ManualSales:
                 kind="sale_recorded",
                 subject_id=sale_id,
                 summary=(
-                    f"Sale {sale_id} recorded: {format_usd(facts.gross_cents)} on "
+                    f"Sale {sale_id} recorded: {format_money(facts.gross_cents)} on "
                     f"{facts.marketplace}, sold {facts.sold_on}"
                 ),
                 changes={"status": (item["status"], "sold")},

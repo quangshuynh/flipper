@@ -181,7 +181,7 @@ def test_an_item_is_listed_from_its_first_listing_until_its_last_one_ends(store,
         ),
     ]
     assert events(store)[3].summary == (
-        "L000001: eBay price changed from $240.00 to $229.99 on 2026-11-15"
+        "L000001: eBay price changed from USD 240.00 to USD 229.99 on 2026-11-15"
     )
 
 

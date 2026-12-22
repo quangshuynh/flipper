@@ -33,7 +33,7 @@ from deals.comparables import (
 from deals.models import Money, SourceIdentity
 from inventory.amounts import (
     clean_text,
-    format_usd,
+    format_money,
     parse_day,
     parse_percent,
     parse_usd,
@@ -275,10 +275,7 @@ def _counted(count: int, kind: ComparableType) -> str:
 
 def _describe(item: ComparableInput) -> str:
     """Name the amount by its kind, so nobody can take an asking price for a sale."""
-    amount = format_usd(item.price_cents)
-    if item.currency != USD:
-        amount = f"{item.currency} {amount.removeprefix('$')}"
-    return f"{EVIDENCE_LABELS[item.evidence_type]} {amount}"
+    return f"{EVIDENCE_LABELS[item.evidence_type]} {format_money(item.price_cents, item.currency)}"
 
 
 def _columns(item: ComparableInput) -> dict[str, Scalar]:

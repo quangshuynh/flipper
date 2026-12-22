@@ -124,11 +124,11 @@ def parse_url(value: str | None, label: str, *, limit: int = URL_MAX) -> str | N
     return url
 
 
-def format_usd(cents: int) -> str:
-    """Format exact cents for messages, for example ``$1,249.50``."""
+def format_money(cents: int, currency: str = "USD") -> str:
+    """Format exact hundredths the way the rest of the app does, for example ``USD 1,249.50``."""
     sign = "-" if cents < 0 else ""
-    dollars, remainder = divmod(abs(cents), 100)
-    return f"{sign}${dollars:,}.{remainder:02d}"
+    units, remainder = divmod(abs(cents), 100)
+    return f"{currency} {sign}{units:,}.{remainder:02d}"
 
 
 def format_percent(basis_points: int) -> str:

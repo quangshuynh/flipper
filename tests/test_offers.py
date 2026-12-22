@@ -142,9 +142,9 @@ def test_an_offer_is_countered_accepted_and_reopened_without_touching_the_item(s
         ),
     ]
     assert [event.summary for event in offer_events(store)][:3] == [
-        "O000001: offer of $230.00 on Facebook Marketplace received on 2026-11-08 for L000001",
-        "O000001: offer of $230.00 countered with $240.00 on 2026-11-09",
-        "O000001: offer of $230.00 accepted at $240.00 on 2026-11-10",
+        "O000001: offer of USD 230.00 on Facebook Marketplace received on 2026-11-08 for L000001",
+        "O000001: offer of USD 230.00 countered with USD 240.00 on 2026-11-09",
+        "O000001: offer of USD 230.00 accepted at USD 240.00 on 2026-11-10",
     ]
 
 
@@ -309,7 +309,7 @@ def test_a_counter_offer_noted_by_mistake_can_be_taken_back(store, offers):
 
     assert (reopened.status, reopened.counter_cents, reopened.decided_on) == ("open", None, None)
     assert offer_events(store)[-1].summary == (
-        "O000001: offer of $230.00 reopened, it was countered"
+        "O000001: offer of USD 230.00 reopened, it was countered"
     )
     # Without the counter-offer, a decision may be dated before it again.
     accepted = offers.decide("O000001", "accepted", decided_on="2026-11-09")
