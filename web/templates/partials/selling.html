@@ -19,3 +19,16 @@
 <div class="receipt-total"><dt>{{ 'Loss' if is_loss else 'Profit' }}{% if unknown_costs and outcome.profit_cents %}, at {{ 'least' if is_loss else 'most' }}{% endif %}</dt><dd>{% if outcome.profit_cents is none %}{{ v.unknown() }}{% else %}{{ outcome.profit_cents|abs|cents }}{% endif %}</dd></div>
 </dl>
 {% endmacro %}
+
+{# What the lines above leave open, with the page where it can be entered. ``fees`` names fees that
+   are not the ones planned for the item, and ``is_pricing`` is for the pricing page itself. #}
+{% macro estimate_notes(outcome, plan, page, fees='', is_pricing=false) %}
+{% if outcome.roi is not none %}<p>{{ outcome.roi|percent }} of what it cost you.</p>{% endif %}
+{% set missing = outcome.estimate.missing %}
+{% if missing or plan.cost_cents is none %}<p>Still needed for the profit: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
+{%- set needs_fees = fees and 'selling fees' in missing %}
+{%- set has_link = needs_fees or (missing and not is_pricing) %}
+{%- if needs_fees %} <a href="/settings/fees">Add fees</a>{% elif has_link %} <a href="{{ page }}/pricing">Open pricing</a>{% endif %}
+{%- if plan.cost_cents is none %} {{ 'and ' if has_link }}<a href="{{ page }}/costs">{{ 'enter' if has_link else 'Enter' }} what you paid</a>{% endif %}</p>{% endif %}
+{% if plan.unknown_costs and plan.cost_cents is not none %}<p>Not counted, because unknown: {{ plan.unknown_costs|join(', ') }}. The profit is lower if there was any. <a href="{{ page }}/costs">Enter what you paid</a></p>{% endif %}
+{% endmacro %}

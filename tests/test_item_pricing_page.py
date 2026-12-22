@@ -189,13 +189,13 @@ def test_prices_on_other_marketplaces_use_the_fees_of_those_marketplaces(browser
 
     rows = _ladder(page)
     # 2.99 % of what the buyer pays, and the 10.00 for shipping.
-    offer = f"Offer on r/hardwareswap, {TODAY} With the fees of {paypal.name}"
+    offer = f"Offer on r/hardwareswap, {TODAY} With your “{paypal.name}” fees"
     assert rows[offer][1:3] == ["USD 87.01", "USD 7.01"]
-    assert rows[f"You ask on r/hardwareswap With the fees of {paypal.name}"][1] == "USD 125.81"
+    assert rows[f"You ask on r/hardwareswap With your “{paypal.name}” fees"][1] == "USD 125.81"
     # Nothing is known about Mercari, so nothing is claimed.
     unknown = rows["You ask on Mercari No fees are set up for Mercari"]
     assert unknown == ["USD 145.00", "Unknown", "Unknown", "Unknown"]
-    assert "You ask on eBay" in rows and "With the fees of" not in _receipt(page)
+    assert "You ask on eBay" in rows and "With your" not in _receipt(page)
 
 
 def test_the_receipt_says_when_the_fees_of_its_marketplace_are_missing(browser, store):

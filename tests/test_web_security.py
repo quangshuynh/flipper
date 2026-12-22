@@ -98,6 +98,21 @@ EXPECTED_ROUTES = {
     ("GET", "/inventory/{inventory_id}/listing"): READ,
     ("POST", "/inventory/{inventory_id}/listing"): MUTATION,
     ("POST", "/inventory/{inventory_id}/listing/flaws"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/selling"): READ,
+    ("POST", "/inventory/{inventory_id}/not-listed"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/listings/{listing_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/price"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/end"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/reopen"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/offers/{offer_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/counter"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/answer"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/reopen"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/sale"): MUTATION,
     ("GET", "/sales"): READ,
     ("GET", "/sales/{sale_id}"): READ,
     ("POST", "/sales/{sale_id}/accounting"): MUTATION,
@@ -157,6 +172,8 @@ SAMPLE_PARAMETERS = {
     "profile_id": "1",
     "cost_id": "C000001",
     "return_id": "R000001",
+    "listing_id": "L000001",
+    "offer_id": "O000001",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
@@ -184,6 +201,43 @@ SAMPLE_FORMS = {
     "/inventory/{inventory_id}/pricing": {"asking_price": "1.00", "minimum_offer": "0.01"},
     "/inventory/{inventory_id}/listing": {"platform": "ebay", "title": "Injected"},
     "/inventory/{inventory_id}/listing/flaws": {"platform": "ebay", "flaws": "Injected"},
+    "/inventory/{inventory_id}/listings": {
+        "marketplace": "eBay",
+        "asking_price": "1.00",
+        "listed_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/listings/{listing_id}": {"listed_on": "2026-09-01"},
+    "/inventory/{inventory_id}/listings/{listing_id}/price": {
+        "price": "1.00",
+        "effective_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/listings/{listing_id}/end": {
+        "reason": "ended",
+        "ended_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers": {
+        "marketplace": "eBay",
+        "amount": "1.00",
+        "received_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}": {
+        "amount": "1.00",
+        "received_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}/counter": {
+        "amount": "1.00",
+        "decided_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}/answer": {
+        "status": "accepted",
+        "decided_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/sale": {
+        "marketplace": "eBay",
+        "price": "1.00",
+        "buyer_shipping": "0",
+        "sold_on": "2026-09-01",
+    },
     "/settings/fees": {
         "name": "Injected",
         "platform": "ebay",

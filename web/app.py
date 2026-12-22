@@ -101,6 +101,7 @@ from web.routes import (
     pricing,
     research,
     sales,
+    selling,
 )
 
 load_dotenv(ROOT / ".env")
@@ -124,6 +125,7 @@ for pages in (
     research,
     pricing,
     listing_text,
+    selling,
     sales,
     fees,
     data,

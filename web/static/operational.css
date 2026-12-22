@@ -138,6 +138,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .field-hint{margin:0;max-width:68ch}
 .check-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:.55rem 1rem}
 .checklist{display:grid;gap:.3rem;margin:.5rem 0 0;padding-left:1.2rem;max-width:72ch}
+.checklist+.detail-list{margin-top:.9rem}
 .form-actions.centered{justify-content:center}
 .narrow{max-width:980px}
 .category-form,.inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:.9rem}
@@ -182,13 +183,20 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt .receipt-sum dt{color:var(--ink);font-weight:750}
 .receipt .receipt-total{margin-top:.3rem;border-top:var(--stroke) solid var(--line)}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
-.receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display);white-space:nowrap}
+.receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
+.receipt :is(.receipt-sum,.receipt-total) dd{white-space:nowrap}
 .receipt.is-void dl{opacity:.65}
 .receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
 .receipt>details{margin-top:.9rem}
 .receipt>details>.form{margin-top:.8rem}
-.field-row.is-tight{grid-template-columns:1fr 1fr}
+.field-row.is-tight{grid-template-columns:1fr 1fr;align-items:end}
+/* Listings and offers beside the form that records the sale. On narrow screens the sale comes last. */
+.selling{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:1rem;align-items:start;margin-bottom:1rem}
+.selling>.panel{margin:0}
+.stack>.panel>details{margin-top:.6rem;padding-top:.7rem;border-top:1px solid var(--line-soft)}
+.stack>.panel>details>.form{margin-top:.8rem}
+.ledger .card-actions{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
 
 /* Every price that matters, from the lowest to the highest, with what it would leave */
 .table-wrap table.ladder{min-width:0}
@@ -278,9 +286,9 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .changes del{color:var(--muted)}.changes ins{font-weight:700;text-decoration:none}
 /* On a phone each row of a long list becomes a block of its own, so that nothing hides sideways */
 @media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows :is(th,td),.table-wrap .table-rows tbody :is(th,td):first-child{position:static;display:block;max-width:none;padding:0;border:0;background:none;box-shadow:none}.table-rows tbody :is(th,td):first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;font-weight:400}.ladder tr{padding:.85rem .75rem}.ladder tr.is-main{border-radius:var(--radius-xs);background:var(--sky)}}
-@media(max-width:1100px){.posting{grid-template:"text" "side" "rest"/minmax(0,1fr)}.with-receipt{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
+@media(max-width:1100px){.posting{grid-template:"text" "side" "rest"/minmax(0,1fr)}.with-receipt,.selling{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
 @media(max-width:900px){.item-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto;overflow:visible}.item-tabs a{justify-content:center;min-height:44px;padding:.35rem .3rem;border-radius:var(--radius-xs);font-size:.86rem;line-height:1.2;text-align:center;white-space:normal}}
-@media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger.prices li{align-items:start;flex-direction:column}}
+@media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger li:has(>.card-actions){align-items:start;flex-direction:column}.ledger .card-actions{justify-content:flex-start}}
 @media(max-width:520px){.item-header h1{max-width:none}.figures{grid-template-columns:1fr 1fr}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
 @media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}.dash-hero,.dash-money{grid-template-columns:1fr}}

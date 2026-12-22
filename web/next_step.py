@@ -43,6 +43,14 @@ def next_step(
 ) -> NextStep:
     """Work out the next step from what is recorded, without guessing at anything else."""
     page = f"/inventory/{record.inventory_id}"
+    active = [listing for listing in listings if listing.active]
+    if active and record.status in ("sold", "archived"):
+        places = " and ".join(listing.label for listing in active)
+        return NextStep(
+            f"This item is {record.status}, but still listed on {places}. End what is online "
+            "there, before somebody buys it.",
+            (("End the listing" if len(active) == 1 else "End the listings", f"{page}/selling"),),
+        )
     if record.status == "sold":
         return _after_sale(record, sale)
     if record.status == "archived":
@@ -50,7 +58,6 @@ def next_step(
 
     waiting = [offer for offer in offers if offer.undecided]
     accepted = next((offer for offer in offers if offer.agreed_cents is not None), None)
-    active = [listing for listing in listings if listing.active]
     record_sale = ("Record the sale", f"{page}/selling#record-sale")
     if accepted is not None:
         return NextStep(

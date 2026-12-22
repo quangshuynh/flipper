@@ -10,10 +10,7 @@
 {% if ladder.main %}<h2 id="receipt-title">At {{ ladder.main.outcome.price_cents|cents }}</h2>
 <p>{{ ladder.main.label }}. An estimate, not a result.{% if ladder.main.fees %} {{ ladder.main.fees }}.{% endif %}</p>
 {{ s.estimate_lines(ladder.main.outcome, plan.cost_cents, plan.unknown_costs) }}
-{% if ladder.main.outcome.roi is not none %}<p>{{ ladder.main.outcome.roi|percent }} of what it cost you.</p>{% endif %}
-{% set main_needs = ladder.main.outcome.estimate.missing + (() if plan.cost_cents is not none else ('what you paid',)) %}
-{% if main_needs %}<p>Still needed for the profit: {{ main_needs|join(', ') }}.{% if ladder.main.fees and 'selling fees' in main_needs %} <a href="/settings/fees">Add fees</a>{% endif %}</p>{% endif %}
-{% if plan.unknown_costs and plan.cost_cents is not none %}<p>Not counted, because unknown: {{ plan.unknown_costs|join(', ') }}. The profit is lower if there was any. <a href="{{ page }}/costs">Enter what you paid</a></p>{% endif %}
+{{ s.estimate_notes(ladder.main.outcome, plan, page, ladder.main.fees, is_pricing=true) }}
 {% elif in_stock %}<h2 id="receipt-title">What you would keep</h2><p>Enter an asking price to see fees, shipping, and profit line by line.</p>
 {% else %}<h2 id="receipt-title">No price was planned</h2><p>Nothing was entered here before it left your stock.</p>{% endif %}
 </section>

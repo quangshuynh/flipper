@@ -99,7 +99,7 @@ def whose_fees(plan: PricingPlan, platform: str) -> str:
     """Name the fees behind a result that does not use the ones planned for the item."""
     if plan.profile is None:
         return f"No fees are set up for {channel_label(platform)}"
-    return f"With the fees of {plan.profile.name}"
+    return f"With your “{plan.profile.name}” fees"
 
 
 def expected_fees(
