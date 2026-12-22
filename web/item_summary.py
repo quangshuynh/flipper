@@ -121,10 +121,12 @@ def _would_earn(plan: PricingPlan, price: int | None, page: str) -> Figure:
     if outcome.profit_cents is None:
         needs = plan.missing or ("what you paid",)
         return Figure("You would earn", "", f"Needs {', '.join(needs)}", path, "Not known yet")
+    loses = outcome.profit_cents < 0
     note = "Estimated, after fees and shipping"
     if plan.unknown_costs:
-        note = f"At most. Still unknown: {', '.join(plan.unknown_costs)}"
-    if outcome.profit_cents < 0:
+        limit = "At least" if loses else "At most"
+        note = f"{limit}. Still unknown: {', '.join(plan.unknown_costs)}"
+    if loses:
         return Figure(
             "You would lose", format_money(-outcome.profit_cents), note, path, tone="loss"
         )
@@ -184,7 +186,10 @@ def _archived(record: InventoryRecord, page: str) -> tuple[Figure, ...]:
     )
     if record.archive_reason not in WRITE_OFF_REASONS:
         return (left,)
-    lost = record.cost_basis.recorded
-    if lost is None:
-        return left, Figure("You lost", "", "Needs what you paid", f"{page}/costs", "Unknown")
-    return left, Figure("You lost", money(lost), "What it had cost", f"{page}/costs", tone="loss")
+    basis = record.cost_basis
+    path = f"{page}/costs"
+    if basis.recorded is None:
+        return left, Figure("You lost", "", "Needs what you paid", path, "Unknown")
+    unknown = ", ".join(basis.missing)
+    note = f"At least. Still unknown: {unknown}" if unknown else "What it had cost"
+    return left, Figure("You lost", money(basis.recorded), note, path, tone="loss")

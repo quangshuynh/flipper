@@ -241,6 +241,26 @@ def test_a_price_below_cost_is_worded_as_a_loss(store):
     )
     lose = _figure(store, "You would lose")
     assert (lose.amount, lose.tone) == ("USD 60.00", "loss")
+    assert lose.note == "Estimated, after fees and shipping"
+
+    # What is still unknown can only make a loss bigger.
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="560", all_in=False, tax="", shipping="0")
+    )
+    assert _figure(store, "You would lose").note == "At least. Still unknown: purchase tax"
+
+
+def test_what_was_lost_with_an_item_is_at_least_its_known_cost(store):
+    _add(store)
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="560", all_in=False, tax="", shipping="0")
+    )
+    archive_item(store, "Q0001", reason="lost")
+    lost = _figure(store, "You lost")
+    assert (lost.amount, lost.note) == ("USD 560.00", "At least. Still unknown: purchase tax")
+
+    CostLedger(store).set_purchase_costs("Q0001", parse_purchase_costs(price="560", all_in=True))
+    assert _figure(store, "You lost").note == "What it had cost"
 
 
 def test_an_old_value_asks_to_be_checked_again(store):
