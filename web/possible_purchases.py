@@ -37,12 +37,16 @@ class PossiblePurchase:
 
     @property
     def summary(self) -> str:
-        """Where it is and in what condition, for example "eBay, Boston, used and tested"."""
-        fields = self.prospect.fields
-        where = (PROSPECT_SOURCES[fields["source"]], fields["location_text"])
-        condition = _CONDITIONS[fields["condition"]]
-        known = () if fields["condition"] == "unknown" else (condition[0].lower() + condition[1:],)
-        return ", ".join(part for part in (*where, *known) if part)
+        return where_and_condition(self.prospect)
+
+
+def where_and_condition(prospect: ProspectRecord) -> str:
+    """For example "eBay, Boston, open box"."""
+    fields = prospect.fields
+    where = (PROSPECT_SOURCES[fields["source"]], fields["location_text"])
+    condition = _CONDITIONS[fields["condition"]]
+    known = () if fields["condition"] == "unknown" else (condition[0].lower() + condition[1:],)
+    return ", ".join(part for part in (*where, *known) if part)
 
 
 def possible_purchases(store: InventoryStore, *, as_of: date) -> list[PossiblePurchase]:

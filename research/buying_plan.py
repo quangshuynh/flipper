@@ -66,7 +66,7 @@ PURCHASE_TAX = "tax on the purchase"
 TRIP_COST = "cost of the trip"
 OTHER_BUYING_COSTS = "other buying costs"
 SHIPPING_TO_YOU = "shipping to you"
-_AMOUNTS = {
+AMOUNT_NAMES = {
     "expected_resale": EXPECTED_PRICE,
     "selling_fees": "selling fees",
     "outbound_shipping": "your shipping cost",
@@ -320,7 +320,9 @@ def _count(value: str | None, label: str) -> str:
 def parse_buying(fields: Mapping[str, str], *, currency: str) -> BuyingInputs:
     """Read a submitted form. A blank is unknown, and a known zero has to be typed."""
     assumptions = {
-        **{name: _plain(parse_usd(fields.get(name), label)) for name, label in _AMOUNTS.items()},
+        **{
+            name: _plain(parse_usd(fields.get(name), label)) for name, label in AMOUNT_NAMES.items()
+        },
         **{name: _number(fields.get(name), label) for name, label in _NUMBERS.items()},
         **{name: _count(fields.get(name), label) for name, label in _COUNTS.items()},
     }

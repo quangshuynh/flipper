@@ -560,37 +560,6 @@ def test_the_search_form_appears_once_the_keys_are_set(browser, store, monkeypat
     assert "Flipper contacts eBay only when you submit the search." in text
 
 
-def test_a_comparison_starts_from_what_was_saved_and_changes_nothing(browser, store):
-    first, second = _watch(browser), _watch(browser, title="Another SSD", base_price="500")
-    _press(browser, f"{first}/plan", **PLAN)
-    keys = [("opportunity_key", "manual:P0001"), ("opportunity_key", "manual:P0002")]
-    page = browser.get("/deals/compare", params=keys)
-    text = _text(page)
-    assert "Landed cost USD 626.00" in text
-    assert "Expected net profit USD 29.56" in text
-    assert "Landed cost Unknown" in text  # nothing was assumed for the other one
-    assert f'href="{first}"' in page.text and f'href="{second}"' in page.text
-
-    changed = browser.get(
-        "/deals/compare", params=[*keys, ("d1_travel_cost", "0"), ("d1_tax", "0")]
-    )
-    assert "Landed cost Unknown" in _text(changed)
-    complete = [("d1_travel_cost", "0"), ("d1_tax", "0"), ("d1_other_acquisition_cost", "0")]
-    changed = browser.get("/deals/compare", params=[*keys, *complete])
-    assert "Landed cost USD 500.00" in _text(changed)
-    assert "Landed cost USD 626.00" in _text(changed)
-    assert not BuyingPlans(store).get("P0002").is_saved
-
-
-def test_a_comparison_says_which_one_is_missing(browser, store):
-    _watch(browser)
-    keys = [("opportunity_key", "manual:P0001"), ("opportunity_key", "manual:P0077")]
-    page = browser.get("/deals/compare", params=keys)
-    assert page.status_code == 200
-    assert "P0077 There is no such possible purchase" in _text(page)
-    assert "Samsung 9100 PRO 4TB" in _text(page)
-
-
 def test_an_item_that_was_not_researched_says_nothing_about_it(browser, store):
     _add(store, "Ryzen 7 7700X", paid="165")
     assert "Researched as" not in _text(browser.get("/inventory/Q0001"))

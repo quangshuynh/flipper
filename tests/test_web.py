@@ -1281,8 +1281,25 @@ def test_comparison_bounds_duplicates_refetch_and_independent_assumptions(monkey
     assert "USD 35.00" in compared.text and "USD 75.00" in compared.text
     assert "USD 10.00" in compared.text and "USD 20.00" in compared.text
     assert "USD 0.01" not in compared.text
-    assert 'aria-label="Deal comparison"' in compared.text
+    assert 'aria-label="Deals side by side"' in compared.text
     assert store.list() == []
+
+
+def test_a_comparison_reads_the_amounts_for_an_ebay_listing_like_any_other(monkeypatch, tmp_path):
+    client, _ = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_app, "_discovery", _ComparisonDiscovery)
+    listings = [("item_id", "v1|10|0"), ("item_id", "v1|20|0")]
+    for value, message in (
+        ("abc", "tax on the purchase must be a dollar amount such as 249.99"),
+        ("1.005", "tax on the purchase"),
+        ("-1", "tax on the purchase"),
+    ):
+        compared = client.get("/deals/compare", params=[*listings, ("d0_tax", value)])
+        assert compared.status_code == 200
+        assert f"Camera 10: {message}" in compared.text
+        assert f'name="d0_tax" value="{value}"' in compared.text
+    compared = client.get("/deals/compare", params=[*listings, ("d0_tax", " $1,234.5 ")])
+    assert 'name="d0_tax" value="1234.50"' in compared.text
 
 
 def test_comparison_isolates_disappeared_upstream_item(monkeypatch, tmp_path):
@@ -1300,7 +1317,8 @@ def test_comparison_isolates_disappeared_upstream_item(monkeypatch, tmp_path):
         params=[("item_id", "v1|10|0"), ("item_id", "v1|gone|0")],
     )
     assert response.status_code == 200
-    assert "upstream item is unavailable" in response.text
+    assert "eBay did not return the listing v1|gone|0." in response.text
+    assert "Camera 10" in response.text
 
 
 def test_comparable_add_edit_remove_prg_and_no_url_fetch(monkeypatch, tmp_path):
@@ -1381,8 +1399,10 @@ def test_comparable_validation_cross_origin_and_independent_comparison(monkeypat
     assert rejected.status_code == 403
     assert unsafe.status_code == added.status_code == 303
     assert "source+URL+must+be+an+HTTPS" in unsafe.headers["location"]
-    assert compared.text.count("median USD 75.00") == 1
-    assert "Comps do not establish sell-through or duration" in compared.text
+    assert compared.text.count(">USD 75.00</span>") == 1 and "1 sold" in compared.text
+    assert "says nothing about how long yours will take" in compared.text
+    assert "Only worked out for the possible purchases that you added." in compared.text
+    assert "Listings on eBay are looked up again every time." in compared.text
     assert "winner" not in compared.text.lower()
 
 
@@ -1412,7 +1432,7 @@ def test_a_possible_purchase_is_compared_with_a_live_listing(monkeypatch, tmp_pa
             ("d0_round_trip_minutes", "50"),
         ],
     )
-    assert "Estate Sale" in compared.text and "eBay" in compared.text
+    assert "Estate sale, used, not tested" in compared.text and "eBay" in compared.text
     # 24 miles at 24 miles per gallon and 4.00 a gallon, and 2.00 for the rest.
     assert "24 miles" in compared.text and "USD 6.00" in compared.text
     assert "50 minutes" in compared.text

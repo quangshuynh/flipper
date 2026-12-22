@@ -148,7 +148,7 @@ def test_card_presentations_project_authoritative_results_without_rescoring():
     card = present_deal_score(unavailable)
     assert not card.available
     assert card.value is None
-    assert card.unavailable_reason == "Needs sold comps"
+    assert card.unavailable_reason == "Needs sold prices"
 
     available = score("50", "250", [245, 248, 250, 252, 255])
     frozen = present_frozen_deal_score(
@@ -174,7 +174,7 @@ def test_card_presentations_project_authoritative_results_without_rescoring():
     [
         (
             ("sold comparable evidence in the asking-price currency is unavailable",),
-            "Needs sold comps",
+            "Needs sold prices",
         ),
         (("modeled economics are incomplete",), "Needs assumptions"),
         (("landed cost and expected net proceeds are required",), "Needs cost estimate"),

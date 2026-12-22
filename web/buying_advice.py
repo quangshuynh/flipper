@@ -27,7 +27,7 @@ def buying_advice(plan: BuyingPlan) -> BuyingAdvice:
     has_target = plan.limit is not None
     limit = plan.limit if has_target else plan.break_even
     if limit.missing:
-        needs = _listed(
+        needs = listed(
             [name if name.startswith("your ") else f"the {name}" for name in limit.missing]
         )
         if is_over:
@@ -59,7 +59,7 @@ def _target(plan: BuyingPlan) -> str:
         wanted.append(format_money(plan.inputs.target_profit_cents, plan.currency))
     if plan.inputs.target_roi_bps is not None:
         wanted.append(f"{format_percent(plan.inputs.target_roi_bps)}% of what it costs")
-    return f"at least {_listed(wanted)}"
+    return f"at least {listed(wanted)}"
 
 
 def _compared(plan: BuyingPlan, limit_cents: int, is_over: bool) -> str:
@@ -71,7 +71,7 @@ def _compared(plan: BuyingPlan, limit_cents: int, is_over: bool) -> str:
     return f"The seller {asks} {amount} {'more' if difference > 0 else 'less'}."
 
 
-def _listed(names: Sequence[str]) -> str:
+def listed(names: Sequence[str]) -> str:
     """Join names the way a sentence does, for example ``fees, shipping and tax``."""
     *most, last = names
     return f"{', '.join(most)} and {last}" if most else last

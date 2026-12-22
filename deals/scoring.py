@@ -77,7 +77,7 @@ def _concise_unavailable_reason(reasons: tuple[str, ...]) -> str | None:
     if len(categories) != 1:
         return "Needs evaluation" if categories else None
     return {
-        "sold_comps": "Needs sold comps",
+        "sold_comps": "Needs sold prices",
         "asking_price": "Needs asking price",
         "cost": "Needs cost estimate",
         "assumptions": "Needs assumptions",

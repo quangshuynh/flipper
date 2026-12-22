@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import mimetypes
+import re
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from uuid import uuid4
 from urllib.parse import urlencode
 
@@ -32,7 +34,6 @@ from deals.comparables import (
 from deals.ebay import EBAY_CATEGORY_MAP, normalize_ebay_item, normalize_search_results
 from deals.listing_state import ListingResearchMode
 from deals.outcomes import build_decision_outcome
-from deals.evaluation import ComparisonResult, compare
 from deals.models import CostComponent, DealOpportunity, Money as DealMoney, SourceIdentity
 from deals.research import EphemeralResearchStore
 from deals.snapshots import SnapshotPayloadError
@@ -55,7 +56,7 @@ from inventory.store import (
 )
 from reports.csv_export import EXPORTS, ExportError
 from research.buying_plan import BuyingPlans
-from research.evidence import Comparables, evidence_set
+from research.evidence import Comparables
 from research.links import search_links
 from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
@@ -70,6 +71,13 @@ from web.context import (
     render as _render,
     templates,
     today as _today,
+)
+from web.deal_comparison import (
+    Candidate,
+    differences,
+    from_listing,
+    from_plan,
+    side_by_side,
 )
 from web.passwords import verify_password
 from web.possible_purchases import possible_purchases
@@ -215,36 +223,18 @@ def _ebay_listing(item_id: str) -> tuple[DealOpportunity, CostComponent]:
     )
 
 
-@dataclass(frozen=True)
-class _Deal:
-    """What a source says about one deal, what was found out about it, and what is assumed."""
-
-    path: str
-    opportunity: DealOpportunity
-    shipping: CostComponent
-    evidence: ComparableEvidenceSet
-    assumptions: Mapping[str, str] = field(default_factory=dict)  # those the owner has saved
-
-
-def _deal(request: Request, key: str) -> _Deal:
-    """Look up a deal to compare: a possible purchase in the database, or a listing on eBay."""
+def _deal(request: Request, key: str) -> Callable[..., Candidate]:
+    """Look up a deal to compare. What it returns works the deal out, also with other values."""
     kind, _, identity = key.partition(":")
     if kind == "manual":
         store = _store()
         plan = BuyingPlans(store).get(identity)
-        source = plan.prospect.opportunity()
         records = Comparables(store).list(plan.prospect.prospect_id)
-        return _Deal(
-            f"/deals/opportunities/{plan.prospect.prospect_id}",
-            source.opportunity,
-            source.inbound_shipping,
-            evidence_set(records, as_of=_today()),
-            plan.deal_values,
-        )
+        return partial(from_plan, plan, records, as_of=_today())
     if kind == "ebay":
         found = research_store.evidence_set(_research_session(request), key, as_of=_today())
-        return _Deal(f"/deals/ebay/{identity}", *_ebay_listing(identity), found)
-    raise LookupError("opportunity was not found")
+        return partial(from_listing, f"/deals/ebay/{identity}", *_ebay_listing(identity), found)
+    raise LookupError("no such kind of deal")
 
 
 def _comparable_from_fields(fields: dict[str, str], category: DealCategory) -> Comparable:
@@ -548,99 +538,65 @@ def deal_detail(request: Request, item_id: str):
 
 @app.get("/deals/compare", response_class=HTMLResponse)
 def deal_compare(request: Request):
+    query = request.query_params
+    # Links from before possible purchases were stored name only eBay items.
+    keys = query.getlist("opportunity_key") or [
+        _research_key(item_id) for item_id in query.getlist("item_id")
+    ]
+
+    def page(status_code: int = 200, **context):
+        return _render(
+            request,
+            "deal_compare.html",
+            section="deals",
+            title="Compare deals",
+            status_code=status_code,
+            **context,
+        )
+
     if len(request.url.query) > 5_000:
-        return _render(
-            request,
-            "deal_compare.html",
-            section="deals",
-            title="Compare deals",
-            entries=(),
-            comparisons=(),
-            pareto=(),
-            error="Comparison state is too large.",
-            status_code=400,
-        )
-    keys = request.query_params.getlist("opportunity_key")
-    if not keys:  # Preserve existing eBay-only links.
-        keys = [_research_key(item_id) for item_id in request.query_params.getlist("item_id")]
-    unique_ids = list(dict.fromkeys(keys))
-    error = None
-    if len(unique_ids) != len(keys):
-        error = "Choose each opportunity only once."
-    elif not 2 <= len(unique_ids) <= 4:
-        error = "Choose between 2 and 4 opportunities to compare."
-    if error:
-        return _render(
-            request,
-            "deal_compare.html",
-            section="deals",
-            title="Compare deals",
-            entries=(),
-            comparisons=(),
-            pareto=(),
-            error=error,
-            status_code=400,
-        )
-    entries = []
-    for index, opportunity_key in enumerate(unique_ids):
-        prefix = f"d{index}_"
+        return page(400, error="These are more changes than one address can hold.")
+    if len(set(keys)) != len(keys):
+        return page(400, error="Choose each of them only once.")
+    if not 2 <= len(keys) <= 4:
+        return page(400, error="Choose two to four of them to compare.")
+    candidates, columns, problems = [], [], []
+    for index, key in enumerate(keys):
+        number = key.partition(":")[2]
         try:
-            deal = _deal(request, opportunity_key)
-            # The saved assumptions count until some are entered for this comparison.
-            values = dict(deal.assumptions)
-            if any(name.startswith(prefix) for name in request.query_params):
-                values = {
-                    name: request.query_params.get(prefix + name, "") for name in ASSUMPTION_NAMES
-                }
-            evaluation, trip = analyze_deal(deal.opportunity, deal.shipping, values)
-            entries.append(
-                {
-                    "item_id": opportunity_key,
-                    "opportunity_key": opportunity_key,
-                    "path": deal.path,
-                    "opportunity": deal.opportunity,
-                    "shipping": deal.shipping,
-                    "evaluation": evaluation,
-                    "trip": trip,
-                    "evidence": deal.evidence,
-                    "deal_score": score_deal(deal.opportunity, evaluation, deal.evidence),
-                    "sold_summaries": deal.evidence.summaries(ComparableType.SOLD),
-                    "active_summaries": deal.evidence.summaries(ComparableType.ACTIVE_ASKING),
-                    "values": values,
-                    "index": index,
-                    "error": None,
-                }
+            work_out = _deal(request, key)
+            candidate = work_out()
+        except LookupError:
+            problems.append(f"There is no possible purchase {number}.")
+            continue
+        except (EbayDiscoveryError, ValueError):
+            problems.append(
+                f"eBay did not return the listing {number}. It may have ended, or eBay cannot be "
+                "reached right now."
             )
-        except (EbayDiscoveryError, LookupError, ValueError):
-            entries.append(
-                {
-                    "item_id": opportunity_key,
-                    "opportunity_key": opportunity_key,
-                    "index": index,
-                    "error": "Unavailable",
-                }
-            )
-    valid = [entry for entry in entries if not entry["error"]]
-    comparisons = []
-    dominated: set[str] = set()
-    for left_index, left in enumerate(valid):
-        for right in valid[left_index + 1 :]:
-            result = compare(left["evaluation"], right["evaluation"])
-            comparisons.append((left, right, result))
-            if result.result is ComparisonResult.LEFT_DOMINATES:
-                dominated.add(right["item_id"])
-            elif result.result is ComparisonResult.RIGHT_DOMINATES:
-                dominated.add(left["item_id"])
-    pareto = tuple(entry["item_id"] for entry in valid if entry["item_id"] not in dominated)
-    return _render(
-        request,
-        "deal_compare.html",
-        section="deals",
-        title="Compare deals",
-        entries=entries,
-        comparisons=comparisons,
-        pareto=pareto,
-        error=None,
+            continue
+        fields = candidate.fields
+        prefix = f"d{index}_"
+        if any(name.startswith(prefix) for name in query):
+            fields = {name: query.get(prefix + name, "") for name in ASSUMPTION_NAMES}
+            try:
+                candidate = work_out(fields)
+                fields = candidate.fields
+            except ValueError as exc:
+                problems.append(
+                    f"{candidate.title}: {exc}. Its saved assumptions count until that is "
+                    "corrected."
+                )
+        candidates.append(candidate)
+        columns.append((index, key, candidate, fields))
+    return page(
+        columns=columns,
+        rows=side_by_side(candidates),
+        differences=differences(candidates),
+        problems=problems,
+        is_changed=any(re.match(r"d\d_", name) for name in query),
+        saved_address="/deals/compare?" + urlencode([("opportunity_key", key) for key in keys]),
+        asks_ebay=any(key.startswith("ebay:") for key in keys),
     )
 
 

@@ -85,6 +85,19 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .search-area .panel-head{align-items:center}
 .search-area .panel-head h2{margin:0}
 .table-wrap .purchases{min-width:640px}.table-wrap .outcome-table{min-width:0}
+/* Deals side by side: one column each, so the same question reads straight across */
+.comparison{table-layout:fixed}
+.comparison thead th{padding-block:1rem;vertical-align:top}
+.comparison thead th:first-child{width:11.5rem}
+.comparison thead small{display:block;margin-top:.3rem;color:var(--ink-2);font-size:.82rem;font-weight:500;letter-spacing:0;line-height:1.4;text-transform:none}
+.comparison thead a{font-size:.98rem;font-weight:800;letter-spacing:0;line-height:1.3;text-transform:none}
+.comparison tbody th{max-width:none;font-weight:600;white-space:normal}
+.comparison td{font-variant-numeric:tabular-nums;font-weight:700;vertical-align:top}
+.comparison td small{font-weight:500}
+.versus{padding:.75rem 0;border-top:1px solid var(--line-soft)}
+.versus p{margin:.15rem 0}
+.versus-forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:.4rem 1.5rem;align-items:start;margin:1rem 0}
+.versus-forms .field-row.is-tight{align-items:start}
 .compare-box{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .table-actions{align-items:center;margin:-.2rem 0 1rem}
 .deal-search{display:grid;grid-template-columns:2fr repeat(5,1fr) auto;gap:.7rem;align-items:end;padding:1rem;margin-bottom:1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
