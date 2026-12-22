@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from deals.comparables import ComparableCondition, ComparableEvidenceSet
 from deals.economics import calculate_economics
 from deals.evaluation import DealEvaluation
 from deals.models import (
@@ -21,6 +22,7 @@ from deals.models import (
     RiskFactor,
     TimeToSale,
 )
+from deals.scoring import DealScore, calculate_deal_score
 from deals.travel import TripEstimate, trip_from_values
 
 TRIP_NAMES = (
@@ -146,6 +148,18 @@ def _category_match(opportunity: DealOpportunity) -> EvidenceLevel | None:
     if opportunity.category_provenance.kind is ProvenanceKind.SOURCE_API:
         return EvidenceLevel.WEAK
     return None
+
+
+def score_deal(
+    opportunity: DealOpportunity, evaluation: DealEvaluation, evidence: ComparableEvidenceSet
+) -> DealScore:
+    """Score one evaluated deal. A condition that nobody stated is not a known one."""
+    return calculate_deal_score(
+        asking_price=opportunity.base_price,
+        economics=evaluation.economics,
+        evidence=evidence,
+        condition_known=opportunity.condition not in (None, "", ComparableCondition.UNKNOWN.value),
+    )
 
 
 def assumption_components(values: Mapping[str, str], currency: str) -> dict[str, CostComponent]:

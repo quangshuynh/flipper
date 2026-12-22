@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acquisition import acquire_opportunity
-from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components
+from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components, score_deal
 from deals.categories import DealCategory, normalize_category
 from deals.comparables import (
     Comparable,
@@ -39,7 +39,6 @@ from deals.models import Money as DealMoney, SourceIdentity
 from deals.research import EphemeralResearchStore
 from deals.snapshots import SnapshotPayloadError, build_snapshot_payload
 from deals.scoring import (
-    calculate_deal_score,
     present_deal_score,
     present_frozen_deal_score,
 )
@@ -256,12 +255,7 @@ def _render_deal_detail(
     session_id = _research_session(request)
     research_rows = research_store.list(session_id, key)
     evidence = ComparableEvidenceSet(tuple(row.comparable for row in research_rows), as_of=_today())
-    deal_score = calculate_deal_score(
-        asking_price=opportunity.base_price,
-        economics=evaluation.economics,
-        evidence=evidence,
-        condition_known=bool(opportunity.condition),
-    )
+    deal_score = score_deal(opportunity, evaluation, evidence)
     return _render(
         request,
         "deal_detail.html",
@@ -602,14 +596,7 @@ def deals_page(
         if presentation is None:
             evaluation, _ = analyze_deal(opportunity, shipping, {})
             evidence = research_store.evidence_set(_research_session(request), key, as_of=_today())
-            presentation = present_deal_score(
-                calculate_deal_score(
-                    asking_price=opportunity.base_price,
-                    economics=evaluation.economics,
-                    evidence=evidence,
-                    condition_known=bool(opportunity.condition),
-                )
-            )
+            presentation = present_deal_score(score_deal(opportunity, evaluation, evidence))
         card_scores[key] = presentation
     preserved = {
         "q": q,
@@ -813,12 +800,7 @@ def deal_compare(request: Request):
                     "evaluation": evaluation,
                     "trip": trip,
                     "evidence": evidence,
-                    "deal_score": calculate_deal_score(
-                        asking_price=opportunity.base_price,
-                        economics=evaluation.economics,
-                        evidence=evidence,
-                        condition_known=bool(opportunity.condition),
-                    ),
+                    "deal_score": score_deal(opportunity, evaluation, evidence),
                     "sold_summaries": evidence.summaries(ComparableType.SOLD),
                     "active_summaries": evidence.summaries(ComparableType.ACTIVE_ASKING),
                     "values": values,
@@ -915,12 +897,7 @@ async def _save_snapshot(request: Request, opportunity_key: str):
             evaluation=evaluation,
             trip=trip,
             evidence=evidence,
-            deal_score=calculate_deal_score(
-                asking_price=opportunity.base_price,
-                economics=evaluation.economics,
-                evidence=evidence,
-                condition_known=bool(opportunity.condition),
-            ),
+            deal_score=score_deal(opportunity, evaluation, evidence),
         )
         snapshot = _store().save_research_snapshot(
             opportunity_identity=opportunity_key,

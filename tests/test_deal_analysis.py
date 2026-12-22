@@ -1,12 +1,14 @@
 """One deal worked out from typed assumptions."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components
-from deals.manual import create_manual_opportunity
-from deals.models import AmountStatus
+from deals.analysis import ASSUMPTION_NAMES, analyze_deal, assumption_components, score_deal
+from deals.comparables import Comparable, ComparableCondition, ComparableEvidenceSet, ComparableType
+from deals.manual import MANUAL_CONDITIONS, create_manual_opportunity
+from deals.models import AmountStatus, Money
 
 OPPORTUNITY = {
     "source": "facebook-marketplace",
@@ -83,3 +85,29 @@ def test_every_assumption_is_read():
                 _analyze(**(full | {name: "7"}))
         else:
             assert _analyze(**(full | {name: "7"})) != whole, name
+
+
+@pytest.mark.parametrize("condition", sorted(MANUAL_CONDITIONS))
+def test_a_condition_nobody_stated_does_not_strengthen_the_score(condition):
+    """An unknown condition once counted as a known one, because the word itself is not blank."""
+    manual = create_manual_opportunity(OPPORTUNITY | {"condition": condition})
+    evaluation, _ = analyze_deal(
+        manual.opportunity, manual.inbound_shipping, ASSUMPTIONS | {"travel_cost": "0"}
+    )
+    sold = tuple(
+        Comparable(
+            ComparableType.SOLD,
+            "Own research",
+            Money.of(price),
+            date(2026, 12, 20),
+            ComparableCondition.USED_TESTED,
+            date(2026, 12, 18),
+        )
+        for price in ("690", "700", "710")
+    )
+    score = score_deal(
+        manual.opportunity, evaluation, ComparableEvidenceSet(sold, as_of=date(2026, 12, 22))
+    )
+    assert score.available
+    says_unknown = any("condition is unknown" in text.lower() for text in score.confidence_reasons)
+    assert says_unknown is (condition == "unknown")
