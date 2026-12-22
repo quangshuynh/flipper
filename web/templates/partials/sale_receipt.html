@@ -18,6 +18,7 @@
 </dl>
 {% if row.sale.voided %}<p>A voided sale has no result.</p>
 {% elif currency != 'USD' %}<p>No currency conversion: this sale was paid in {{ currency }} and the item in USD, so there is no profit to show.</p>
+{% elif row.awaits_refund %}<p>It came back, so the result depends on the refund. <a href="/sales/{{ row.sale.sale_id }}?edit_accounting=true#accounting">Enter the refund</a></p>
 {% elif not row.economics %}<p>The profit needs what you paid for the item. <a href="/inventory/{{ row.sale.inventory_id }}/costs">Enter what you paid</a></p>
 {% elif row.sale.returned %}<p>The item came back, so what it cost you is not counted here. It counts when you sell it again.</p>
 {% elif row.profit_state == 'realized' %}<p>Every cost is confirmed, so this result is final.</p>{% endif %}

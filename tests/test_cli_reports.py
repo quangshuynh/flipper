@@ -59,18 +59,17 @@ def test_the_summary_adds_up_one_kind_of_result_at_a_time(busy):
         "    Item costs: USD 10.00\n"
         "    Selling costs: USD 10.00\n"
         "    Profit: USD 15.00, a margin of 42.9%\n"
-        "  Provisional: 2 sales, some cost is still unknown\n"
-        "    Revenue: USD 135.00\n"
+        "  Provisional: 1 sale, some cost is still unknown\n"
+        "    Revenue: USD 45.00\n"
         "    Item costs: USD 21.00 so far\n"
         "    Selling costs: USD 4.50 so far\n"
-        "    Profit: at most USD 109.50, a margin of at most 81.1%\n"
-        "  Without a result: 1 sale, the purchase price is unknown\n"
-        "    Revenue: USD 60.00\n"
+        "    Profit: at most USD 19.50, a margin of at most 43.3%\n"
+        "  Without a result: 2 sales, the purchase price or the refund is unknown\n"
+        "    Revenue: USD 150.00\n"
         "    Item costs: unknown\n"
-        "    Selling costs: USD 0.00\n"
+        "    Selling costs: unknown\n"
         "  Returned: 1 sale, counted in the revenue. A refund is a selling cost.\n"
-        "  Refund unknown, so the provisional profit still includes what the buyer paid:\n"
-        "    S000004\n"
+        "  No result until the refund is entered: S000004\n"
         "  Days until sold: 38 on average, 38 median (2 sales)\n"
     )
 
@@ -88,7 +87,7 @@ def test_what_came_back_is_named_beside_what_selling_cost(fan):
         "  Returned: 1 sale, "
     ) in fan("reports summary")
     assert "\n  selling costs: USD 105.00 | realized loss: USD 5.00 | " in fan("reports sales")
-    assert "Refund unknown" not in fan("reports summary") + fan("reports monthly")
+    assert "the refund" not in fan("reports summary") + fan("reports monthly")
 
 
 def test_the_summary_of_some_days_says_that_the_stock_is_that_of_today(busy):
@@ -164,8 +163,7 @@ def test_every_sale_is_listed_with_what_it_earned(busy):
         "Sales Report since 2026-12-13\n"
         "S000004 | Q0004 | Local sale | 2026-12-13 | revenue: USD 90.00 | "
         "item cost: not counted, it came back\n"
-        "  selling costs: unknown | provisional profit: at most USD 90.00 | "
-        "margin: at most 100.0%\n"
+        "  selling costs: unknown | profit: unknown until the refund is entered\n"
         "  still unknown: marketplace fees, shipping you paid, refunds, other costs and\n"
         "    credits\n"
     )
@@ -191,12 +189,17 @@ def test_every_item_is_listed_and_the_ones_without_a_date_are_counted(busy):
 
 
 def test_the_months_name_a_return_whose_refund_is_unknown(busy):
-    named = (
-        "Refund unknown, so the provisional profit still includes what the buyer paid:\n  S000004\n"
+    months = busy("reports monthly")
+    assert (
+        "| provisional profit: at most USD 19.50 (1 sale) | profit: unknown (2 sales) |" in months
     )
-    assert busy("reports monthly").endswith(named)
+    assert months.endswith("No result until the refund is entered: S000004\n")
     busy("sales costs S000004 --refund 90")
-    assert "Refund unknown" not in busy("reports monthly")
+    months = busy("reports monthly")
+    assert (
+        "| provisional profit: at most USD 19.50 (2 sales) | profit: unknown (1 sale) |" in months
+    )
+    assert "the refund" not in months
 
 
 def test_the_months_name_a_loss_whose_cost_is_not_complete(fan):

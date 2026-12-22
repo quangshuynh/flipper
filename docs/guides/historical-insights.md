@@ -13,8 +13,9 @@ does not rank anything, recommend a purchase, or predict a result.
 | **Unrealized** | The value of what is in stock compared with what it cost, before selling costs | A difference that nobody has paid yet |
 
 The three are never added up. What is unknown is left out, counted, and named, and it never counts
-as zero. A zero that you entered is a known amount. Other currencies are listed but never
-converted, so a sale in euros of an item that cost US dollars has no result.
+as zero. A zero that you entered is a known amount. A sale has no result at all while the purchase
+price of the item is unknown, or the refund when it came back. Other currencies are listed but never
+converted, so a sale in euros of an item that cost US dollars has none either.
 
 ## In stock today
 

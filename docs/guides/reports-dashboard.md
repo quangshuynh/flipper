@@ -44,8 +44,9 @@ checks as the dashboard, so a number and its list always agree.
   least*. They are never added to the realized ones. An item that was lost or thrown away counts
   here too, while a part of what it cost you is unknown.
 
-A sale without any result is named as well. That happens when the item has no purchase price or
-the sale was in another currency, because Flipper does not convert currencies.
+A sale without any result is named as well. That happens when the item has no purchase price, when
+it came back and the refund is unknown, or when the sale was in another currency, because Flipper
+does not convert currencies.
 [Insights](historical-insights.md) shows the same results month by month.
 
 ## Reports on the command line

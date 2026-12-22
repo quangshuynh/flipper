@@ -60,7 +60,7 @@ A result is **realized** when nothing about it is open any more:
 Until then it is **provisional**. The page names what is missing and takes you there with **Enter
 selling costs** or **Enter what you paid**. The list of sales shows such a profit as "at most",
 because a cost that is still missing can only lower it. When the purchase price itself is unknown,
-there is no profit at all.
+there is no profit at all. The same goes for a sale that came back while you do not know the refund.
 
 [Reports](reports-dashboard.md) keep the two apart. A provisional profit is never added to what you
 have realized.
@@ -93,7 +93,9 @@ earned.
 **The buyer sent it back.** **Record a return** asks for the day, the refund, the fees you got back,
 and the return shipping you paid. The item is in stock again at its full cost. What the sale cost
 you, such as fees that were not returned and two shipping labels, stays in your books as a loss. You
-can sell the item again, and **Cancel return** takes everything back if it did not happen.
+can leave the refund blank and enter it later. Until then the sale has no result, because what the
+buyer paid may have to go back. You can sell the item again, and **Cancel return** takes everything
+back if it did not happen.
 
 **The sale never happened.** **Void this sale** takes it out of every total and puts the item back
 in stock. It stays readable under the list of sales, and **Restore this sale** brings it back.

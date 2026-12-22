@@ -407,9 +407,9 @@ class SaleCorrections:
     ) -> frozenset[str]:
         """Decide which categories are still fully known after the return.
 
-        A return can change fees and shipping again, so a category that was reviewed stays
-        reviewed only if the return's own amount for it is known too. The refund is reviewed once
-        it is entered, or if it was already recorded and reviewed before.
+        A return can change all three again, so a category that was reviewed stays reviewed only
+        if the return's own amount for it is known too. The refund is reviewed once it is entered.
+        Left open, it stays reviewed only if the buyer already had the whole payment back.
         """
         reviewed = set(before)
         if facts.fee_credit_cents is None:
@@ -418,7 +418,7 @@ class SaleCorrections:
             reviewed.discard("shipping")
         if facts.refund_cents is not None:
             reviewed.add("refunds")
-        elif self._recorded(connection, sale, "refund") is None:
+        elif (self._recorded(connection, sale, "refund") or Decimal(0)) < sale.gross_amount:
             reviewed.discard("refunds")
         return frozenset(reviewed)
 

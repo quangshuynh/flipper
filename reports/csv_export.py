@@ -277,6 +277,8 @@ def _profit_status(row: SaleReportRow) -> str:
         return "unavailable: non-USD sale; currency conversion is not supported"
     if row.cost_basis.purchase_price is None:
         return "unavailable: acquisition cost unknown"
+    if row.awaits_refund:
+        return "unavailable: refund unknown"
     return "unavailable"
 
 

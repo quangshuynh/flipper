@@ -70,7 +70,8 @@ class SaleReportRow:
     """One sale with what it earned.
 
     ``cost_basis`` is what the item cost, or zero for a returned sale: the item came back and its
-    cost counts again when it is finally sold.
+    cost counts again when it is finally sold. ``economics`` is missing when there is nothing to
+    say yet: without a purchase price, in another currency, or while a return awaits its refund.
     """
 
     sale: SaleRecord
@@ -83,6 +84,7 @@ class SaleReportRow:
     missing_categories: tuple[str, ...]
     days_held: int | None
     cost_basis: CostBasis
+    awaits_refund: bool  # the item came back, and it is open how much of the payment goes back
 
     @property
     def profit_state(self) -> ProfitState:
@@ -156,7 +158,8 @@ class SalesTotals:
     selling_costs: Decimal
     selling_costs_known: bool
     credits: Decimal
-    profit: Decimal | None  # None when a cost is missing altogether or in another currency
+    profit: Decimal | None  # None when no sale of this kind has a result
+    not_entered: tuple[str, ...]  # what a result cannot do without: a purchase price, a refund
 
     @property
     def margin(self) -> Decimal | None:
@@ -317,6 +320,27 @@ def _reconciliation_state(
     return state, missing
 
 
+def _awaits_refund(
+    sale: SaleRecord, components: list[SaleCostRecord], missing_categories: tuple[str, ...]
+) -> bool:
+    """Whether the item came back and more of the payment may still have to go back.
+
+    The refund decides such a result. Any other unknown cost only takes a part of a profit, but
+    without this one the payment would look like something that was earned.
+    """
+    if not sale.returned or "refunds" not in missing_categories:
+        return False
+    refunded = sum(
+        (
+            component.amount if component.effect == "reduce" else -component.amount
+            for component in components
+            if component.category == "refund"
+        ),
+        Decimal(0),
+    )
+    return refunded < sale.gross_amount
+
+
 def _sale_economics(
     basis: CostBasis, sale: SaleRecord, components: list[SaleCostRecord]
 ) -> SaleEconomics | None:
@@ -394,7 +418,8 @@ def sales_report(
             acquisition_cost = None
         elif acquisition_cost is not None:
             acquisition_cost += basis.purchase_price
-        economics = _sale_economics(basis, sale, components)
+        awaits_refund = _awaits_refund(sale, components, missing)
+        economics = None if awaits_refund else _sale_economics(basis, sale, components)
         margin = None
         if economics is not None:
             other_item_costs += economics.additional_cost + economics.sourcing_travel_cost
@@ -418,6 +443,7 @@ def sales_report(
             missing_categories=missing,
             days_held=days_held,
             cost_basis=basis,
+            awaits_refund=awaits_refund,
         )
         rows.append(row)
         if economics is not None:
@@ -462,6 +488,11 @@ def sales_totals(rows: Iterable[SaleReportRow]) -> tuple[SalesTotals, ...]:
 def _totals(currency: str, state: ProfitState, rows: list[SaleReportRow]) -> SalesTotals:
     item_costs = [row.cost_basis.recorded for row in rows]
     profits = [row.economics.recorded_profit for row in rows if row.economics is not None]
+    not_entered = []
+    if None in item_costs:
+        not_entered.append("purchase price")
+    if any(row.awaits_refund for row in rows):
+        not_entered.append("refund")
     return SalesTotals(
         currency=currency,
         state=state,
@@ -473,6 +504,7 @@ def _totals(currency: str, state: ProfitState, rows: list[SaleReportRow]) -> Sal
         selling_costs_known=not any(row.missing_categories for row in rows),
         credits=sum((row.increasing_credits for row in rows), Decimal(0)),
         profit=sum(profits, Decimal(0)) if profits else None,
+        not_entered=tuple(not_entered),
     )
 
 

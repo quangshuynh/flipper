@@ -9,6 +9,7 @@ from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore, SaleCostValidationError, SaleImportError
 from reports.csv_export import export_sales_csv
+from reports.records_check import check_records
 from reports.service import (
     ProfitState,
     historical_insights,
@@ -26,6 +27,7 @@ from sales.recording import (
     ManualSales,
     SaleFacts,
     SellingCosts,
+    add_selling_costs,
     facts_of,
     parse_sale_facts,
     parse_selling_costs,
@@ -279,6 +281,46 @@ def test_a_full_return_costs_only_what_was_really_lost(store):
     assert insights.median_realized_profit_usd is None
     assert stock.active_capital_usd == Decimal("300")
     assert stock.rows[0].linked_sale_id is None
+
+
+def test_a_return_has_no_result_until_its_refund_is_known(store):
+    known = SellingCosts(5976, 1485, True, refund_cents=1500)  # it kept a scratch at first
+    sale = ManualSales(store).record("Q0001", SHIPPED, known)
+    SaleCorrections(store).record_return(
+        sale.sale_id, ReturnFacts("2026-11-28", None, 5936, 1610, "Then it stopped working")
+    )
+
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert (row.awaits_refund, row.unknown_costs) == (True, ("refunds",))
+    assert (row.profit_state, row.economics, row.margin) == (ProfitState.UNAVAILABLE, None, None)
+    # The check of the books works this out on its own, and the export gives the reason.
+    assert check_records(store).problems == ()
+    assert ",unavailable: refund unknown," in export_sales_csv(store).decode()
+
+    add_selling_costs(store, sale.sale_id, SellingCosts(refund_cents=42000))
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert (row.awaits_refund, row.realized_profit) == (False, Decimal("-31.35"))
+    assert check_records(store).problems == ()
+
+
+@pytest.mark.parametrize("last_part, state", [("419.99", "unavailable"), ("420", "provisional")])
+def test_a_refund_of_the_whole_payment_settles_a_return_without_a_review(store, last_part, state):
+    """An imported refund is not reviewed, but there is nothing left that could be paid back."""
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, False, 1500))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", None, 5936, 1610))
+    store.add_sale_cost(sale.sale_id, category="refund", amount=Decimal(last_part))
+
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert (row.profit_state, row.awaits_refund) == (ProfitState(state), state == "unavailable")
+    assert check_records(store).problems == ()
+
+
+def test_a_return_does_not_ask_for_a_refund_that_was_paid_in_full_before(store):
+    known = SellingCosts(5976, 1485, True, refund_cents=43500)
+    sale = ManualSales(store).record("Q0001", SHIPPED, known)
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", None, 5936, 1610))
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert (row.unknown_costs, row.realized_profit) == ((), Decimal("-31.35"))
 
 
 def item_day(text):

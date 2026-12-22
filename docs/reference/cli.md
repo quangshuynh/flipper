@@ -260,8 +260,9 @@ as *at least*, because a missing cost can only make it worse. `sales costs` ente
 now. What you leave out stays unknown, and `--nothing-else` says that there was no refund and no
 other cost. When you know everything at once, `sales record` takes the same options.
 
-`sales return` keeps the sale and what it lost, and puts the item back in stock.
-`sales cancel-return` takes that back:
+`sales return` keeps the sale and what it lost, and puts the item back in stock. Without
+`--refund` the sale has no result until you enter it with `sales costs`. `sales cancel-return` takes
+a return back:
 
 ```bash
 python main.py sales return S000001 --refund 247 --fee-credit 36.28 --return-shipping 0 --reason "arrived damaged"

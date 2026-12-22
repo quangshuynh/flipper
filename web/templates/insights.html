@@ -85,7 +85,7 @@
 <td class="nowrap" data-label="Buyers paid">{{ line.gross|money(line.currency) }}</td>
 <td data-label="Items cost">{{ v.partly(line.item_costs_usd, line.item_costs_known) }}</td>
 <td data-label="Selling costs">{{ v.partly(line.selling_costs, line.selling_costs_known, line.currency) }}{% if line.credits %}<small>{{ line.credits|money(line.currency) }} credited back</small>{% endif %}</td>
-<td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else 'no purchase price' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ at_most(line.profit) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
+<td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else line.not_entered|join(' or ') ~ ' not entered' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ at_most(line.profit) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
 <td data-label="Margin">{% if line.margin is not none %}{{ line.margin|percent }}{% if line.state == 'provisional' %}<small>{{ 'at most' if line.margin >= 0 else 'or lower' }}</small>{% endif %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 <p class="muted">What an item cost includes the tax, shipping, repairs, and trips recorded for it.{% if sold.returned_count %} A sale that came back is counted here with what its buyer paid, and the refund is one of its selling costs.{% endif %}</p></section>
 

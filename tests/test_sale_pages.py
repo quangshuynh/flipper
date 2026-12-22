@@ -671,6 +671,20 @@ def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
     assert "error_message=" in twice.headers["location"]
 
 
+def test_a_return_without_its_refund_asks_for_it_and_shows_no_profit(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    returned = _press(browser, "/sales/S000001/return", returned_on="2026-05-28", refund="")
+    page = _text(_follow(browser, returned))
+    assert "Profit Unavailable" in page and "provisional" not in page
+    assert "It came back, so the result depends on the refund. Enter the refund" in page
+    assert "The profit needs what you paid for the item." not in page
+    listed = _text(browser.get("/sales"))
+    assert "Not counted the item came back Unknown returned 3 costs unknown" in listed
+
+    _press(browser, "/sales/S000001/accounting", category="refunds", amount="205", action="record")
+    assert "Recorded loss (provisional) USD 35.77" in _text(browser.get("/sales/S000001"))
+
+
 def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):
     _sell(store, costs=ALL_KNOWN)
     page = _press(

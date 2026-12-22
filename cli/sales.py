@@ -119,7 +119,7 @@ def add_sale_commands(sales) -> None:
         "return",
         _return_sale,
         "record that a buyer sent an item back",
-        more="Amounts that you leave out stay unknown, and the result stays provisional.",
+        more="Amounts that you leave out stay unknown. There is no result without the refund.",
     )
     returned.add_argument("sale_id")
     returned.add_argument("--date", help=f"day it came back ({DATE})")
@@ -186,6 +186,8 @@ def result_text(row: SaleReportRow) -> str:
     """Say what a sale earned, and how far the amount can be trusted."""
     if row.sale.currency != "USD":
         return f"profit: {UNKNOWN}, because Flipper converts no currency"
+    if row.awaits_refund:
+        return f"profit: {UNKNOWN} until the refund is entered"
     if row.economics is None:
         return f"profit: {UNKNOWN}"
     return profit_text(row.profit_state, row.economics.recorded_profit)

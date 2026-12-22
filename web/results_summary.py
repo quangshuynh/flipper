@@ -231,7 +231,7 @@ def _left_out(result: MonthResult) -> list[str]:
     """What has no amount at all, so that no figure covers it."""
     notes = []
     if result.unavailable_count:
-        # It has no purchase price, or it was paid in another currency.
+        # Its purchase price or its refund is unknown, or it was paid in another currency.
         notes.append(f"{counted(result.unavailable_count, 'sale has', 'sales have')} no result")
     if result.written_off_unknown:
         items = counted(result.written_off_unknown, "item was", "items were")

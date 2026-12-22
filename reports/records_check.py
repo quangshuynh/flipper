@@ -342,9 +342,13 @@ def _counters(connection: sqlite3.Connection) -> list[Finding]:
 def _expected_sales(connection: sqlite3.Connection) -> dict[str, _Expected]:
     """Work out every sale from raw rows. Shares no code with the reports on purpose."""
     selling: dict[int, Fraction] = defaultdict(Fraction)
+    refunded: dict[int, Fraction] = defaultdict(Fraction)
     for row in connection.execute("SELECT * FROM sale_costs"):
         sign = 1 if row["effect"] == "reduce" else -1
-        selling[row["sale_internal_id"]] += sign * _exact(row["amount_minor"], row["amount_scale"])
+        amount = sign * _exact(row["amount_minor"], row["amount_scale"])
+        selling[row["sale_internal_id"]] += amount
+        if row["category"] == "refund":
+            refunded[row["sale_internal_id"]] += amount
     reviewed: dict[int, set[str]] = defaultdict(set)
     for row in connection.execute("SELECT * FROM sale_reconciliation_confirmations"):
         reviewed[row["sale_internal_id"]].add(row["category"])
@@ -361,12 +365,13 @@ def _expected_sales(connection: sqlite3.Connection) -> dict[str, _Expected]:
         cost, known = (
             (Fraction(0), True) if key in returned else owned[row["inventory_internal_id"]]
         )
-        if cost is None or row["currency"] != "USD":
+        revenue = _exact(row["gross_amount_minor"], row["gross_amount_scale"])
+        settled = key not in returned or "refunds" in reviewed[key] or refunded[key] >= revenue
+        if cost is None or row["currency"] != "USD" or not settled:
             state, profit = ProfitState.UNAVAILABLE, None
         else:
             final = known and reviewed[key] == _RECONCILED
             state = ProfitState.REALIZED if final else ProfitState.PROVISIONAL
-            revenue = _exact(row["gross_amount_minor"], row["gross_amount_scale"])
             profit = revenue - selling[key] - cost
         expected[row["sale_id"]] = _Expected(
             row["sale_id"], f"{utc_date(row['sold_at']):%Y-%m}", state, profit

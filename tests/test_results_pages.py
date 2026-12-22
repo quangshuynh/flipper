@@ -154,7 +154,7 @@ def test_nothing_that_is_unknown_is_shown_as_zero(browser, store):
     )
     assert _figures(insights)["Median profit"][0] == "Nothing final yet"
     assert _table(insights, 'id="money-title"') == [
-        "No result | 1 | USD 90.00 | Unknown | Unknown | Unknown no purchase price |"
+        "No result | 1 | USD 90.00 | Unknown | Unknown | Unknown purchase price not entered |"
     ]
 
 
@@ -277,6 +277,32 @@ def test_a_write_off_with_an_unknown_cost_is_provisional(browser, store):
     assert '<a href="/sales?state=unknown_costs" class="is-provisional">' in dashboard.text
     assert _table(insights, 'id="months-title"')[0].endswith(
         "| Nothing final | at most USD 10.00 from 1 sale and 1 write-off"
+    )
+
+
+def test_a_return_without_its_refund_is_no_profit(browser, store):
+    sale = sell(store, add(store, "A", "100"), "2026-12-04", 9000)
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-12-06"))
+    dashboard, insights = browser.get("/"), browser.get("/insights")
+
+    figures = _figures(dashboard)
+    assert figures["Provisional"][0] == "Nothing"
+    assert figures["Realized in total"] == (
+        "Nothing final yet",
+        "A result is final once every cost is known. 1 sale has no result",
+    )
+    assert _table(insights, 'id="months-title"') == [
+        "December 2026 so far | 1 sale came back | Nothing final 1 sale without a result |"
+    ]
+    assert _table(insights, 'id="money-title"') == [
+        "No result | 1 | USD 90.00 | USD 0.00 | Unknown | Unknown refund not entered |"
+    ]
+    # An unknown refund and an unknown purchase price share one line of the table.
+    unpriced = add(store, "B", "0")
+    CostLedger(store).set_purchase_costs(unpriced, PurchaseCosts(None))
+    sell(store, unpriced, "2026-12-05", 2000)
+    assert _table(browser.get("/insights"), 'id="money-title"')[0].endswith(
+        "| Unknown purchase price or refund not entered |"
     )
 
 

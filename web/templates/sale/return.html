@@ -12,7 +12,7 @@
 <div class="field-row">{{ f.money('return', 'fee_credit', 'Fees you got back', fields.get('fee_credit', ''), hint=((0 - fees.amount)|money(sale.currency) ~ ' of fees are recorded.') if fees.amount else 'No fees are recorded yet, so record them first if you got some back.') }}
 {{ f.money('return', 'return_shipping', 'Return shipping you paid', fields.get('return_shipping', ''), hint='0 if the buyer paid for it.') }}</div>
 {{ f.field('return', 'reason', 'Why', fields.get('reason', ''), hint='Do not store names or addresses of buyers.', maxlength=reason_max, optional=true) }}
-<p class="muted">Leave an amount blank when you do not know it yet, and enter 0 when there is none. Until everything is known, the loss is provisional.</p>
+<p class="muted">Leave an amount blank when you do not know it yet, and enter 0 when there is none. There is no result until the refund is known, and the loss stays provisional until everything is.</p>
 <div class="form-actions"><button type="submit">Record the return</button><a class="button secondary" href="{{ page }}">Cancel</a></div>
 </form>
 {% endblock %}

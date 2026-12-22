@@ -320,7 +320,7 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     assert item("sales return S000001 --reason broken") == (
         f"Recorded R000001 | S000001 | {TODAY}\n"
         "Refund: unknown\n"
-        "Provisional profit: at most USD 173.00\n"
+        "Profit: unknown until the refund is entered\n"
         f"{NOTHING_KNOWN}"
         "Q0001 is now acquired\n"
     )
@@ -328,7 +328,7 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     shown = item("sales show S000001")
     assert f"  Returned: R000001 | {TODAY} | broken\n" in shown
     assert "  Refunds: unknown\n" in shown
-    assert "\nProvisional profit: at most USD 173.00\n" in shown
+    assert "\nProfit: unknown until the refund is entered\n" in shown and "Margin" not in shown
     assert "Every cost is confirmed" not in shown
     assert "The item came back, so what it cost you is not counted here." in shown
 

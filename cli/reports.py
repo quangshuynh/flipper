@@ -192,7 +192,8 @@ def _print_total(totals: SalesTotals) -> None:
         case ProfitState.PROVISIONAL:
             print(f"  Provisional: {sales}, some cost is still unknown")
         case _ if currency == "USD":
-            print(f"  Without a result: {sales}, the purchase price is unknown")
+            unknown = " or the ".join(totals.not_entered)
+            print(f"  Without a result: {sales}, the {unknown} is unknown")
         case _:
             print(f"  Without a result: {sales} in {currency}, which Flipper does not convert")
     print(f"    Revenue: {dollars(totals.gross, currency)}")
@@ -209,21 +210,9 @@ def _print_total(totals: SalesTotals) -> None:
 
 
 def _print_unknown_refunds(rows: Sequence[SaleReportRow], *, indent: str = "") -> None:
-    """Name returned sales that count as if the buyer had got nothing back."""
-    waiting = [
-        row.sale.sale_id
-        for row in rows
-        if row.sale.returned
-        and "refunds" in row.missing_categories
-        and row.economics is not None
-        and "refund" not in row.economics.components_by_category
-    ]
-    if waiting:
-        print_wrapped(
-            "Refund unknown, so the provisional profit still includes what the buyer paid: "
-            + ", ".join(waiting),
-            indent=indent,
-        )
+    """Name the returned sales that have no result, because the refund decides it."""
+    if waiting := [row.sale.sale_id for row in rows if row.awaits_refund]:
+        print_wrapped("No result until the refund is entered: " + ", ".join(waiting), indent=indent)
 
 
 def _print_days_until_sold(
