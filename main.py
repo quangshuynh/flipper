@@ -75,6 +75,7 @@ from ebay.reconciliation import ReconciliationStatus, reconcile_ebay_orders, sum
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthError
 from inventory.attachments import AttachmentService
+from inventory.intake import parse_item_changes
 from inventory.store import (
     ATTACHMENT_CATEGORIES,
     VALID_STATUSES,
@@ -878,21 +879,21 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         if args.inventory_command == "update":
             fields = {
                 "title": args.title,
-                "source": args.source,
-                "acquired_at": args.acquired_at,
-                "acquisition_cost": args.acquisition_cost,
-                "quantity": args.quantity,
+                "source": None if args.source is None else typed(args.source),
+                "acquired_at": None if args.acquired_at is None else typed(args.acquired_at),
+                "quantity": None if args.quantity is None else str(args.quantity),
                 "notes": args.notes,
                 "marketplace": args.marketplace,
                 "marketplace_item_id": args.marketplace_item_id,
                 "marketplace_sku": args.marketplace_sku,
             }
-            named = {name: value for name, value in fields.items() if value is not None}
-            if not named:
+            if args.acquisition_cost is None and set(fields.values()) == {None}:
                 raise InventoryValidationError(NOTHING_TO_CHANGE)
-            for name in named.keys() & {"source", "acquired_at"}:
-                named[name] = typed(named[name]) or None
-            record = store.update(args.inventory_id, **named)
+            item = store.get(args.inventory_id)
+            changes = parse_item_changes(fields, item, now=store.now())
+            if args.acquisition_cost is not None:
+                changes["acquisition_cost"] = args.acquisition_cost
+            record = store.update(item.inventory_id, **changes)
             print(f"Updated inventory item {record.inventory_id}")
             print(
                 f"{record.status} | qty {record.quantity} | "

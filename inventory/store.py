@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
-from inventory.amounts import MAX_USD_CENTS, plain_number
+from inventory.amounts import MAX_USD_CENTS, clean_text, plain_number
 from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
@@ -2086,6 +2086,7 @@ class InventoryStore:
             raise SaleCostValidationError(
                 "external sale costs must be imported through their source integration"
             )
+        note = clean_text(note, "note", 500)
         with self.transaction() as connection:
             sale = self.sale_in(connection, sale_id)
             if sale.voided:
@@ -3174,9 +3175,7 @@ class InventoryStore:
                 raise SourcingTravelValidationError(
                     f"travel minutes must be at most {MAX_USD_CENTS // 100:,}"
                 )
-        cleaned_note = note.strip()
-        if len(cleaned_note) > 2000:
-            raise SourcingTravelValidationError("travel note is too long")
+        cleaned_note = clean_text(note, "travel note", 2000, multiline=True)
         if all(value is None for value in (miles, fuel, additional, minutes)) and not cleaned_note:
             raise SourcingTravelValidationError("record at least one actual travel fact")
         values = [part for pair in (miles, fuel, additional) for part in (pair or (None, None))]

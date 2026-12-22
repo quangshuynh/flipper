@@ -65,7 +65,8 @@ async def add_profile(request: Request):
     if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
         return earlier
     try:
-        profile = FeeProfiles(open_store()).create(parse_profile(fields))
+        store = open_store()
+        profile = FeeProfiles(store).create(parse_profile(fields, now=store.now()))
     except CORRECTABLE as exc:
         return _show(
             request, fields=fields, is_new=True, error_message=explain(exc), status_code=400
@@ -107,10 +108,11 @@ def profile_page(request: Request, profile_id: str):
 @router.post("/settings/fees/{profile_id}")
 async def save_profile(request: Request, profile_id: str):
     fields = await post_fields(request)
-    profiles = FeeProfiles(open_store())
+    store = open_store()
+    profiles = FeeProfiles(store)
     profile = _find(profiles, profile_id)
     try:
-        profile = profiles.update(profile.internal_id, parse_profile(fields))
+        profile = profiles.update(profile.internal_id, parse_profile(fields, now=store.now()))
     except CORRECTABLE as exc:
         return _show_profile(request, profile, fields, error_message=explain(exc), status_code=400)
     return redirect("/settings/fees", message=f"{profile.name} saved.")

@@ -18,7 +18,7 @@ from inventory.details import (
     warranty_state,
 )
 from inventory.events import ItemEventNotFoundError, ItemHistory
-from inventory.intake import add_item, parse_new_item, parse_quantity
+from inventory.intake import add_item, parse_item_changes, parse_new_item
 from inventory.store import (
     AttachmentNotFoundError,
     AttachmentValidationError,
@@ -392,22 +392,8 @@ async def edit_item(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    # A field that was not on the form is left alone.
-    given: dict[str, object] = {name: fields[name] for name in ("title", "notes") if name in fields}
-    # Blank means unknown for these, also when something was recorded before.
-    for name in (
-        "source",
-        "acquired_at",
-        "marketplace",
-        "marketplace_item_id",
-        "marketplace_sku",
-    ):
-        if name in fields:
-            given[name] = fields[name] or None
     try:
-        if "quantity" in fields:
-            given["quantity"] = parse_quantity(fields["quantity"])
-        store.update(record.inventory_id, **given)
+        store.update(record.inventory_id, **parse_item_changes(fields, record, now=store.now()))
     except CORRECTABLE as exc:
         return item_page(
             request,
@@ -426,8 +412,9 @@ async def inventory_notes_update(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
+    notes = {"notes": fields.get("notes", "")}
     try:
-        store.update(record.inventory_id, notes=fields.get("notes", ""))
+        store.update(record.inventory_id, **parse_item_changes(notes, record))
     except CORRECTABLE as exc:
         return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
     return redirect(f"/inventory/{record.inventory_id}", message="Notes saved.")

@@ -81,7 +81,8 @@ def parse_day(
     """Return a canonical ``YYYY-MM-DD`` date.
 
     With ``now`` (a UTC timestamp) a date in the future is rejected. One day of slack keeps "today"
-    valid for people whose local calendar is ahead of UTC.
+    valid for people whose local calendar is ahead of UTC. A year before 1900 is always a typing
+    mistake: the date field of a browser turns "26" into the year 26.
     """
     text = value.isoformat() if isinstance(value, date) else (value or "").strip()
     if not text:
@@ -94,6 +95,10 @@ def parse_day(
         raise InventoryValidationError(f"{label} must be a date such as 2026-09-01") from exc
     if parsed.isoformat() != text:
         raise InventoryValidationError(f"{label} must be a date such as 2026-09-01")
+    if parsed.year < 1900:
+        raise InventoryValidationError(
+            f"{label} is in the year {parsed.year}; enter all four digits of the year"
+        )
     if now is not None and parsed > date.fromisoformat(now[:10]) + timedelta(days=1):
         raise InventoryValidationError(f"{label} cannot be in the future")
     return text

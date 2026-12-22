@@ -8,6 +8,7 @@ from inventory.store import (
     CURRENT_SCHEMA_VERSION,
     InventoryNotFoundError,
     InventoryStore,
+    InventoryValidationError,
     SourcingTravelValidationError,
 )
 from reports.service import load_sale_row
@@ -90,6 +91,20 @@ def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, 
     store = InventoryStore(tmp_path / "inventory.db")
     record = store.set_sourcing_travel(_item(store).inventory_id, fuel_cost=typed)
     assert record.fuel_cost == Decimal(stored)
+
+
+def test_the_note_about_a_trip_is_checked_like_every_other_note(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    item = _item(store)
+    for note, message in (
+        ("bell\x07", "travel note contains characters that cannot be stored"),
+        ("x" * 2001, "travel note must be at most 2000 characters"),
+    ):
+        with pytest.raises(InventoryValidationError, match=message):
+            store.set_sourcing_travel(item.inventory_id, fuel_cost="4", note=note)
+    assert store.get_sourcing_travel(item.inventory_id) is None
+    record = store.set_sourcing_travel(item.inventory_id, fuel_cost="4", note=" one\r\ntwo ")
+    assert record.note == "one\ntwo"
 
 
 def test_actual_travel_requires_explicit_q_link_and_schema_migrates(tmp_path):

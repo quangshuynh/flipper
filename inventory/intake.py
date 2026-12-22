@@ -7,7 +7,7 @@ enters them, and every figure that needs them says so.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -17,12 +17,14 @@ from inventory.details import ItemDetails, parse_details, write_details
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
 from research.buying_plan import start_pricing
-from research.prospects import mark_bought
+from research.prospects import mark_bought, unbought_prospect_row
 
 TITLE_MAX = 300
 SOURCE_MAX = 200
 NOTES_MAX = 5_000
 QUANTITY_MAX = 9_999
+MARKETPLACE_MAX = 100
+LISTING_ID_MAX = 200
 
 
 @dataclass(frozen=True)
@@ -47,13 +49,10 @@ def parse_new_item(fields: Mapping[str, str], *, now: str | None = None) -> NewI
     The price is taken as the price alone unless ``all_in`` is ``"yes"``, so tax and shipping that
     were not entered are reported as unknown instead of being assumed to be zero.
     """
-    title = clean_text(fields.get("title"), "title", TITLE_MAX)
-    if not title:
-        raise InventoryValidationError("title is required")
     return NewItem(
-        title=title,
-        source=clean_text(fields.get("source"), "where you bought it", SOURCE_MAX),
-        acquired_on=parse_day(fields.get("acquired_on"), "purchase date", now=now, required=False),
+        title=_title(fields.get("title")),
+        source=_source(fields.get("source")),
+        acquired_on=_purchase_date(fields.get("acquired_on"), now),
         costs=parse_purchase_costs(
             price=fields.get("price"),
             all_in=fields.get("all_in", "").strip() == "yes",
@@ -61,9 +60,58 @@ def parse_new_item(fields: Mapping[str, str], *, now: str | None = None) -> NewI
             shipping=fields.get("shipping"),
         ),
         quantity=parse_quantity(fields.get("quantity")),
-        notes=clean_text(fields.get("notes"), "notes", NOTES_MAX, multiline=True),
+        notes=_notes(fields.get("notes")),
         details=parse_details(fields),
     )
+
+
+def parse_item_changes(
+    fields: Mapping[str, str | None], item: InventoryRecord, *, now: str | None = None
+) -> dict[str, object]:
+    """Read corrections with the rules of :func:`parse_new_item`, for ``InventoryStore.update``.
+
+    A field that is missing is left alone, and so is one that says what is recorded already: an
+    older record can hold a longer text than Flipper takes today, and must stay correctable. A
+    blank makes the source, the date, and the listing fields unknown again.
+    """
+    readers: dict[str, Callable[[str], object]] = {
+        "title": _title,
+        "source": lambda text: _source(text) or None,
+        "acquired_at": lambda text: _purchase_date(text, now),
+        "quantity": parse_quantity,
+        "notes": _notes,
+        "marketplace": lambda text: clean_text(text, "marketplace", MARKETPLACE_MAX) or None,
+        "marketplace_item_id": lambda text: clean_text(text, "listing ID", LISTING_ID_MAX) or None,
+        "marketplace_sku": lambda text: clean_text(text, "SKU", LISTING_ID_MAX) or None,
+    }
+    changes = {}
+    for name, read in readers.items():
+        entered = fields.get(name)
+        if entered is None:
+            continue
+        # A browser sends the line breaks of a text in the form that Windows uses.
+        if entered.replace("\r\n", "\n").strip() != str(getattr(item, name) or ""):
+            changes[name] = read(entered)
+    return changes
+
+
+def _title(value: str | None) -> str:
+    title = clean_text(value, "title", TITLE_MAX)
+    if not title:
+        raise InventoryValidationError("title is required")
+    return title
+
+
+def _source(value: str | None) -> str:
+    return clean_text(value, "where you bought it", SOURCE_MAX)
+
+
+def _purchase_date(value: str | None, now: str | None) -> str | None:
+    return parse_day(value, "purchase date", now=now, required=False)
+
+
+def _notes(value: str | None) -> str:
+    return clean_text(value, "notes", NOTES_MAX, multiline=True)
 
 
 def parse_quantity(value: str | None) -> int:
@@ -85,9 +133,11 @@ def add_item(
     move to the item.
     """
     cents = item.costs.price_cents
-    prospect = prospect_id.strip().upper() if prospect_id else None
     with store.transaction() as connection:
         at = store.now()
+        prospect = (
+            unbought_prospect_row(connection, prospect_id)["prospect_id"] if prospect_id else None
+        )
         inventory_id, internal_id = store.insert_item(
             connection,
             title=item.title,

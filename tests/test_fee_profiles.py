@@ -137,6 +137,12 @@ def test_unusable_text_is_refused_by_name(wrong, message):
         parse_profile({**NO_FEES, **wrong})
 
 
+def test_fees_cannot_have_been_checked_in_the_future():
+    fields = {**NO_FEES, "checked_on": "2099-01-01"}
+    with pytest.raises(InventoryValidationError, match="^date checked cannot be in the future"):
+        parse_profile(fields, now="2026-12-22T10:00:00Z")
+
+
 def test_profiles_are_listed_by_name_and_edited_in_place(profiles):
     later = profiles.create(replace(parse_profile(NO_FEES), name="mercari"))
     first = profiles.create(parse_profile(NO_FEES))

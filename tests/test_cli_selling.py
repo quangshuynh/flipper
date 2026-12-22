@@ -8,6 +8,7 @@ import pytest
 from inventory.details import ItemDetailsRepository
 from inventory.events import ItemHistory
 from marketplace.fee_profiles import FeeProfiles
+from marketplace.fees import FEE_PRESETS
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.price_ladder import price_ladder
@@ -495,6 +496,7 @@ def test_a_wrong_answer_changes_no_offer(listed, command, message):
 
 
 def test_published_fees_become_a_profile_of_the_owner(item):
+    item.set_clock(f"{FEE_PRESETS[0].checked_on}T15:00:00Z")  # nobody can copy them earlier
     assert item("fees list") == (
         "No fee profiles yet. Published fees to start from: fees presets\n"
     )

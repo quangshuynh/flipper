@@ -143,8 +143,11 @@ def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> st
     return ", ".join(parts)
 
 
-def parse_profile(fields: Mapping[str, str]) -> ProfileFacts:
-    """Read a submitted form. Every fee has to be filled in, with 0 where there is none."""
+def parse_profile(fields: Mapping[str, str], *, now: str | None = None) -> ProfileFacts:
+    """Read a submitted form. Every fee has to be filled in, with 0 where there is none.
+
+    ``now`` is a UTC timestamp, and nobody can have checked the fees later than that.
+    """
     name = clean_text(fields.get("name", ""), "profile name", NAME_MAX)
     if not name:
         raise InventoryValidationError("profile name is required")
@@ -161,7 +164,7 @@ def parse_profile(fields: Mapping[str, str]) -> ProfileFacts:
         schedule=FeeSchedule(**values),
         buyer_tax_bps=parse_percent(fields.get("buyer_tax"), "buyer's sales tax rate"),
         source_url=parse_url(fields.get("source_url"), "source address", limit=SOURCE_MAX) or "",
-        checked_on=parse_day(fields.get("checked_on"), "date checked", required=False),
+        checked_on=parse_day(fields.get("checked_on"), "date checked", now=now, required=False),
         note=clean_text(fields.get("note", ""), "note", NOTE_MAX, multiline=True),
     )
 

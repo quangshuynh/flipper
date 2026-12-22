@@ -88,6 +88,14 @@ def test_dates_allow_a_local_calendar_ahead_of_utc_but_not_the_future():
             parse_day(text, "sale date", now=now)
 
 
+@pytest.mark.parametrize("typed", ["0026-12-22", "0206-12-22", "1026-12-22"])
+def test_a_year_with_a_missing_digit_is_a_mistake(typed):
+    """A browser turns a year typed as 26 into 0026, and an item would seem 2,000 years old."""
+    with pytest.raises(InventoryValidationError, match=r"^sale date is in the year \d+; enter a"):
+        parse_day(typed, "sale date", now="2026-12-22T23:30:00Z")
+    assert parse_day("1931-05-04", "sale date") == "1931-05-04"
+
+
 def test_existing_items_keep_an_all_in_price_with_nothing_missing(store):
     add(store)
     basis = store.get("Q0001").cost_basis

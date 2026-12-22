@@ -125,6 +125,23 @@ def test_an_update_without_anything_to_change_does_not_say_that_it_changed_somet
     assert InventoryStore(database).get("Q0001").source == "Shop"
 
 
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("--title", " "), "title is required"),
+        (("--title", "x" * 301), "title must be at most 300 characters"),
+        (("--acquired-at", "2099-01-01"), "purchase date cannot be in the future"),
+        (("--quantity", "0"), "quantity must be a whole number from 1 to 9,999"),
+    ],
+)
+def test_an_update_follows_the_same_rules_as_a_new_item(tmp_path, capsys, arguments, message):
+    database = tmp_path / "inventory.db"
+    assert command(database, "add", "--title", "Fan") == 0
+    capsys.readouterr()
+    assert command(database, "update", "Q0001", *arguments) == 1
+    assert capsys.readouterr() == ("", f"Error: {message}\n")
+
+
 def test_the_word_unknown_clears_a_source_and_a_date(tmp_path, capsys):
     """It stands for a missing answer everywhere, so it must not become the name of a shop."""
     database = tmp_path / "inventory.db"

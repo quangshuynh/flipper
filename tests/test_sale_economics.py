@@ -6,6 +6,7 @@ import main
 import pytest
 from inventory.store import (
     InventoryStore,
+    InventoryValidationError,
     SaleCostNotFoundError,
     SaleCostValidationError,
     SaleNotFoundError,
@@ -162,6 +163,9 @@ def test_cost_rejects_invalid_values_unknown_sale_and_currency_mismatch(tmp_path
         )
     with pytest.raises(SaleNotFoundError):
         store.add_sale_cost("S999999", category="refund", amount=Decimal("1"))
+    for note, message in (("\x00", "cannot be stored"), ("x" * 501, "at most 500 characters")):
+        with pytest.raises(InventoryValidationError, match=message):
+            store.add_sale_cost("S000001", category="refund", amount=Decimal("1"), note=note)
 
 
 def test_sqlite_constraint_rejects_mismatched_component_currency(tmp_path):

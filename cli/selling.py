@@ -612,14 +612,15 @@ def _add_profile(store: InventoryStore, args: argparse.Namespace) -> None:
     none = dict.fromkeys(("minimum", "promoted", "payment_percent", "payment_fixed"), "0")
     given = dict.fromkeys(("name", "platform", "percent", "fixed"), "")
     defaults = {**given, **none, **unset, "on_buyer_shipping": "yes", "on_sales_tax": "no"}
-    profile = FeeProfiles(store).create(parse_profile(edited(defaults, args)))
+    facts = parse_profile(edited(defaults, args), now=store.now())
+    profile = FeeProfiles(store).create(facts)
     print("Added fee profile")
     _print_profile(profile)
 
 
 def _update_profile(store: InventoryStore, args: argparse.Namespace) -> None:
     profile = _profile(store, args.profile)
-    facts = parse_profile(edited(profile_fields(profile.facts), args))
+    facts = parse_profile(edited(profile_fields(profile.facts), args), now=store.now())
     _print_profile(FeeProfiles(store).update(profile.internal_id, facts))
 
 

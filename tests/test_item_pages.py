@@ -167,6 +167,14 @@ def test_another_one_copies_the_product_but_not_the_unit(browser, store):
     assert ItemDetailsRepository(store).get("Q0003").brand == ""
 
 
+@pytest.mark.parametrize("number", ["P9999", "\x00", "x" * 3000], ids=["free", "nul", "long"])
+def test_a_purchase_needs_a_possible_purchase_that_exists(browser, store, number):
+    answer = browser.post("/inventory/new", data={"title": "Fan", "prospect": number})
+    assert answer.status_code == 400
+    assert 'class="notice error"' in answer.text
+    assert store.list() == []
+
+
 def test_buying_a_prospect_moves_its_research_and_can_happen_once(browser, store):
     prospect = Prospects(store).create(
         {
@@ -317,6 +325,44 @@ def test_editing_keeps_unknown_facts_unknown_and_writes_history(browser, store):
     assert store.get("Q0001").source == "Facebook"
     history = _text(browser.get("/inventory/Q0001/history"))
     assert "Title : RTX 4080 RTX 4080 FE" in history or "Title RTX 4080 RTX 4080 FE" in history
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("title", "", "Title is required."),
+        ("title", "\x00", "Title contains characters that cannot be stored."),
+        ("title", "x" * 301, "Title must be at most 300 characters."),
+        ("source", "x" * 201, "Where you bought it must be at most 200 characters."),
+        ("acquired_at", "2099-01-01", "Purchase date cannot be in the future."),
+        ("acquired_at", "2026-02-30", "Purchase date must be a date such as 2026-09-01."),
+        ("notes", "x" * 5001, "Notes must be at most 5000 characters."),
+        ("marketplace", "a\x07b", "Marketplace contains characters that cannot be stored."),
+        ("marketplace_item_id", "x" * 201, "Listing ID must be at most 200 characters."),
+        ("marketplace_sku", "x" * 201, "SKU must be at most 200 characters."),
+        ("quantity", "1.5", "Quantity must be a whole number from 1 to 9,999."),
+    ],
+    ids=lambda text: text[:20],
+)
+def test_a_correction_follows_the_same_rules_as_a_new_item(browser, store, name, value, message):
+    _add(store, "RTX 4080", source="Shop", acquired_on="2026-12-01")
+    before = store.get("Q0001")
+    refused = browser.post("/inventory/Q0001/edit", data={"title": "RTX 4080", name: value})
+    assert refused.status_code == 400
+    assert message in _text(refused)
+    assert store.get("Q0001") == before
+
+
+def test_a_long_text_from_an_older_record_does_not_block_a_correction(browser, store):
+    _add(store, "RTX 4080")
+    long = "first line\n" + "x" * 6000
+    store.update("Q0001", title="y" * 400, notes=long)
+    fields = {"title": "y" * 400, "source": "Shop", "notes": long.replace("\n", "\r\n")}
+    page = _follow(browser, _press(browser, "/inventory/Q0001/edit", **fields))
+    assert "Changes saved." in _text(page)
+    record = store.get("Q0001")
+    assert (record.source, record.notes) == ("Shop", long)
+    assert ItemHistory(store).list("Q0001")[0].summary == "Edited source"
 
 
 def test_a_wrong_source_or_date_can_be_made_unknown_again(browser, store):
