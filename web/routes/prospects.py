@@ -31,7 +31,6 @@ from research.evidence import (
     ComparableRecord,
     Comparables,
     comparable_fields,
-    evidence_set,
 )
 from research.prospects import (
     BOUGHT,
@@ -45,7 +44,7 @@ from research.prospects import (
     ProspectRecord,
     Prospects,
 )
-from research.snapshots import save_snapshot
+from research.snapshots import save_prospect_snapshot
 from web import evidence
 from web.buying_advice import buying_advice
 from web.context import (
@@ -392,16 +391,11 @@ async def keep_copy(request: Request, prospect_id: str):
     fields = await post_fields(request)
     store = open_store()
     prospect = _find(store, prospect_id)
-    source = prospect.opportunity()
     try:
-        snapshot = save_snapshot(
+        snapshot = save_prospect_snapshot(
             store,
-            prospect.research_key,
-            source.opportunity,
-            source.inbound_shipping,
-            notes=source.notes,
-            values=BuyingPlans(store).get(prospect.prospect_id).deal_values,
-            evidence=evidence_set(Comparables(store).list(prospect.prospect_id), as_of=today()),
+            prospect.prospect_id,
+            as_of=today(),
             save_token=fields.get("save_token", ""),
         )
     except ValueError as exc:
