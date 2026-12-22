@@ -8,14 +8,15 @@ from decimal import Decimal
 
 from hardware.attributes import AttributeSpec, format_value
 from hardware.catalog import CATEGORIES, UnknownCategoryError, category
-from inventory.amounts import format_money
+from inventory.amounts import format_exact, format_money, format_percent
 from inventory.costs import ALL_IN, ITEMIZED, PURCHASE_FIELD_LABELS
 from inventory.details import CONDITIONS, COSMETIC_GRADES, FIELD_LABELS, WARRANTY_STATUSES
 from inventory.events import ItemEvent
 from inventory.store import ITEM_FIELD_LABELS
 from marketplace.listings import END_REASONS
-from web.context import money
+from research.evidence import EVIDENCE_LABELS
 
+_PRICE_EDITED = "comparable_edited"
 # The summary of any other event already says everything that changed.
 _EDITS = frozenset(
     {
@@ -25,7 +26,7 @@ _EDITS = frozenset(
         "listing_edited",
         "offer_edited",
         "sale_edited",
-        "comparable_edited",
+        _PRICE_EDITED,
         "travel_recorded",
         "travel_cleared",
     }
@@ -59,12 +60,24 @@ _LABELS = {
     "decided_on": "date decided",
     "offer_status": "answer",
 }
+# A price of something similar uses some of the same names for facts of its own.
+_PRICE_LABELS = {
+    **_LABELS,
+    "adjustment_bps": "adjusted by percent",
+    "adjustment_cents": "adjusted by amount",
+    "adjustment_note": "why it was adjusted",
+    "buyer_shipping_cents": "shipping the buyer paid",
+    "event_date": "sold or listed on",
+    "evidence_type": "kind of price",
+    "observed_on": "seen on",
+}
 _CHOICES = {
     "condition": CONDITIONS,
     "cosmetic_grade": COSMETIC_GRADES,
     "warranty_status": WARRANTY_STATUSES,
     "cost_scope": {ALL_IN: "everything I paid", ITEMIZED: "without tax and shipping"},
     "end_reason": END_REASONS,
+    "evidence_type": {kind.value: label for kind, label in EVIDENCE_LABELS.items()},
 }
 _TRAVEL_AMOUNTS = frozenset({"fuel", "other expenses"})
 
@@ -109,18 +122,41 @@ def _specs(category_key: object) -> _Specs:
 def _lines(event: ItemEvent, specs: _Specs) -> tuple[ChangeLine, ...]:
     if event.kind not in _EDITS:
         return ()
+    if event.kind == _PRICE_EDITED:
+        return tuple(
+            ChangeLine(
+                _label(name, {}, _PRICE_LABELS), _price_text(name, before), _price_text(name, after)
+            )
+            for name, (before, after) in event.changes.items()
+        )
     return tuple(
         ChangeLine(_label(name, specs), _text(name, before, specs), _text(name, after, specs))
         for name, (before, after) in event.changes.items()
     )
 
 
-def _label(name: str, specs: _Specs) -> str:
+def _price_text(name: str, value: object) -> str:
+    """Word a fact of a price that was found, which can be in another currency.
+
+    Only the price itself says which one, and it may be gone by now, so none is named.
+    """
+    if name.startswith("adjustment_") and not value:
+        return ""
+    if name == "adjustment_bps" and isinstance(value, int):
+        return f"{format_percent(value)}%"
+    if name.endswith("_cents") and isinstance(value, int):
+        return f"{Decimal(value).scaleb(-2):,.2f}"
+    if (name, value) == ("condition", "unknown"):
+        return "not stated"
+    return _text(name, value, {})
+
+
+def _label(name: str, specs: _Specs, labels: Mapping[str, str] = _LABELS) -> str:
     if name.startswith(_ATTRIBUTE):
         key = name.removeprefix(_ATTRIBUTE)
         known = specs.get(key)
         return key.replace("_", " ").capitalize() if known is None else known.label
-    label = _LABELS.get(name, name.removesuffix("_cents").replace("_", " "))
+    label = labels.get(name, name.removesuffix("_cents").replace("_", " "))
     return label[:1].upper() + label[1:]
 
 
@@ -134,7 +170,7 @@ def _text(name: str, value: object, specs: _Specs) -> str:
     if isinstance(value, int) and name.endswith("_cents"):
         return format_money(value)
     if name in _TRAVEL_AMOUNTS:
-        return money(Decimal(str(value)))
+        return format_exact(Decimal(str(value)))
     if name.startswith(_ATTRIBUTE):
         spec = specs.get(name.removeprefix(_ATTRIBUTE))
         return str(value) if spec is None else format_value(spec, value)  # type: ignore[arg-type]

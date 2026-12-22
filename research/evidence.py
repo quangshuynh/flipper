@@ -235,11 +235,7 @@ def comparable_fields(item: ComparableInput) -> dict[str, str]:
         "title": item.title,
         "source_url": item.url or "",
         "notes": item.notes,
-        "adjustment_percent": (
-            f"{'-' if item.adjustment_bps < 0 else ''}{format_percent(abs(item.adjustment_bps))}"
-            if item.adjustment_bps
-            else ""
-        ),
+        "adjustment_percent": format_percent(item.adjustment_bps) if item.adjustment_bps else "",
         "adjustment_amount": _amount(item.adjustment_cents) if item.adjustment_cents else "",
         "adjustment_note": item.adjustment_note,
     }

@@ -228,6 +228,13 @@ def test_percentages_are_whole_basis_points(text, points):
     assert parse_percent(format_percent(points), "rate") == points
 
 
+@pytest.mark.parametrize(
+    ("points", "text"), [(-1050, "-10.5"), (-1000, "-10"), (-50, "-0.5"), (-5, "-0.05"), (0, "0")]
+)
+def test_a_rate_below_zero_keeps_its_size(points, text):
+    assert format_percent(points) == text
+
+
 def test_a_blank_percentage_is_unknown():
     assert parse_percent(" ", "rate") is None
     assert parse_percent(None, "rate") is None

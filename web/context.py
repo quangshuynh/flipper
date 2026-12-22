@@ -23,7 +23,7 @@ from fastapi.responses import RedirectResponse
 from jinja2 import pass_context
 from starlette.templating import Jinja2Templates
 
-from inventory.amounts import currency_name
+from inventory.amounts import currency_name, format_exact
 from inventory.attachments import AttachmentService
 from inventory.store import InventoryStore
 from storage_config import StorageConfig, resolve_storage
@@ -90,10 +90,7 @@ def local_today() -> date:
 
 
 def money(value: Decimal | None, currency: str = "USD") -> str:
-    if value is None:
-        return "Unavailable"
-    places = max(2, -value.as_tuple().exponent)
-    return f"{currency} {value:,.{places}f}"
+    return "Unavailable" if value is None else format_exact(value, currency)
 
 
 def _money_two_places(value: Decimal | None, currency: str = "USD") -> str:

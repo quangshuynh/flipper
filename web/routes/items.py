@@ -31,6 +31,7 @@ from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
+from reports.history_text import history_entries
 from reports.service import inventory_report, load_sale_row, valuation_accuracy_report
 from research.prospects import (
     PROSPECT_SOURCES,
@@ -49,7 +50,6 @@ from web.context import (
     submitted_forms,
     today,
 )
-from web.history_text import history_entries
 from web.item_page import CORRECTABLE, explain, find_item, item_page
 from web.item_summary import item_figures
 from web.next_step import next_step

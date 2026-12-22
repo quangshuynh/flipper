@@ -131,6 +131,12 @@ def format_money(cents: int, currency: str = "USD") -> str:
     return f"{currency} {sign}{units:,}.{remainder:02d}"
 
 
+def format_exact(amount: Decimal, currency: str = "USD") -> str:
+    """Format an amount that may have fractions of a cent, and show all of them."""
+    places = max(2, -amount.as_tuple().exponent)
+    return f"{currency} {amount:,.{places}f}"
+
+
 def currency_name(code: str) -> str:
     """Name a currency inside a sentence, for example ``US dollars``, or by its code."""
     return "US dollars" if code == "USD" else code
@@ -138,5 +144,6 @@ def currency_name(code: str) -> str:
 
 def format_percent(basis_points: int) -> str:
     """Format a rate without trailing zeros, for example ``13.6`` for 1360 basis points."""
-    whole, hundredths = divmod(basis_points, 100)
-    return f"{whole}.{hundredths:02d}".rstrip("0").rstrip(".")
+    whole, hundredths = divmod(abs(basis_points), 100)
+    sign = "-" if basis_points < 0 else ""
+    return f"{sign}{whole}.{hundredths:02d}".rstrip("0").rstrip(".")
