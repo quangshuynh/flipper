@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from inventory.amounts import format_money, format_percent
+from marketplace.channels import channel_label
+from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.offers import OfferRecord
 from marketplace.pricing import Outcome, PricingPlan
@@ -22,6 +24,7 @@ class Rung:
     outcome: Outcome
     is_target: bool = False  # worked out to reach something, instead of asked or offered
     is_main: bool = False  # the price the receipt beside the list is about
+    fees: str = ""  # whose fees count, where they are not the ones planned for the item
 
 
 @dataclass(frozen=True)
@@ -41,30 +44,46 @@ def price_ladder(
     listings: Sequence[ListingRecord] = (),
     offers: Sequence[OfferRecord] = (),
     tried: int | None = None,
+    profiles: Sequence[FeeProfile] = (),
 ) -> PriceLadder:
-    """Collect the prices that are known, and let the plan say what a sale at each would leave."""
+    """Collect the prices that are known, and let the plan say what a sale at each would leave.
+
+    ``profiles`` are the owner's fees, for prices that belong to another marketplace than the one
+    the item is planned for.
+    """
     active = [listing for listing in listings if listing.active]
-    asked = [(f"You ask on {listing.label}", listing.asking_price_cents) for listing in active]
+    asked = [
+        (f"You ask on {listing.label}", listing.asking_price_cents, listing.platform)
+        for listing in active
+    ]
     planned = plan.inputs.asking_price_cents
-    if planned not in [cents for _, cents in asked]:
-        asked.append(("Your planned price" if active else "Your asking price", planned))
+    if planned not in [cents for _, cents, _ in asked]:
+        asked.append(("Your planned price" if active else "Your asking price", planned, None))
     # The first price that is known is the one the receipt works out line by line.
     prices = [
-        ("The price you entered", tried),
+        ("The price you entered", tried, None),
         *asked,
-        ("What it is worth", None if value is None else value.value_cents),
-        ("Your lowest offer", plan.inputs.minimum_offer_cents),
+        ("What it is worth", None if value is None else value.value_cents, None),
+        ("Your lowest offer", plan.inputs.minimum_offer_cents, None),
         *(
-            (f"Offer on {offer.label}, {offer.received_on}", offer.amount_cents)
+            (f"Offer on {offer.label}, {offer.received_on}", offer.amount_cents, offer.platform)
             for offer in offers
             if offer.undecided
         ),
     ]
-    known = [(label, cents) for label, cents in prices if cents is not None]
-    rungs = [
-        Rung(label, plan.at(cents), is_main=place == 0)
-        for place, (label, cents) in enumerate(known)
-    ]
+    rungs = []
+    for label, cents, platform in prices:
+        if cents is None:
+            continue
+        there = plan if platform is None else plan.on_marketplace(platform, profiles)
+        rungs.append(
+            Rung(
+                label,
+                there.at(cents),
+                is_main=not rungs,
+                fees="" if there is plan else whose_fees(there, platform),
+            )
+        )
 
     unreachable = []
     for label, target in _targets(plan):
@@ -74,6 +93,13 @@ def price_ladder(
             unreachable.append(target.impossible)
     rungs.sort(key=lambda rung: (rung.outcome.price_cents, not rung.is_target))
     return PriceLadder(tuple(rungs), tuple(unreachable))
+
+
+def whose_fees(plan: PricingPlan, platform: str) -> str:
+    """Name the fees behind a result that does not use the ones planned for the item."""
+    if plan.profile is None:
+        return f"No fees are set up for {channel_label(platform)}"
+    return f"With the fees of {plan.profile.name}"
 
 
 def _targets(plan: PricingPlan):

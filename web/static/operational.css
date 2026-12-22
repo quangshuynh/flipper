@@ -183,6 +183,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .table-wrap table.ladder{min-width:0}
 .ladder :is(th,td){padding:.7rem .6rem}
 .ladder tbody th{max-width:none;font-weight:650;white-space:normal}
+.ladder tbody th small{display:block;margin:.15rem 0 0;padding:0;border:0;background:none;color:var(--muted);font-weight:500}
 .ladder td{font-variant-numeric:tabular-nums;white-space:nowrap}
 .ladder tbody tr:last-child th{border-bottom:0}
 .ladder .is-main :is(th,td),.table-wrap .ladder .is-main th:first-child{background:var(--sky)}

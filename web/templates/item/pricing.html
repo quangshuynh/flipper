@@ -8,10 +8,11 @@
 <div class="with-receipt">
 <section class="receipt" aria-labelledby="receipt-title">
 {% if ladder.main %}<h2 id="receipt-title">At {{ ladder.main.outcome.price_cents|cents }}</h2>
-<p>{{ ladder.main.label }}. An estimate, not a result.</p>
+<p>{{ ladder.main.label }}. An estimate, not a result.{% if ladder.main.fees %} {{ ladder.main.fees }}.{% endif %}</p>
 {{ s.estimate_lines(ladder.main.outcome, plan.cost_cents, plan.unknown_costs) }}
 {% if ladder.main.outcome.roi is not none %}<p>{{ ladder.main.outcome.roi|percent }} of what it cost you.</p>{% endif %}
-{% if needs %}<p>Still needed for the profit: {{ needs|join(', ') }}.</p>{% endif %}
+{% set main_needs = ladder.main.outcome.estimate.missing + (() if plan.cost_cents is not none else ('what you paid',)) %}
+{% if main_needs %}<p>Still needed for the profit: {{ main_needs|join(', ') }}.{% if ladder.main.fees and 'selling fees' in main_needs %} <a href="/settings/fees">Add fees</a>{% endif %}</p>{% endif %}
 {% if plan.unknown_costs and plan.cost_cents is not none %}<p>Not counted, because unknown: {{ plan.unknown_costs|join(', ') }}. The profit is lower if there was any. <a href="{{ page }}/costs">Enter what you paid</a></p>{% endif %}
 {% elif in_stock %}<h2 id="receipt-title">What you would keep</h2><p>Enter an asking price to see fees, shipping, and profit line by line.</p>
 {% else %}<h2 id="receipt-title">No price was planned</h2><p>Nothing was entered here before it left your stock.</p>{% endif %}
@@ -21,7 +22,7 @@
 {% if ladder.rungs %}<section class="panel" aria-labelledby="ladder-title"><h2 id="ladder-title">What each price would leave you</h2>
 {% if needs %}<p class="caution">Flipper cannot work out the profit yet. It still needs {{ needs|join(', ') }}{% if in_stock %}, which you can enter below{% if plan.cost_cents is none %} and under <a href="{{ page }}/costs">Costs</a>{% endif %}{% endif %}.</p>{% endif %}
 <div class="table-wrap" tabindex="0" aria-label="What each price would leave you"><table class="table-rows ladder"><thead><tr><th scope="col">If it sells for</th><th scope="col">Price</th><th scope="col">You receive</th><th scope="col">Profit</th><th scope="col">Return</th></tr></thead><tbody>
-{% for rung in ladder.rungs %}{% set profit = rung.outcome.profit_cents %}<tr{% if rung.is_main %} class="is-main"{% endif %}><th scope="row">{{ rung.label }}</th>
+{% for rung in ladder.rungs %}{% set profit = rung.outcome.profit_cents %}<tr{% if rung.is_main %} class="is-main"{% endif %}><th scope="row">{{ rung.label }}{% if rung.fees %}<small>{{ rung.fees }}</small>{% endif %}</th>
 <td data-label="Price">{% if rung.is_target and plan.unknown_costs %}at least {% endif %}{{ rung.outcome.price_cents|cents }}</td><td data-label="You receive">{{ v.cents(rung.outcome.estimate.net_cents) }}</td>
 <td data-label="Profit">{% if plan.unknown_costs and profit %}at {{ 'most' if profit > 0 else 'least' }} {% endif %}{{ v.result_cents(profit, '') }}</td><td data-label="Return">{% if rung.outcome.roi is none %}{{ v.unknown() }}{% else %}{{ rung.outcome.roi|percent }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>

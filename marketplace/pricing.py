@@ -10,7 +10,7 @@ draft, where earlier versions of Flipper already kept them. The rest has a table
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil
@@ -139,6 +139,27 @@ class PricingPlan:
         profit = net_profit_cents(estimate, self.cost_cents)
         return Outcome(estimate, profit, return_on_investment(profit, self.cost_cents))
 
+    def on_marketplace(self, platform: str, profiles: Sequence[FeeProfile]) -> PricingPlan:
+        """The same plan with the fees of the marketplace a price was asked or offered on.
+
+        An item is planned for one marketplace, but listings and offers can come from others. Their
+        fees come from the owner's profiles. Where there is none for that marketplace the fees are
+        unknown, and so is the result. A rate typed for this item alone names no marketplace, so it
+        counts everywhere.
+        """
+        if self.profile is None and self.schedule is not None:
+            return self
+        if self.profile is not None and _same_place(self.profile, platform):
+            return self
+        found = [profile for profile in profiles if _same_place(profile, platform)]
+        return replace(
+            self,
+            # With several, the one that most items use is the likeliest.
+            profile=max(found, key=lambda one: one.item_count, default=None),
+            # A rate that was typed before a profile was chosen no longer counts anywhere.
+            inputs=replace(self.inputs, own_rate_bps=None, own_fixed_cents=None),
+        )
+
     @property
     def asking(self) -> Outcome | None:
         return self.at(self.inputs.asking_price_cents)
@@ -162,6 +183,10 @@ class PricingPlan:
         if self.inputs.target_roi_bps is None:
             return None
         return price_for_roi(self.cost_cents, self.inputs.target_roi_bps, self.selling)
+
+
+def _same_place(profile: FeeProfile, platform: str) -> bool:
+    return profile.facts.platform.casefold() == platform.casefold()
 
 
 def cost_in_cents(basis: CostBasis) -> int | None:

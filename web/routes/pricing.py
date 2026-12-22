@@ -43,6 +43,7 @@ def _show(
 ) -> Response:
     plan = ItemPricing(store).plan(record.inventory_id)
     value = ItemValues(store).current(record.inventory_id)
+    profiles = FeeProfiles(store)
     try:
         tried_cents = parse_usd(tried, "price to try")
     except CORRECTABLE as exc:
@@ -62,8 +63,9 @@ def _show(
             listings=MarketplaceListings(store).list(record.inventory_id) if in_stock else (),
             offers=Offers(store).list(record.inventory_id) if in_stock else (),
             tried=tried_cents,
+            profiles=profiles.list(),
         ),
-        fee_choices=fee_choices(FeeProfiles(store)),
+        fee_choices=fee_choices(profiles),
         fields=fields or pricing_fields(plan.inputs),
         tried=tried,
         **context,

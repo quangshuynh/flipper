@@ -9,7 +9,7 @@ import pytest
 from inventory.archive import archive_item
 from inventory.costs import CostLedger
 from inventory.store import InventoryStore
-from marketplace.fee_profiles import FeeProfiles
+from marketplace.fee_profiles import FeeProfiles, parse_profile
 from marketplace.fees import FEE_PRESETS
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -169,6 +169,73 @@ def test_offers_listings_and_the_value_stand_between_the_targets(browser, store)
     ]
     # The receipt follows what buyers see, not the plan.
     assert _receipt(page).startswith(" 140.00 You ask on eBay.")
+
+
+def test_prices_on_other_marketplaces_use_the_fees_of_those_marketplaces(browser, store):
+    profiles = FeeProfiles(store)
+    ebay, paypal = (
+        profiles.from_preset("ebay_no_store"),
+        profiles.from_preset("hardwareswap_paypal"),
+    )
+    _add(store, paid="80")
+    _plan(store, asking_price="150", fee_profile=str(ebay.internal_id))
+    for platform, price in (("ebay", "150"), ("hardwareswap", "140"), ("mercari", "145")):
+        MarketplaceListings(store).start(
+            "Q0001", platform=platform, asking_price=price, listed_on=TODAY
+        )
+    Offers(store).receive("Q0001", amount="100", received_on=TODAY, platform="hardwareswap")
+
+    page = browser.get(PRICING)
+
+    rows = _ladder(page)
+    # 2.99 % of what the buyer pays, and the 10.00 for shipping.
+    offer = f"Offer on r/hardwareswap, {TODAY} With the fees of {paypal.name}"
+    assert rows[offer][1:3] == ["USD 87.01", "USD 7.01"]
+    assert rows[f"You ask on r/hardwareswap With the fees of {paypal.name}"][1] == "USD 125.81"
+    # Nothing is known about Mercari, so nothing is claimed.
+    unknown = rows["You ask on Mercari No fees are set up for Mercari"]
+    assert unknown == ["USD 145.00", "Unknown", "Unknown", "Unknown"]
+    assert "You ask on eBay" in rows and "With the fees of" not in _receipt(page)
+
+
+def test_the_receipt_says_when_the_fees_of_its_marketplace_are_missing(browser, store):
+    profiles = FeeProfiles(store)
+    ebay = profiles.from_preset("ebay_no_store")
+    _add(store, paid="80")
+    _plan(store, asking_price="150", fee_profile=str(ebay.internal_id))
+    MarketplaceListings(store).start(
+        "Q0001", platform="Shop next door", asking_price="140", listed_on=TODAY
+    )
+
+    page = browser.get(PRICING)
+
+    receipt = _receipt(page)
+    assert "No fees are set up for Shop next door." in receipt
+    assert "Still needed for the profit: selling fees. Add fees" in receipt
+    assert 'href="/settings/fees">Add fees</a>' in page.text
+
+
+def test_a_rate_typed_for_one_item_counts_on_every_marketplace(browser, store):
+    _add(store, paid="80")
+    _plan(store, asking_price="150")
+    Offers(store).receive("Q0001", amount="100", received_on=TODAY, platform="mercari")
+
+    assert _ladder(browser.get(PRICING))[f"Offer on Mercari, {TODAY}"][2] == "Breaks even"
+
+
+def test_the_profile_most_items_use_speaks_for_its_marketplace(store):
+    profiles = FeeProfiles(store)
+    rare = profiles.create(parse_profile({**FEES, "name": "Rare", "percent": "20"}))
+    common = profiles.create(parse_profile({**FEES, "name": "Common"}))
+    _add(store, paid="80")
+    _add(store, "Ryzen 7 7700X", paid="150")
+    ItemPricing(store).save("Q0002", parse_pricing({"fee_profile": str(common.internal_id)}))
+    plan = ItemPricing(store).plan("Q0001")
+
+    assert plan.on_marketplace("Mercari", profiles.list()).profile.name == "Common"
+    assert plan.on_marketplace("ebay", profiles.list()).schedule is None
+    chosen = ItemPricing(store).save("Q0001", parse_pricing({"fee_profile": str(rare.internal_id)}))
+    assert chosen.on_marketplace("mercari", profiles.list()) is chosen
 
 
 def test_another_price_can_be_tried_without_saving_it(browser, store):
