@@ -10,9 +10,30 @@ mkdocs build --strict
 git diff --check
 ```
 
+A test never sees the settings of the person who runs it: `tests/conftest.py` keeps the `.env` file
+out before the app is imported, and clears the settings for sign-in. Tests of the command line use
+`tests/command_line.py`, which runs a command as typed, on a temporary database and with a fixed
+date.
+
+Tests should assert meaningful structure and behavior rather than decorative CSS values. Networked
+integrations are mocked unless an explicitly authorized, read-only production smoke is being run.
+
+Two pages of this documentation are tests as well. Every command in the [demo
+guide](../guides/demo.md) and every example in the [command line reference](../reference/cli.md) is
+run, and what the demo guide quotes is compared with the real output. Change the page together with
+the program.
+
+## Schema versions
+
 Every persistent schema change requires the next ordered migration and upgrade coverage from older
 schemas. Migrations must preserve existing databases, exact money, quantity, lifecycle, stable IDs,
 and non-reuse of Q-numbers. A presentation or documentation change should not need a migration.
+
+Versions 1 to 15 are in `inventory/store.py`. Later ones are in `inventory/migrations.py`, one
+function each, in the order in which they run. Whatever a database lacks is applied in one
+transaction, so an upgrade happens completely or not at all. A version that was released is never
+edited, and there is no downgrade: [make a backup](../operations/backup-boundary.md) before you
+upgrade records that you need.
 
 Schema v11 adds durable research snapshots. It preserves existing rows, creates no snapshot
 automatically, and stores bounded version-1 research payloads with authoritative UTC save times.
@@ -22,10 +43,10 @@ Schema v12 adds one optional actual sourcing-travel record per inventory item. I
 for existing Q-numbers, preserves unknown separately from zero, stores exact scaled decimals, and
 restricts ownership to an explicit inventory foreign key.
 
-Schema v13 makes historical acquisition source, date, and cost nullable. The inventory-table
-rebuild preserves existing records, identifiers, lifecycle timestamps, marketplace linkage, and
-foreign-key relationships. Missing historical facts remain unknown; an explicit zero acquisition
-cost remains a known zero.
+Schema v13 makes historical acquisition source, date, and cost nullable. The inventory-table rebuild
+preserves existing records, identifiers, lifecycle timestamps, marketplace linkage, and foreign-key
+relationships. Missing historical facts remain unknown; an explicit zero acquisition cost remains a
+known zero.
 
 Schema v14 adds nullable sale-revenue component fields for item revenue, buyer-paid shipping,
 marketplace-collected tax, and checkout total. Existing aggregate seller revenue remains
@@ -33,15 +54,35 @@ authoritative, while every newly added component stays unknown until an explicit
 re-import safely enriches it. The migration never derives components from totals or rewrites a
 historical sale with guessed values.
 
-Schema v15 adds the `listing_drafts` table: at most one user-authored listing draft per
-inventory item, owned through an explicit foreign key. It changes no existing table or row.
-Optional amounts are exact integer cents where `NULL` means unknown, and checks keep the
-minimum offer at or below the asking price. Drafts never feed valuation or accounting.
+Schema v15 adds the `listing_drafts` table: at most one user-authored listing draft per inventory
+item, owned through an explicit foreign key. It changes no existing table or row. Optional amounts
+are exact integer cents where `NULL` means unknown, and checks keep the minimum offer at or below
+the asking price. Drafts never feed valuation or accounting.
+
+Versions 16 to 23 only add tables. They change no table and no row that was there before, and they
+invent nothing for older records: what was never entered stays unknown.
+
+| Version | Tables | What they hold |
+| --- | --- | --- |
+| 16 | `item_events` | The history of an item. The database itself refuses to change or delete a line. The history of an older item starts with the upgrade |
+| 17 | `purchase_costs`, `item_expenses` | Purchase tax and shipping apart from the price, and repairs or credits later on. Without a row, the older price is still the whole cost. An expense is voided, never deleted |
+| 18 | `manual_sales`, `sale_voids`, `sale_returns`, `item_archives` | Sales entered by hand, reversible corrections and returns, and why an item was archived |
+| 19 | `item_details`, `item_serials` | Category, attributes, condition, accessories, and warranty. Serial numbers have a table of their own, because pages, histories, and exports leave them out unless the owner asks |
+| 20 | `marketplace_listings`, `listing_prices`, `listing_offers` | Listings that the owner keeps on any marketplace, their price changes, and offers |
+| 21 | `prospects`, `market_comparables`, `market_values` | Possible purchases, prices found for them or for an item, and the values taken from those. A value is never changed, only followed by a newer one |
+| 22 | `fee_profiles`, `item_pricing`, `listing_platform_texts`, `app_profile` | Fees and goals for a price, rewritten listing texts, and whether the database is a demo |
+| 23 | `prospect_plans` | What the owner assumes about a possible purchase. The most to pay is worked out from it and never stored |
+
+Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
+Q-numbers, so their numbers are never used twice.
+
+A new table also needs a line in the portable export (`backup/portable.py`) and must be reachable
+from the check that decides whether a database is empty enough to become a demo
+(`inventory/profile.py`). Tests fail until both are done.
+
+## Backups
 
 The backup logical fingerprint covers every table and schema object automatically, so a new
 migration needs no fingerprint change. A migration does change the fingerprint of the databases it
 upgrades, which is expected. Backup verification rejects backups whose schema is newer than the
 running code.
-
-Tests should assert meaningful structure and behavior rather than decorative CSS values. Networked
-integrations are mocked unless an explicitly authorized, read-only production smoke is being run.

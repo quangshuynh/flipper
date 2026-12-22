@@ -48,8 +48,17 @@ Use it to work with your records elsewhere, or to keep them readable for good.
 - **Serial numbers are left out**, unless you tick **Include serial numbers**. Flipper cannot remove
   one that you typed into a title, a note, or a listing text, but the README says where it found
   one.
-- Attached files are not in it.
+- Attached files are not in it. The command below adds them.
 - It is no backup, because Flipper cannot load it again.
+
+The same on the command line, with your attached files:
+
+```bash
+python main.py export create --output /path/to/a/folder --attachments
+```
+
+`--serials` adds the serial numbers. `python main.py export verify` with the name of the file checks
+later that it is complete and unchanged.
 
 ## One list for a spreadsheet
 
@@ -128,3 +137,5 @@ and looks for records that contradict each other. It changes nothing.
   record is right.
 - **Worth a look** are things that can be right but are often a mistake, for example an item marked
   as sold without a sale, or a listing that is still active for something you no longer have.
+
+`python main.py reports check` does the same on the command line.

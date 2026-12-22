@@ -420,6 +420,14 @@ def test_the_readme_explains_every_file_and_table(database, tmp_path, include_at
     assert "It is not a backup" in readme
 
 
+def test_every_table_of_the_current_schema_has_a_description(tmp_path):
+    """The next migration that adds a table has to say in the export what it holds."""
+    database = tmp_path / "empty.db"
+    InventoryStore(database).initialize()
+    readme = _members(export_portable(database, tmp_path / "out", now=NOW).path)["README.txt"]
+    assert "Not described in this text yet" not in readme.decode()
+
+
 def test_demonstration_data_is_marked(database, tmp_path):
     real = _members(export_portable(database, tmp_path / "real", now=NOW).path)
     _run(database, [("UPDATE app_profile SET mode = 'demo'", ())])

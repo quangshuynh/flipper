@@ -28,6 +28,9 @@ Possible purchase  →  Item  →  Price and listing  →  Offers and sale  → 
 | Look back | [Reports and dashboard](guides/reports-dashboard.md), [Insights](guides/historical-insights.md), and [saved research](guides/research-history.md) |
 | Keep your records safe | [Your data](guides/data-export.md) |
 
+The web app and the [command line](reference/cli.md) work with the same records, so you can use
+whichever suits you.
+
 New here? [Install Flipper](getting-started.md), or open it with [invented records](guides/demo.md)
 to look around first.
 

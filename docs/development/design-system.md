@@ -2,13 +2,18 @@
 
 The web app uses a "sticker book" design: crisp outlined, rounded cards and pill controls on a
 sky-wash canvas, with bright colors reserved for small, meaningful accents. It adapts the palette
-and component language of the [Slush](https://styles.refero.design/style/8b6b547f-a357-4f1b-9842-4579c62dd42b)
-reference without copying its layouts or typography scale.
+and component language of the
+[Slush](https://styles.refero.design/style/8b6b547f-a357-4f1b-9842-4579c62dd42b) reference without
+copying its layouts or typography scale.
 
 Everything lives in two stylesheets with no build step:
 
 - `web/static/app.css`: tokens, base elements, shell, navigation, and shared components.
-- `web/static/operational.css`: page workspaces (dashboard, deals, sales, listing prep).
+- `web/static/operational.css`: what the pages are made of, such as results, deals, one item,
+  receipts, price charts, forms, and long lists.
+
+A page names its style sheets with `asset()`, which adds a mark that changes with the file. Browsers
+fetch a changed file at once and keep it otherwise.
 
 ## Tokens
 
@@ -32,12 +37,15 @@ Define colors once on `:root` and reference them by role. Older rules use legacy
 
 Financial state is never carried by color alone; every state also has a text label.
 
-- **Realized** profit uses the profit tokens and appears only for fully reconciled sales.
-- **Provisional** (recorded but incomplete) uses the provisional tokens and says *provisional*.
+- **Realized** profit uses the profit tokens and appears only when every cost of the sale is
+  confirmed and nothing about the cost of the item is unknown.
+- **Provisional** (recorded but incomplete) uses the provisional tokens and says *provisional*, or
+  "at most" in a table. A loss or a break-even price that still lacks a cost says "at least".
 - **Unknown** values use `.unknown-value`: a dashed chip reading *Unknown* or *Unavailable*, so an
   unknown never looks like `USD 0.00`.
-- Lifecycle badges (`acquired`, `listed`, `sold`, `archived`) use neutral or brand fills that do
-  not overlap the profit and loss colors.
+- A sum is headed by its kind of result. Realized and provisional results are never added up.
+- Lifecycle badges (`acquired`, `listed`, `sold`, `archived`) use neutral or brand fills that do not
+  overlap the profit and loss colors.
 
 ## Typography
 
@@ -49,23 +57,54 @@ fonts:
 - `--font-body`: Inter when installed, then the system UI font, for operational content.
 - `--font-mono`: Q-numbers and code.
 
-Financial figures use `font-variant-numeric: tabular-nums`. Display sizes are capped so dense
-tables and accounting forms stay at body size.
+Financial figures use `font-variant-numeric: tabular-nums`. Display sizes are capped so dense tables
+and accounting forms stay at body size.
 
 ## Components
 
 | Class | Purpose |
 | --- | --- |
 | `.panel` | Outlined card |
-| `.metrics` / `.metrics-3` | Headline number tiles; `.metric-primary`, `-profit`, `-provisional`, `-attention`, `-sky` set meaning |
+| `.figures` | The few figures that a page opens with, from edge to edge of their panel, with a line of explanation each |
+| `.item-header`, `.item-tabs` | What the page is about, its state, and the pages that belong to it |
+| `.to-do`, `.next-step` | What waits for the owner, as a sentence with one action |
+| `.receipt` | How an amount came together, line by line, with the result last |
+| `.ladder` | Every price that matters, from the lowest to the highest, with what it would leave |
+| `.price-strip`, `.month-chart` | The two charts, see below |
 | `.badge` | Pill status sticker; modifier classes match lifecycle and reconciliation states |
 | `.q-chip` | Inventory-sticker label for Q- and S-numbers |
 | `.button`, `.button.secondary`, `.button.accent`, `.button.small` | Pill buttons; `.small` applies only to fine pointers |
 | `.deal-price`, `.asking` | Price-tag treatment for source asking prices |
 | `.recon-grid` / `.recon-card` | Per-category reconciliation checklist |
 | `.unknown-value` | Dashed chip for unknown amounts |
-| `.prep-tag` (`.user`, `.estimate`, `.fact`) | Provenance labels in Quick Listing Prep |
-| `.empty`, `.prep-limit` | Dashed empty and limitation states |
+| `.table-wrap` | A wide table that scrolls inside its own focusable region, with the first column pinned |
+| `.table-rows` | A list whose rows become blocks on a phone; each cell needs a `data-label` |
+| `.form`, `.field`, `.field-row` | Forms with a hint under each field, written with the macros in `partials/forms.html` |
+| `.empty` | A dashed state for a list without entries. It says what belongs there and how to add it |
+| `.demo-note` | The line above every page that shows a [demo](../guides/demo.md) |
+
+### Charts
+
+Both charts are inline SVG that the server draws (`web/price_chart.py`, `web/month_chart.py`), so
+they work without a script:
+
+- One accent color and neutral tones. Provisional parts are hollow and dashed instead of having a
+  color of their own.
+- One axis, a few labels, and reference lines that end in their name and amount.
+- Every mark has a `<title>`, and the same numbers stand in a table or list beside the chart.
+
+## Words and forms
+
+- The words on a page are the ones in the guides. A button says exactly what happens, and the
+  confirmation uses the same words: **Save purchase costs**, then "Purchase costs saved."
+- Sentence case and full words: "prices you found" instead of "comps", and "Marketplace fees"
+  instead of `marketplace_fee`. The pages about live eBay data still have a few older labels.
+- Amounts read `USD 1,234.56`, a loss says so in words, and dates are `2026-12-22`. Filters in
+  `web/context.py` do this. `unbroken` keeps an amount or a date on one line.
+- An accepted form redirects to `#content`, so the confirmation is the first thing on the screen. A
+  refused one comes back with what was typed, and says what is wrong and how to correct it.
+- A form that creates something carries a one-time `form_token()`. Sending it twice creates one
+  record.
 
 ## Accessibility and responsiveness
 
@@ -73,7 +112,9 @@ tables and accounting forms stay at body size.
 - Below 900px the navigation becomes a wrapped four-column grid; touch layouts use 44px controls and
   16px form text. Dense tables scroll inside focusable regions with a pinned first column.
 - `prefers-reduced-motion: reduce` disables transitions.
-- Pages contain no scripts or inline styles, which the CSP and tests enforce.
+- Pages contain no inline styles and no scripts, which the CSP and tests enforce. The page with the
+  listing text is the only exception: `listing.js` copies the text to the clipboard and counts its
+  characters. Without it, the text can still be selected and copied by hand.
 
 Several minified rules in `app.css` are asserted verbatim by `tests/test_web_mobile.py` (the
 phone/touch media block, table scrolling, overflow wrapping, and navigation grid). Keep their exact
