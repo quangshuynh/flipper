@@ -1,9 +1,12 @@
 """Commands for selling: price plans, listings, offers, and expected fees."""
 
 import re
+from decimal import Decimal
 
 import pytest
 
+from inventory.details import ItemDetailsRepository
+from inventory.events import ItemHistory
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -34,6 +37,64 @@ def listed(item):
 
 
 # The whole path
+
+
+def test_from_a_find_to_a_return(flipper):
+    flipper(
+        'prospects add --title "RTX 3070" --source facebook --asking-price 180 '
+        "--condition used_untested"
+    )
+    for price, day in ((240, "2026-12-02"), (228, "2026-12-04"), (235, "2026-12-05")):
+        flipper(f"comparables add P0001 --sold {price} --shipping 0 --date {day}")
+    assert "Estimated value: USD 235.00\n" in flipper("comparables estimate P0001")
+    flipper("prospects buy P0001 --cost 150 --tax 9 --category gpu --acquired-at 2026-12-06")
+    flipper("inventory describe Q0001 --set brand=NVIDIA memory_gb=8 condition=used_tested")
+    flipper("inventory expense add Q0001 --category repair --amount 8.50 --date 2026-12-07")
+    flipper("inventory set-costs Q0001 --inbound-shipping 0")
+    flipper("inventory value Q0001 --from-comparables")
+
+    plan = flipper(
+        "inventory price Q0001 --asking-price 245 --minimum-offer 220 --fee-rate 13 "
+        "--fixed-fee 0.40 --buyer-shipping 12 --shipping-cost 14"
+    )
+    assert "Cost so far: USD 167.50\n" in plan
+    assert (
+        "  Your asking price: USD 245.00\n"
+        "    fees USD 33.81, you receive USD 209.19, profit USD 41.69, 24.9% of its cost\n"
+    ) in plan
+    flipper("listings add Q0001 --marketplace ebay --asking-price 245 --buyer-shipping 12")
+    assert flipper("offers add Q0001 --amount 230").endswith(
+        "At USD 230.00: fees USD 31.86, you receive USD 196.14, profit USD 28.64, 17.1%\n"
+        "  of its cost. USD 10.00 above the lowest you accept. 94% of the USD 245.00 you\n"
+        "  ask there.\n"
+    )
+    flipper("offers accept O000001")
+    assert flipper(
+        "sales record Q0001 --price 230 --buyer-shipping 12 --fees 31.86 --shipping-cost 13.95 "
+        "--nothing-else"
+    ) == (
+        f"Recorded S000001 | Q0001 | eBay | USD 242.00 with USD 12.00 shipping | {TODAY}\n"
+        "Closed as sold: L000001 on eBay\n"
+        "Realized profit: USD 28.69\n"
+    )
+    assert flipper.store.get("Q0001").status == "sold"
+
+    # The buyer sends it back: the sale keeps its costs, and the item is in stock at full cost.
+    assert flipper(
+        "sales return S000001 --refund 242 --fee-credit 31.46 --return-shipping 0 --reason loud"
+    ) == (
+        f"Recorded R000001 | S000001 | {TODAY}\n"
+        "Refund: USD 242.00\n"
+        "Realized loss: USD 14.35\n"
+        "Q0001 is now acquired\n"
+    )
+    record = flipper.store.get("Q0001")
+    assert (record.status, record.cost_basis.recorded) == ("acquired", Decimal("167.50"))
+    assert ItemDetailsRepository(flipper.store).get("Q0001").condition == "used_tested"
+    assert ItemValues(flipper.store).current("Q0001").value_cents == 23500
+    assert flipper("reports check").endswith(": no problems\n")
+    recorded = {event.subject_id for event in ItemHistory(flipper.store).list("Q0001")}
+    assert {"P0001", "E000001", "L000001", "O000001", "S000001", "R000001"} <= recorded
 
 
 # Planning a price
@@ -229,6 +290,19 @@ def test_a_listing_is_noted_repriced_and_ended(item):
     assert item("listings list Q0001 --all") == ended
     assert item("listings reopen L000001").startswith("Reopened L000001 | Q0001 | Garage group |")
     assert item.store.get("Q0001").status == "listed"
+
+
+def test_ages_are_counted_to_the_same_day_as_on_the_pages(item):
+    """West of Greenwich, the day of the reports begins before the evening is over."""
+    item("listings add Q0001 --marketplace ebay --asking-price 249 --date 2026-12-10")
+    item("inventory value Q0001 --set 200 --date 2026-09-16")
+    assert "days old" not in item("inventory value Q0001")
+    item.set_clock("2026-12-16T01:00:00Z")
+    assert " | since 2026-12-10 (6 days)\n" in item("listings list")
+    assert " | 91 days old\n" in item("inventory value Q0001")
+    assert item("reports portfolio").startswith("Stock on 2026-12-16\n")
+    # What the owner records today still gets the day on the owner's calendar.
+    assert f" | received {TODAY} | " in item("offers add Q0001 --amount 200")
 
 
 def test_ending_one_of_two_listings_leaves_the_item_listed(listed):

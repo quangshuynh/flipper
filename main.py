@@ -5,7 +5,6 @@ import os
 import secrets
 import sqlite3
 import sys
-import tempfile
 import warnings
 import webbrowser
 from collections.abc import Callable
@@ -87,13 +86,6 @@ from inventory.store import (
     ValuationValidationError,
 )
 from notifier.discord_notifier import send_deal_to_discord
-from reports.csv_export import EXPORTS
-from reports.estimates import valuation_accuracy_report
-from reports.service import (
-    build_summary_report,
-    inventory_report,
-    load_sales_report,
-)
 from storage_config import StorageConfigurationError, resolve_storage
 from utils.dedupe import init_db, has_seen, mark_seen
 from web import lan as web_lan
@@ -597,29 +589,6 @@ def build_parser() -> argparse.ArgumentParser:
     attach_valuation.add_argument("--deal-score", type=whole_number, required=True)
     attach_valuation.add_argument("--pricing-method", default="component-estimator")
     cli.add_commands(commands, inventory_commands)
-    reports = commands.add_parser("reports", help="show local reseller business reports")
-    reports.add_argument("--database", default=None, help=argparse.SUPPRESS)
-    report_commands = reports.add_subparsers(dest="report_command", required=True)
-    for name, help_text in (
-        ("summary", "show inventory and realized-economics summary"),
-        ("inventory", "show current inventory detail"),
-        ("sales", "show sale-level realized economics"),
-    ):
-        report = report_commands.add_parser(name, help=help_text)
-        report.add_argument(
-            "--from", dest="start", type=_parse_date, help="inclusive date (YYYY-MM-DD)"
-        )
-        report.add_argument(
-            "--to", dest="end", type=_parse_date, help="inclusive date (YYYY-MM-DD)"
-        )
-    report_commands.add_parser("valuation", help="show baseline estimate accuracy")
-    export = report_commands.add_parser(
-        "export", help="write a deterministic CSV export of local inventory or sales"
-    )
-    export.add_argument("dataset", choices=sorted(EXPORTS))
-    export.add_argument(
-        "--output", type=Path, help="CSV file to write atomically; defaults to standard output"
-    )
     auth = commands.add_parser(
         "auth", help="generate web sign-in configuration values (never stored by Flipper)"
     )
@@ -1147,257 +1116,6 @@ def run_ebay_command(args: argparse.Namespace) -> int:
         return 1
 
 
-def _report_date_range(args: argparse.Namespace) -> tuple[date | None, date | None]:
-    start = args.start.date() if args.start else None
-    end = args.end.date() if args.end else None
-    if start is not None and end is not None and start > end:
-        raise ValueError("report start date must be on or before end date")
-    return start, end
-
-
-def _report_money(currency: str, amount: Decimal) -> str:
-    exact = format(amount, "f")
-    if "." not in exact:
-        exact += ".00"
-    else:
-        whole, fractional = exact.split(".", 1)
-        exact = f"{whole}.{fractional.ljust(2, '0')}"
-    return f"{currency} {exact}"
-
-
-def _signed_usd(amount: Decimal) -> str:
-    return f"{'-' if amount < 0 else '+'}USD {abs(amount):.2f}"
-
-
-def _optional_usd(amount: Decimal | None) -> str:
-    return "unknown" if amount is None else f"${amount:.2f}"
-
-
-def _report_decimal(value: Decimal | None, *, suffix: str = "") -> str:
-    return "unavailable" if value is None else f"{value:.2f}{suffix}"
-
-
-def _print_inventory_report(report) -> None:
-    print("Inventory Report")
-    if not report.rows:
-        print("No inventory items found in the selected acquisition-date range.")
-    for row in report.rows:
-        record = row.record
-        print(
-            f"{record.inventory_id} | {record.status} | "
-            f"{_optional_usd(record.acquisition_cost)} | "
-            f"marketplace: {record.marketplace or 'none'} | SKU: {record.marketplace_sku or 'none'}"
-        )
-        print(
-            f"  acquired: {record.acquired_at or 'unknown'} | "
-            f"listed: {record.listed_at or 'none'} | "
-            f"sold: {record.sold_at or 'none'} | days held: "
-            f"{row.days_held if row.days_held is not None else 'unavailable'} | "
-            f"sale: {row.linked_sale_id or 'none'}"
-        )
-
-
-def _print_sales_report(report) -> None:
-    print("Sales Report")
-    if not report.rows:
-        print("No sales found in the selected sold-date range.")
-    for row in report.rows:
-        sale = row.sale
-        profit = (
-            _report_money(sale.currency, row.economics.recorded_profit)
-            if row.economics
-            else "unavailable"
-        )
-        margin = (
-            _report_decimal(row.margin * 100, suffix="%")
-            if row.margin is not None
-            else "unavailable"
-        )
-        print(
-            f"{sale.sale_id} | {sale.inventory_id} | {sale.sold_at} | "
-            f"gross: {_report_money(sale.currency, sale.gross_amount)} | "
-            f"acquisition: {_optional_usd(row.acquisition_cost_usd)}"
-        )
-        print(
-            f"  reducing: {_report_money(sale.currency, row.reducing_costs)} | "
-            f"credits: {_report_money(sale.currency, row.increasing_credits)} | "
-            f"recorded profit: {profit} | margin: {margin} | "
-            f"reconciliation: {row.reconciliation_state}"
-        )
-        if row.missing_categories:
-            print(f"  needs attention: {', '.join(row.missing_categories)}")
-
-
-def _print_summary_report(report, *, start, end) -> None:
-    inventory = report.inventory
-    sales = report.sales
-    print("Reseller Business Summary")
-    print("Inventory snapshot (current state; not affected by sale date filters)")
-    print(
-        f"  Active: {inventory.active_count} "
-        f"(acquired {inventory.status_counts.get('acquired', 0)}, "
-        f"listed {inventory.status_counts.get('listed', 0)})"
-    )
-    print(
-        f"  Sold: {inventory.status_counts.get('sold', 0)} | "
-        f"archived: {inventory.status_counts.get('archived', 0)}"
-    )
-    print(
-        "  Acquisition capital tied up: "
-        + (
-            f"USD {inventory.active_capital_usd:.2f}"
-            if inventory.active_capital_usd is not None
-            else "unavailable (unknown acquisition cost)"
-        )
-    )
-    average_cost = inventory.average_active_acquisition_cost_usd
-    print(f"  Average active acquisition cost: {_report_decimal(average_cost)}")
-    listed_age = _report_decimal(inventory.average_listed_age_days, suffix=" days")
-    print(f"  Average listed age: {listed_age}")
-    oldest = inventory.oldest_active
-    oldest_text = (
-        f"{oldest.record.inventory_id} ({oldest.days_held} days)"
-        if oldest is not None and oldest.days_held is not None
-        else "unavailable"
-    )
-    print(f"  Oldest active item: {oldest_text}")
-    range_text = f"{start or 'beginning'} through {end or 'present'}"
-    print(f"Sales (sold_at: {range_text})")
-    print(f"  Sales count: {len(sales.rows)}")
-    for currency, amount in sorted(sales.gross_by_currency.items()):
-        print(f"  Gross sales ({currency}): {_report_money(currency, amount)}")
-    print(
-        "  Acquisition cost / COGS (USD): "
-        + (
-            f"USD {sales.acquisition_cost_usd:.2f}"
-            if sales.acquisition_cost_usd is not None
-            else "unavailable (unknown acquisition cost)"
-        )
-    )
-    for currency in sorted(set(sales.reducing_by_currency) | set(sales.increasing_by_currency)):
-        print(
-            f"  Recorded reducing costs ({currency}): "
-            f"{_report_money(currency, sales.reducing_by_currency.get(currency, Decimal(0)))}"
-        )
-        print(
-            f"  Recorded increasing credits ({currency}): "
-            f"{_report_money(currency, sales.increasing_by_currency.get(currency, Decimal(0)))}"
-        )
-    for currency, amount in sorted(sales.recorded_profit_by_currency.items()):
-        print(f"  Recorded realized profit ({currency}): {_report_money(currency, amount)}")
-        reconciled_profit = sales.fully_reconciled_profit_by_currency.get(currency, Decimal(0))
-        incomplete_profit = sales.incomplete_recorded_profit_by_currency.get(currency, Decimal(0))
-        print(
-            f"  Fully reconciled realized profit ({currency}): "
-            f"{_report_money(currency, reconciled_profit)}"
-        )
-        print(
-            f"  Incomplete recorded profit ({currency}): "
-            f"{_report_money(currency, incomplete_profit)}"
-        )
-        margin = sales.aggregate_margin_by_currency[currency]
-        print(
-            f"  Aggregate recorded margin ({currency}): "
-            f"{_report_decimal(margin * 100, suffix='%') if margin is not None else 'unavailable'}"
-        )
-    counts = sales.reconciliation_counts
-    print(
-        "  Reconciliation: "
-        f"{counts.get('incomplete', 0)} incomplete | "
-        f"{counts.get('partially_reconciled', 0)} partially reconciled | "
-        f"{counts.get('fully_reconciled', 0)} fully reconciled"
-    )
-    print(f"  Average days held: {_report_decimal(sales.average_days_held)}")
-    print(f"  Median days held: {_report_decimal(sales.median_days_held)}")
-
-
-def _print_valuation_report(report) -> None:
-    print("Valuation Accuracy Report")
-    if not report.rows:
-        print("No sold item had an estimate from before its sale yet.")
-    for row in report.rows:
-        comparison = row.comparison
-        if comparison is None:
-            reason = "unsold" if row.sale is None else "currency mismatch"
-            print(f"{row.inventory.inventory_id} | comparison unavailable ({reason})")
-            continue
-        print(
-            f"{row.inventory.inventory_id} | estimated resale: "
-            f"{_report_money(comparison.currency, comparison.estimated_resale)} | actual gross: "
-            f"{_report_money(comparison.currency, comparison.actual_gross)} | resale error: "
-            f"{_report_money(comparison.currency, comparison.resale_error)}"
-        )
-        print(f"  {row.estimate.label}, {row.estimate.made_on}")
-        if comparison.fully_reconciled_actual_profit is not None:
-            reconciled_profit = _report_money(
-                comparison.currency, comparison.fully_reconciled_actual_profit
-            )
-            print(
-                f"  fully reconciled actual profit: {reconciled_profit} | "
-                "profit error: unavailable (gross estimate is not comparable)"
-            )
-        elif comparison.recorded_actual_profit is not None:
-            print(
-                "  recorded actual profit (incomplete): "
-                f"{_report_money(comparison.currency, comparison.recorded_actual_profit)} | "
-                "profit error: unavailable until fully reconciled"
-            )
-    print(f"Comparable sales: {report.comparable_count}")
-    print(
-        "Average absolute resale error: "
-        + (
-            _report_money(report.aggregate_currency, report.average_absolute_resale_error)
-            if report.average_absolute_resale_error is not None
-            else "unavailable"
-        )
-    )
-
-
-def run_reports_command(args: argparse.Namespace) -> int:
-    try:
-        store = InventoryStore(args.database)
-        if args.report_command == "export":
-            return _write_export(EXPORTS[args.dataset](store), args.output)
-        if args.report_command == "valuation":
-            _print_valuation_report(valuation_accuracy_report(store))
-            return 0
-        start, end = _report_date_range(args)
-        today = _utc_now().date()
-        if args.report_command == "summary":
-            report = build_summary_report(store, today=today, start=start, end=end)
-            _print_summary_report(report, start=start, end=end)
-        elif args.report_command == "inventory":
-            report = inventory_report(
-                store.list(), store.list_sales(), today=today, start=start, end=end
-            )
-            _print_inventory_report(report)
-        else:
-            _print_sales_report(load_sales_report(store, start=start, end=end))
-        return 0
-    except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
-
-
-def _write_export(content: bytes, output: Path | None) -> int:
-    """Write a fully built export; a file target is replaced atomically or left untouched."""
-    if output is None:
-        sys.stdout.buffer.write(content)
-        sys.stdout.flush()
-        return 0
-    output.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
-    try:
-        with os.fdopen(handle, "wb") as file:
-            file.write(content)
-        os.replace(temporary, output)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-    print(f"Wrote {output}", file=sys.stderr)
-    return 0
-
-
 _VERIFY_EXIT_CODES = {
     BackupStatus.VALID: 0,
     BackupStatus.INVALID: 1,
@@ -1575,8 +1293,6 @@ def main(argv: list[str] | None = None) -> int:
         return run_ebay_command(args)
     if args.command == "inventory":
         return run_inventory_command(args)
-    if args.command == "reports":
-        return run_reports_command(args)
     if args.command == "backup":
         return run_backup_command(args)
     if args.command == "auth":

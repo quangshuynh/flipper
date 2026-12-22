@@ -28,7 +28,7 @@
 </details>{% endif %}
 
 <section class="panel narrow" aria-labelledby="export-title"><h2 id="export-title">Export</h2>
-<p>One ZIP file with every record as CSV and JSON, which a spreadsheet or another program can open without Flipper. Keep it private, and do not use it as a backup: Flipper cannot load it again, and only the command line can add your attached files to it.</p>
+<p>One ZIP file with every record as CSV and JSON, which a spreadsheet or another program can open without Flipper. Keep it private, and do not use it as a backup: Flipper cannot load it again, and only the command line can add your attached files to it, with <code>python main.py export create --attachments</code>.</p>
 <form class="form" method="get" action="/settings/data/export.zip">{{ f.check('export', 'serials', 'Include serial numbers', serials, hint='They are left out unless you ask for them. One that you typed into a title, a note, or a listing stays in the file.') }}
 <div class="form-actions"><button class="button secondary" type="submit">Download all records</button></div></form>
 <p>Need only one list for a spreadsheet? Download <a href="/exports/inventory.csv" download>your inventory</a> or <a href="/exports/sales.csv" download>your sales</a> as CSV.</p>

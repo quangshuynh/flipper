@@ -255,7 +255,7 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     assert main.main(["reports", "--database", str(database), "valuation"]) == 0
     output = capsys.readouterr().out
     assert "actual gross: USD 110.10" in output
-    assert "recorded actual profit (incomplete)" in output
+    assert "provisional profit: at most USD " in output
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(database))
     client = local_client(app)
     assert "Baseline valuation" in client.get(f"/inventory/{item.inventory_id}").text

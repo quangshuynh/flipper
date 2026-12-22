@@ -49,6 +49,18 @@ def test_a_long_list_of_unknown_costs_fits_a_terminal(fan):
     )
 
 
+def test_an_unknown_price_is_never_shown_as_zero(fan):
+    fan("inventory expense add Q0001 --category repair --amount 5")
+    output = fan("inventory set-costs Q0001 --price unknown")
+    assert "Purchase price: unknown\n" in output
+    assert output.endswith(
+        "Cost so far: unknown\n"
+        "Known without the purchase price: USD 5.00\n"
+        "Still unknown: purchase price\n"
+    )
+    assert "Cost so far: unknown\n" in fan("reports portfolio")
+
+
 @pytest.mark.parametrize(
     ("options", "price", "tax", "shipping", "itemized"),
     [

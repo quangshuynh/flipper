@@ -52,9 +52,12 @@ the sale was in another currency, because Flipper does not convert currencies.
 | Command | What it prints |
 | --- | --- |
 | `python main.py reports summary` | Inventory and sales in total |
+| `python main.py reports portfolio` | What is in stock, what it cost, and what it is worth |
+| `python main.py reports monthly` | What each month earned |
 | `python main.py reports inventory` | Every item with its dates and days held |
 | `python main.py reports sales` | Every sale with its costs, profit, and state |
 | `python main.py reports valuation` | How close your estimates came to what buyers paid |
+| `python main.py reports check` | Records that contradict each other. It corrects nothing |
 | `python main.py reports export inventory` or `sales` | The records as [CSV](data-export.md) |
 
 The reports use the same calculations as the web pages, and none of them stores a total. `--from`

@@ -184,6 +184,39 @@ def test_categories_say_which_keys_there_are_and_what_they_accept(flipper):
 # Serial numbers
 
 
+def test_only_reveal_prints_a_serial_number(cpu):
+    added = cpu("inventory serial add Q0001 --label CPU", typed=f"{SERIAL}\n")
+    assert added == "Recorded for Q0001: 1 | ****XK92 | CPU\n"
+    cpu("inventory describe Q0001 --set brand=Intel")
+    cpu("listings add Q0001 --marketplace ebay --asking-price 100")
+
+    everything = added + "".join(
+        cpu(command)
+        for command in (
+            "inventory list",
+            "inventory show Q0001",
+            "inventory details Q0001",
+            "inventory describe Q0001 --set brand=Intel",
+            "inventory serial list Q0001",
+            "inventory history Q0001",
+            "inventory costs Q0001",
+            "inventory price Q0001",
+            "inventory value Q0001",
+            "listings list",
+            "reports portfolio",
+            "reports check",
+        )
+    )
+    everything += cpu("inventory serial find", typed="sn 4417 xk92")
+    assert "Q0001 | listed | Core i5-12400F" in everything
+    assert "4417" not in everything
+
+    assert cpu("inventory serial reveal Q0001 1") == f"{SERIAL}\n"
+    cpu("inventory serial remove Q0001 1")
+    assert "4417" not in cpu("inventory history Q0001")
+    assert cpu("inventory serial find", typed=SERIAL) == "No item has this serial number.\n"
+
+
 @pytest.mark.parametrize(
     ("command", "typed", "message"),
     [

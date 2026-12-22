@@ -1,0 +1,487 @@
+"""Commands that show how the business is doing, and check the books.
+
+Realized, provisional, and unrealized amounts are never added up, and every total says what it
+leaves out.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+from collections.abc import Sequence
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+from cli.common import (
+    UNKNOWN,
+    add_command,
+    capital,
+    counted,
+    dollars,
+    gain,
+    item_cost,
+    line,
+    print_wrapped,
+    reads_everything,
+    report_day,
+    so_far,
+    whole_number,
+)
+from cli.sales import margin_text, profit_text, result_text
+from inventory.amounts import parse_day
+from inventory.archive import WRITE_OFF_REASONS
+from inventory.errors import InventoryValidationError
+from inventory.store import InventoryStore
+from reports.csv_export import EXPORTS
+from reports.estimates import ValuationReportRow, valuation_accuracy_report
+from reports.portfolio import (
+    DEFAULT_MONTHS,
+    STALE_VALUE_DAYS,
+    MonthResult,
+    StockValue,
+    load_portfolio,
+    stock_value,
+)
+from reports.records_check import check_records
+from reports.service import (
+    ProfitState,
+    SaleReportRow,
+    SalesTotals,
+    build_summary_report,
+    inventory_report,
+    load_sales_report,
+    sales_totals,
+    utc_date,
+)
+from research.values import ItemValues
+
+
+def add_report_commands(reports) -> None:
+    for name, run, help_text, done in (
+        ("summary", _summary, "show the stock, and what the sales brought in", "sold"),
+        ("inventory", _inventory, "list every item with its cost and its dates", "bought"),
+        ("sales", _sales, "list every sale with what it earned", "sold"),
+    ):
+        report = add_command(reports, name, run, help_text)
+        report.add_argument("--from", dest="start", help=f"first day {done} (YYYY-MM-DD)")
+        report.add_argument("--to", dest="end", help=f"last day {done} (YYYY-MM-DD)")
+    add_command(
+        reports, "portfolio", _portfolio, "show what is in stock, what it cost, and its value"
+    )
+    monthly = add_command(reports, "monthly", _monthly, "show what every month brought in")
+    monthly.add_argument(
+        "--months",
+        type=whole_number,
+        default=DEFAULT_MONTHS,
+        help=f"how many (default {DEFAULT_MONTHS})",
+    )
+    add_command(
+        reports, "valuation", _valuation, "compare estimates from before a sale with its result"
+    )
+    add_command(
+        reports,
+        "check",
+        _check,
+        "check the books for contradictions",
+        more="The exit status is 1 when a problem was found. Nothing is ever corrected.",
+    )
+    export = add_command(
+        reports,
+        "export",
+        _export,
+        "write all items or all sales as one CSV table",
+        more="For everything that Flipper has recorded: export create",
+    )
+    export.add_argument("dataset", choices=sorted(EXPORTS))
+    export.add_argument("--output", type=Path, help="file to write (default: print the table)")
+
+
+def _dates(args: argparse.Namespace) -> tuple[date | None, date | None]:
+    start = parse_day(args.start, "--from", required=False)
+    end = parse_day(args.end, "--to", required=False)
+    if start and end and start > end:
+        raise InventoryValidationError("report start date must be on or before end date")
+    return start and date.fromisoformat(start), end and date.fromisoformat(end)
+
+
+def _period(start: date | None, end: date | None) -> str:
+    if start and end:
+        return f" from {start} to {end}"
+    return f" since {start}" if start else f" until {end}" if end else ""
+
+
+def _selling_costs(amount: Decimal, currency: str, *, complete: bool) -> str:
+    """What selling cost. As long as nothing is recorded, that is unknown and not zero."""
+    return so_far(amount if amount or complete else None, currency, complete=complete)
+
+
+def _average(amount: Decimal | None, currency: str | None = "USD") -> str:
+    """An average in whole cents. What was really paid is never rounded."""
+    if amount is None or currency is None:
+        return UNKNOWN
+    return dollars(amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), currency)
+
+
+def _days(count: Decimal) -> str:
+    """An average or a median in whole days, because dates are no more exact."""
+    return str(count.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+# Stock and sales together
+
+
+@reads_everything
+def _summary(store: InventoryStore, args: argparse.Namespace) -> None:
+    start, end = _dates(args)
+    today = report_day()
+    report = build_summary_report(store, today=today, start=start, end=end)
+    inventory = report.inventory
+    print("Reseller Business Summary")
+    chosen = ", whatever dates were chosen" if start or end else ""
+    print(f"Stock on {today}{chosen}")
+    _print_stock_cost(
+        stock_value([row.record for row in inventory.rows], {}, today=today), indent="  "
+    )
+    if inventory.active_count:
+        print(f"  Average cost: {_average(inventory.average_active_acquisition_cost_usd)}")
+    if (age := inventory.average_listed_age_days) is not None:
+        print(f"  Average days listed: {_days(age)}")
+    if (oldest := inventory.oldest_active) is not None and oldest.days_held is not None:
+        days = counted(oldest.days_held, "day")
+        print(f"  Oldest item: {oldest.record.inventory_id}, in stock for {days}")
+    counts = inventory.status_counts
+    gone = f"{counts.get('sold', 0)} sold, {counts.get('archived', 0)} archived"
+    print(f"  No longer in stock: {gone}")
+
+    sales = report.sales
+    print(f"Sales{_period(start, end)}: {len(sales.rows) or 'none'}")
+    for totals in sales_totals(sales.rows):
+        _print_total(totals)
+    if returned := sum(row.sale.returned for row in sales.rows):
+        came_back = counted(returned, "sale")
+        print(f"  Returned: {came_back}, counted in the revenue. A refund is a selling cost.")
+    _print_unknown_refunds(sales.rows, indent="  ")
+    timed = sum(row.days_held is not None for row in sales.rows)
+    _print_days_until_sold(sales.average_days_held, sales.median_days_held, timed, indent="  ")
+
+
+def _print_stock_cost(stock: StockValue, *, indent: str = "") -> None:
+    items = counted(stock.item_count, "item")
+    print(f"{indent}In stock: {items}, {stock.listed_count} of them listed")
+    if not stock.item_count:
+        return
+    priced = stock.item_count - stock.without_price
+    print(f"{indent}Cost so far: {dollars(stock.cost_usd) if priced else UNKNOWN}")
+    if priced and stock.without_price:
+        without = counted(stock.without_price, "item")
+        print(f"{indent}  not counted: {without} without a purchase price")
+    if stock.with_unknown_costs:
+        print(f"{indent}  other costs unknown: {counted(stock.with_unknown_costs, 'item')}")
+
+
+def _print_total(totals: SalesTotals) -> None:
+    """Print one kind of result in one currency."""
+    state, currency = totals.state, totals.currency
+    sales = counted(totals.sale_count, "sale")
+    match state:
+        case ProfitState.REALIZED:
+            print(f"  Realized: {sales}, every cost is known")
+        case ProfitState.PROVISIONAL:
+            print(f"  Provisional: {sales}, some cost is still unknown")
+        case _ if currency == "USD":
+            print(f"  Without a result: {sales}, the purchase price is unknown")
+        case _:
+            print(f"  Without a result: {sales} in {currency}, which Flipper does not convert")
+    print(f"    Revenue: {dollars(totals.gross, currency)}")
+    print(f"    Item costs: {so_far(totals.item_costs_usd, complete=totals.item_costs_known)}")
+    selling = _selling_costs(totals.selling_costs, currency, complete=totals.selling_costs_known)
+    if totals.credits:
+        selling += f", and {dollars(totals.credits, currency)} credited back"
+    print(f"    Selling costs: {selling}")
+    if totals.profit is not None:
+        name, amount = gain(totals.profit, complete=state is ProfitState.REALIZED)
+        margin = totals.margin
+        share = "" if margin is None else f", a margin of {margin_text(state, margin)}"
+        print(f"    {capital(name)}: {amount}{share}")
+
+
+def _print_unknown_refunds(rows: Sequence[SaleReportRow], *, indent: str = "") -> None:
+    """Name returned sales that count as if the buyer had got nothing back."""
+    waiting = [
+        row.sale.sale_id
+        for row in rows
+        if row.sale.returned
+        and "refunds" in row.missing_categories
+        and row.economics is not None
+        and "refund" not in row.economics.components_by_category
+    ]
+    if waiting:
+        print_wrapped(
+            "Refund unknown, so the provisional profit still includes what the buyer paid: "
+            + ", ".join(waiting),
+            indent=indent,
+        )
+
+
+def _print_days_until_sold(
+    average: Decimal | None, median: Decimal | None, timed: int, *, indent: str = ""
+) -> None:
+    if average is not None and median is not None:
+        print(
+            f"{indent}Days until sold: {_days(average)} on average, {_days(median)} median "
+            f"({counted(timed, 'sale')})"
+        )
+
+
+# Every item or sale
+
+
+@reads_everything
+def _inventory(store: InventoryStore, args: argparse.Namespace) -> None:
+    start, end = _dates(args)
+    items = store.list()
+    report = inventory_report(items, store.list_sales(), today=report_day(), start=start, end=end)
+    print(f"Inventory Report{_period(start, end)}")
+    if not report.rows:
+        print("No inventory items found.")
+    for row in report.rows:
+        record = row.record
+        print(
+            line(
+                record.inventory_id,
+                record.status,
+                f"cost: {item_cost(record.cost_basis)}",
+                f"marketplace: {record.marketplace or 'none'}",
+                f"SKU: {record.marketplace_sku or 'none'}",
+                record.title,
+            )
+        )
+        dates = line(
+            f"acquired: {record.acquired_at or UNKNOWN}",
+            f"listed: {utc_date(record.listed_at) if record.listed_at else 'none'}",
+            f"sold: {utc_date(record.sold_at) if record.sold_at else 'none'}",
+            f"days held: {UNKNOWN if row.days_held is None else row.days_held}",
+            f"sale: {row.linked_sale_id or 'none'}",
+        )
+        print(f"  {dates}")
+    undated = sum(record.acquired_at is None for record in items)
+    if undated and (start or end):
+        print(f"Left out: {counted(undated, 'item')} without a purchase date")
+
+
+@reads_everything
+def _sales(store: InventoryStore, args: argparse.Namespace) -> None:
+    start, end = _dates(args)
+    rows = load_sales_report(store, start=start, end=end).rows
+    print(f"Sales Report{_period(start, end)}")
+    if not rows:
+        print("No sales found.")
+    for row in rows:
+        sale = row.sale
+        cost = "not counted, it came back" if sale.returned else item_cost(row.cost_basis)
+        print(
+            line(
+                sale.sale_id,
+                sale.inventory_id,
+                sale.marketplace,
+                sale.sold_on,
+                f"revenue: {dollars(sale.gross_amount, sale.currency)}",
+                f"item cost: {cost}",
+            )
+        )
+        selling = _selling_costs(
+            row.reducing_costs - row.increasing_credits,
+            sale.currency,
+            complete=not row.missing_categories,
+        )
+        margin = ""
+        if row.margin is not None:
+            margin = f"margin: {margin_text(row.profit_state, row.margin)}"
+        print(f"  {line(f'selling costs: {selling}', result_text(row), margin)}")
+        if row.unknown_costs:
+            print_wrapped(f"still unknown: {', '.join(row.unknown_costs)}", indent="  ")
+
+
+def _outcome(row: ValuationReportRow) -> tuple[str, ...]:
+    """What the buyer paid, and how far that was from the estimate."""
+    if row.sale is None:
+        return ("not sold yet",)
+    error = f"{UNKNOWN}, because Flipper converts no currency"
+    if row.comparison is not None:
+        error = dollars(row.comparison.resale_error, row.comparison.currency)
+    paid = dollars(row.sale.gross_amount, row.sale.currency)
+    return f"actual gross: {paid}", f"resale error: {error}"
+
+
+@reads_everything
+def _valuation(store: InventoryStore, args: argparse.Namespace) -> None:
+    report = valuation_accuracy_report(store)
+    print("Valuation Accuracy Report")
+    if not report.rows:
+        print("No sold item had an estimate from before its sale yet.")
+    for row in report.rows:
+        estimate, compared = row.estimate, row.comparison
+        expected = f"estimated resale: {dollars(estimate.amount, estimate.currency)}"
+        print(line(row.inventory.inventory_id, expected, *_outcome(row)))
+        profit = ""
+        if compared is not None and compared.recorded_actual_profit is not None:
+            final = compared.fully_reconciled_actual_profit is not None
+            state = ProfitState.REALIZED if final else ProfitState.PROVISIONAL
+            profit = profit_text(state, compared.recorded_actual_profit)
+        print(f"  {line(f'{estimate.label}, {estimate.made_on}', profit)}")
+    print(f"Comparable sales: {report.comparable_count}")
+    error = _average(report.average_absolute_resale_error, report.aggregate_currency)
+    print(f"Average absolute resale error: {error}")
+
+
+# What is in stock, and every month
+
+
+@reads_everything
+def _portfolio(store: InventoryStore, args: argparse.Namespace) -> None:
+    portfolio = load_portfolio(store, ItemValues(store).current_by_item(), today=report_day())
+    stock = portfolio.stock
+    print(f"Stock on {portfolio.as_of}")
+    _print_stock_cost(stock)
+    if not stock.item_count:
+        return
+    print(f"Estimated value: {dollars(stock.value_usd)}")
+    if stock.valued_count and stock.unvalued_count:
+        print(f"  not counted: {counted(stock.unvalued_count, 'item')} without a value")
+    if stock.stale_count:
+        print(f"  older than {STALE_VALUE_DAYS} days: {counted(stock.stale_count, 'value')}")
+    if stock.unrealized_usd is None:
+        print(f"Unrealized profit: {UNKNOWN}")
+    else:
+        name, amount = gain(stock.unrealized_usd, complete=not stock.compared_with_unknown_costs)
+        print(f"Unrealized {name}: {amount}")
+        worth, cost = dollars(stock.compared_value_usd), dollars(stock.compared_cost_usd)
+        items = counted(stock.compared_count, "item")
+        print(f"  {items} with a price and a value: worth {worth}, cost {cost}")
+        print("  an estimate before selling costs, not income")
+    held, unlisted = stock.average_days_held, stock.average_days_unlisted
+    print(f"Average days held: {UNKNOWN if held is None else _days(held)}")
+    if held is not None and stock.without_date:
+        print(f"  not counted: {counted(stock.without_date, 'item')} without a purchase date")
+    if unlisted is not None:
+        print(f"Average days held without a listing: {_days(unlisted)}")
+
+
+@reads_everything
+def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
+    if args.months < 1:
+        raise InventoryValidationError("--months must be 1 or more")
+    portfolio = load_portfolio(
+        store, ItemValues(store).current_by_item(), today=report_day(), months=args.months
+    )
+    if not portfolio.months:
+        print("No sales and no write-offs recorded.")
+        return
+    for month in portfolio.months:
+        print(_month_line(month.month, month))
+    print(_month_line("All time", portfolio.total))
+    _print_days_until_sold(
+        portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
+    )
+    if portfolio.total.provisional_count:
+        print_wrapped(
+            "Provisional means that a cost is still unknown, which can only make it worse."
+        )
+    _print_unknown_refunds(load_sales_report(store).rows)
+    incomplete = [
+        item.inventory_id
+        for item in store.list()
+        if item.status == "archived"
+        and item.archive_reason in WRITE_OFF_REASONS
+        and item.cost_basis.missing
+        and item.cost_basis.recorded is not None
+    ]
+    if incomplete:
+        print_wrapped(
+            "Written off with a cost still unknown, which can only make the loss bigger: "
+            + ", ".join(incomplete)
+        )
+
+
+def _month_line(label: str, month: MonthResult) -> str:
+    written_off = month.written_off_count - month.written_off_unknown
+    return line(
+        label,
+        f"{month.sold_count} sold",
+        # Zero stands for sales in another currency, which no total here includes.
+        f"revenue: {dollars(month.revenue_usd)}" if month.revenue_usd else "",
+        _part(profit_text(ProfitState.REALIZED, month.realized_usd), month.realized_count),
+        _part(profit_text(ProfitState.PROVISIONAL, month.provisional_usd), month.provisional_count),
+        _part(f"profit: {UNKNOWN}", month.unavailable_count),
+        f"{month.returned_count} returned" if month.returned_count else "",
+        _part(f"written off: {dollars(month.written_off_usd)}", written_off, "item"),
+        _part(f"written off: {UNKNOWN}", month.written_off_unknown, "item"),
+        f"realized result: {dollars(month.result_usd)}" if month.written_off_usd else "",
+    )
+
+
+def _part(text: str, count: int, noun: str = "sale") -> str:
+    """One amount of a month with what it is made of, or nothing when it has no part in it."""
+    return f"{text} ({counted(count, noun)})" if count else ""
+
+
+# Checking the books
+
+
+def _check(store: InventoryStore, args: argparse.Namespace) -> int:
+    try:
+        result = check_records(store)
+    except (ArithmeticError, LookupError, TypeError, ValueError) as exc:
+        # Damage that stops the calculation, such as text where an amount belongs.
+        missing = "a record refers to one that does not exist"
+        raise InventoryValidationError(
+            "the check did not finish, because something in the database cannot be read "
+            f"({missing if isinstance(exc, LookupError) else exc}); if this happens every time, "
+            "go back to your newest backup"
+        ) from exc
+    for found in result.findings:
+        # The text about a numbered record goes on from its number. Any other text is complete.
+        numbered = found.subject[1:].isdecimal()
+        text = f"{found.subject} {found.text}" if numbered else found.text
+        print_wrapped(f"{found.severity.capitalize()}: {text}")
+    checked = ", ".join(
+        (
+            counted(result.items, "item"),
+            counted(result.sales, "sale"),
+            counted(result.costs, "selling cost"),
+        )
+    )
+    outcome = counted(len(result.problems), "problem") if result.problems else "no problems"
+    if result.notices:
+        outcome += f" and {counted(len(result.notices), 'notice')}"
+    print(f"Checked {checked}: {outcome}")
+    return 0 if result.ok else 1
+
+
+# One table as CSV
+
+
+def _export(store: InventoryStore, args: argparse.Namespace) -> None:
+    content = EXPORTS[args.dataset](store)
+    if args.output is None:
+        sys.stdout.buffer.write(content)
+        sys.stdout.flush()
+        return
+    _replace(args.output, content)
+    print(f"Wrote {args.output}", file=sys.stderr)
+
+
+def _replace(path: Path, content: bytes) -> None:
+    """Write a file completely, or leave the one that was there as it is."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise

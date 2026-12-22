@@ -217,12 +217,16 @@ def test_cli_reports_output_economics_attention_and_no_customer_pii(tmp_path, ca
     base = ["reports", "--database", str(database)]
     assert main.main([*base, "summary", "--from", "2026-09-01", "--to", "2026-09-01"]) == 0
     summary = capsys.readouterr().out
-    assert "Recorded realized profit (USD): USD 51.56" in summary
-    assert "Fully reconciled realized profit (USD): USD 0.00" in summary
-    assert "1 incomplete" in summary
+    assert "Provisional: 1 sale, some cost is still unknown" in summary
+    assert "Profit: at most USD 51.56, a margin of at most 71.6%" in summary
+    assert "Realized" not in summary
     assert main.main([*base, "sales"]) == 0
     sales_output = capsys.readouterr().out
-    assert "needs attention: fees, shipping, refunds, adjustments" in sales_output
+    assert "provisional profit: at most USD 51.56" in sales_output
+    # A fee was noted, but nobody said that it is the only one.
+    assert (
+        "still unknown: marketplace fees, shipping you paid, refunds, other costs and credits"
+    ) in " ".join(sales_output.split())
     assert "buyer" not in sales_output.lower()
     assert "address" not in sales_output.lower()
     assert main.main([*base, "inventory"]) == 0
@@ -251,4 +255,4 @@ def test_cli_money_output_preserves_subcent_precision(tmp_path, capsys):
     store = InventoryStore(database)
     _sell(store, 1, gross="12.345")
     assert main.main(["reports", "--database", str(database), "sales"]) == 0
-    assert "gross: USD 12.345" in capsys.readouterr().out
+    assert "revenue: USD 12.345" in capsys.readouterr().out
