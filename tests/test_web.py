@@ -10,6 +10,7 @@ from inventory.store import InventoryStore
 from inventory.attachments import AttachmentService
 from ebay.listings import EbayActiveListing
 from ebay.orders import EbayOrder, EbayOrderLineItem, Money, OrderPricingSummary
+from inventory.events import ItemHistory
 from research.evidence import Comparables
 from research.prospects import Prospects
 import web.app as web_app
@@ -872,7 +873,7 @@ def test_listing_get_is_read_only_and_renders_all_attention_states(monkeypatch, 
     assert "Import into Flipper" in response.text
     assert "no Flipper Q-number SKU" in response.text
     assert "not a canonical Flipper Q-number" in response.text
-    assert "Review manually" in response.text
+    assert "Q0002 is sold in Flipper, but this listing is still active." in response.text
     assert "eBay asking price: USD 75.00" in response.text
     assert 'value="75' not in response.text
 
@@ -1186,8 +1187,30 @@ def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, t
     record = store.get("Q0001")
     assert record.acquisition_cost == Decimal("47.25")
     assert record.acquired_at == "2026-09-17"
-    assert record.marketplace_item_id == "v1|123|0"
     assert record.acquisition_cost != Decimal("55")
+    added = ItemHistory(store).list("Q0001")[0]
+    assert added.summary == "Added to inventory from the eBay listing v1|123|0"
+
+
+def test_something_bought_on_ebay_can_be_sold_on_ebay(monkeypatch, tmp_path):
+    """The listing it was bought from must not stand in the way of the owner's own one."""
+    client, store = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(web_app, "_discovery", _Discovery)
+    client.post(
+        "/deals/ebay/v1%7C123%7C0/acquire",
+        data={
+            "acquisition_cost": "47.25",
+            "acquired_at": "2026-09-17",
+            "acquisition_source": "eBay",
+        },
+    )
+    own = EbayActiveListing("456", "Q0001", "Camera", "Active", Money(Decimal("90"), "USD"), 1)
+    _mock_live_listings(monkeypatch, [own])
+    assert "Linked to Q0001" in client.get("/ebay/listings").text
+
+    client.post("/ebay/listings/sync", data={"confirm": "1"})
+    listed = store.get("Q0001")
+    assert (listed.status, listed.ebay_listing_id, listed.source) == ("listed", "456", "eBay")
 
 
 def test_deal_acquisition_rejects_cross_origin(monkeypatch, tmp_path):

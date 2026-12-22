@@ -17,11 +17,24 @@ CHANNELS: dict[str, str] = {
     "local": "Local sale",
 }
 CHANNEL_MAX = 60
+# eBay's search names a listing "v1|123456789|0". For the seller of it, it is only "123456789".
+_FOUND_ON_EBAY = "v1|"
 
 
 def channel_label(key: str) -> str:
     """Return the display name for a stored key, or the text itself when it is a custom one."""
     return CHANNELS.get(key, key)
+
+
+def own_ebay_listing(marketplace: str | None, listing_id: str | None) -> str | None:
+    """The identity of the owner's own eBay listing, from the link stored with an item.
+
+    Buying something through the eBay research used to store the seller's listing in the same
+    place. Such an item is not linked to anything the owner listed.
+    """
+    if not listing_id or listing_id.startswith(_FOUND_ON_EBAY):
+        return None
+    return listing_id if (marketplace or "").casefold() == "ebay" else None
 
 
 def channel_key(text: str) -> str:

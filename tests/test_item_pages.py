@@ -280,6 +280,18 @@ def test_the_overview_answers_the_four_questions_and_names_the_next_step(browser
     assert "Not known yet Needs selling fees" in listed
 
 
+def test_the_listing_it_was_bought_from_is_not_shown_as_its_own(browser, store):
+    """Older versions stored the listing found by eBay's search where the owner's own one goes."""
+    _add(store, "RTX 4080", paid="560")
+    store.update("Q0001", marketplace="ebay", marketplace_item_id="v1|999|0")
+    assert "Bought through ebay Listing v1|999|0" in _text(browser.get("/inventory/Q0001"))
+    assert "Q0001" not in browser.get("/inventory", params={"linkage": "linked"}).text
+
+    store.update("Q0001", marketplace_item_id="123456789012")
+    assert "Linked marketplace ebay Listing 123456789012" in _text(browser.get("/inventory/Q0001"))
+    assert "Q0001" in browser.get("/inventory", params={"linkage": "linked"}).text
+
+
 def test_editing_keeps_unknown_facts_unknown_and_writes_history(browser, store):
     _add(store, "RTX 4080", notes="first")
     page = browser.get("/inventory/Q0001/edit")

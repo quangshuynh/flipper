@@ -157,7 +157,7 @@ def _listing_fields(
     record: InventoryRecord, plan: PricingPlan, active: Sequence[ListingRecord]
 ) -> dict[str, str]:
     """Start with the planned price, and with the eBay listing that a sync has linked."""
-    linked = record.marketplace_item_id if not active else None
+    linked = record.ebay_listing_id if not active else None
     planned = plan.inputs.asking_price_cents
     return {
         "marketplace": "eBay" if linked else "",

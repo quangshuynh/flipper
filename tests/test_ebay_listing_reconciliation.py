@@ -6,6 +6,7 @@ import pytest
 from ebay.listing_reconciliation import ListingReconciliationState, reconcile_active_listings
 from ebay.listings import EbayActiveListing
 from ebay.orders import Money
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore, InventoryValidationError
 
 
@@ -43,10 +44,69 @@ def test_historical_lifecycle_is_conflict(tmp_path, status):
         store.transition_status("Q0001", "sold")
     else:
         store.transition_status("Q0001", "archived")
-    assert (
-        reconcile_active_listings([listing()], store.list())[0].state
-        is ListingReconciliationState.CONFLICT
+    result = reconcile_active_listings([listing()], store.list())[0]
+    assert result.state is ListingReconciliationState.CONFLICT
+    assert result.reason == (
+        f"Q0001 is {status} in Flipper, but this listing is still active. End it on eBay, or "
+        "correct Q0001."
     )
+
+
+def test_the_listing_an_item_was_bought_from_is_not_the_owners_own(tmp_path):
+    """Flipper used to store it in the same field, the way eBay's search writes it."""
+    store = InventoryStore(tmp_path / "i.db")
+    bought = add(store, marketplace="ebay", marketplace_item_id="v1|999|0")
+    assert bought.ebay_listing_id is None
+
+    result = reconcile_active_listings([listing()], store.list())[0]
+    assert result.state is ListingReconciliationState.MATCHED
+    linked, changed = store.sync_ebay_listing(
+        "Q0001", marketplace_item_id="123", marketplace_sku="Q0001"
+    )
+    assert changed and linked.status == "listed"
+    assert linked.ebay_listing_id == linked.marketplace_item_id == "123"
+    replaced = [event.changes for event in ItemHistory(store).list("Q0001") if event.changes]
+    assert {"marketplace_item_id": ("v1|999|0", "123")}.items() <= replaced[-1].items()
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        (
+            {"marketplace": "craigslist", "marketplace_item_id": "abc"},
+            "Q0001 is linked to craigslist, not to eBay. Clear or correct the link on its Edit "
+            "page.",
+        ),
+        (
+            {"marketplace": "eBay", "marketplace_item_id": "456"},
+            "Q0001 is linked to eBay listing 456. If this one replaced it, correct the listing ID "
+            "on its Edit page.",
+        ),
+        (
+            {"marketplace": "eBay", "marketplace_sku": "SHELF-4"},
+            "Q0001 is stored with the SKU SHELF-4. Correct it on its Edit page.",
+        ),
+    ],
+)
+def test_a_conflict_says_what_disagrees_and_where_to_correct_it(tmp_path, fields, reason):
+    store = InventoryStore(tmp_path / "i.db")
+    add(store, **fields)
+    result = reconcile_active_listings([listing()], store.list())[0]
+    assert (result.state, result.reason) == (ListingReconciliationState.CONFLICT, reason)
+
+
+def test_a_conflict_names_the_other_item_or_the_repeated_label(tmp_path):
+    store = InventoryStore(tmp_path / "i.db")
+    add(store)
+    add(store, marketplace="ebay", marketplace_item_id="123")
+    result = reconcile_active_listings([listing()], store.list())[0]
+    assert result.reason == "This listing is linked to Q0002, but its custom label says Q0001."
+    missing = reconcile_active_listings([listing("Q0009")], store.list())[0]
+    assert missing.reason == "This listing is linked to Q0002, but its custom label says Q0009."
+    twice = reconcile_active_listings([listing(), listing(item_id="124")], store.list())
+    assert {result.reason for result in twice} == {
+        "More than one active listing has the custom label Q0001. Give each item its own."
+    }
 
 
 def test_sync_is_explicit_atomic_and_idempotent(tmp_path):

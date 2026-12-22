@@ -97,9 +97,9 @@ def inventory_page(
             if _matches(search, row.record, described.get(row.record.internal_id))
         ]
     if linkage == "linked":
-        rows = [row for row in rows if row.record.marketplace_item_id]
+        rows = [row for row in rows if row.record.ebay_listing_id]
     elif linkage == "unlinked":
-        rows = [row for row in rows if not row.record.marketplace_item_id]
+        rows = [row for row in rows if not row.record.ebay_listing_id]
     selected_sort = sort if sort in _SORTS else "acquired_desc"
     rows = _sorted(rows, selected_sort)
     active: dict[int, list] = {}

@@ -185,6 +185,14 @@ def test_an_item_is_listed_from_its_first_listing_until_its_last_one_ends(store,
     )
 
 
+def test_an_item_bought_on_ebay_is_back_in_stock_when_its_own_listing_ends(store, listings):
+    add(store)
+    store.update("Q0001", marketplace="ebay", marketplace_item_id="v1|999|0")
+    listings.start("Q0001", **FACEBOOK)
+    listings.end("L000001", reason="removed", ended_on="2026-11-09")
+    assert store.get("Q0001").status == "acquired"
+
+
 def test_an_ebay_linked_item_stays_listed_when_its_recorded_listings_end(store, listings):
     add(store)
     store.sync_ebay_listing("Q0001", marketplace_item_id="110000000001", marketplace_sku="Q0001")

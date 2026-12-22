@@ -30,7 +30,7 @@ from inventory.amounts import (
 )
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import Change, changed_fields, record_event
-from marketplace.channels import channel_key, channel_label
+from marketplace.channels import channel_key, channel_label, own_ebay_listing
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
@@ -473,7 +473,7 @@ class MarketplaceListings:
             changes = _write_end(connection, listing, reason=reason, on=day, at=at)
             if (
                 item["status"] == "listed"
-                and not item["marketplace_item_id"]
+                and not own_ebay_listing(item["marketplace"], item["marketplace_item_id"])
                 and not _active_listings(connection, item["internal_id"])
             ):
                 self._store.transition_row(connection, item, "acquired", record=False)

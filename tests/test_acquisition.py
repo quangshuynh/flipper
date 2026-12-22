@@ -6,6 +6,7 @@ import main
 import pytest
 
 from acquisition import AnalysisResult, acquire_from_analysis
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore, InventoryValidationError
 from models import DealEvaluation, Listing, ParsedSpecs
 
@@ -63,8 +64,11 @@ def test_explicit_acquisition_creates_q_number_and_exact_baseline(tmp_path):
     assert item.acquired_at == "2026-09-16"
     assert item.source == "estate sale"
     assert item.acquisition_cost != Decimal("300")
-    assert item.marketplace == "synthetic-market"
-    assert item.marketplace_item_id == "export-123"
+    # Those fields are for the owner's own listing, so the history says where this came from.
+    assert (item.marketplace, item.marketplace_item_id) == (None, None)
+    assert ItemHistory(store).list("Q0001")[0].summary == (
+        "Added to inventory from the analyzed synthetic-market listing export-123"
+    )
     baseline = store.baseline_valuation(item.inventory_id)
     assert baseline is not None
     assert baseline.is_baseline is True

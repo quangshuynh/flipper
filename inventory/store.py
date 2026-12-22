@@ -16,6 +16,7 @@ from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
 from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
+from marketplace.channels import own_ebay_listing
 
 VALID_STATUSES = ("acquired", "listed", "sold", "archived")
 SALE_COST_TYPES = ("marketplace_fee", "shipping_cost", "refund", "other_adjustment")
@@ -175,6 +176,11 @@ class InventoryRecord:
     @property
     def acquisition_cost(self) -> Decimal | None:
         return _usd(self.acquisition_cost_cents)
+
+    @property
+    def ebay_listing_id(self) -> str | None:
+        """The owner's own eBay listing that this item is linked to."""
+        return own_ebay_listing(self.marketplace, self.marketplace_item_id)
 
     @property
     def cost_basis(self) -> CostBasis:
@@ -1192,7 +1198,9 @@ class InventoryStore:
         marketplace: str | None = None,
         marketplace_item_id: str | None = None,
         marketplace_sku: str | None = None,
+        summary: str = "Added to inventory",
     ) -> InventoryRecord:
+        """Create an acquired item. ``summary`` is the first entry of its history."""
         if status != "acquired":
             raise InventoryValidationError(
                 "new inventory items must start as acquired; use inventory status to transition"
@@ -1210,7 +1218,7 @@ class InventoryStore:
             marketplace_sku=marketplace_sku,
         )
         with self.transaction() as connection:
-            inventory_id, _ = self._insert_added(connection, values)
+            inventory_id, _ = self._insert_added(connection, values, summary=summary)
         return self.get(inventory_id)
 
     def insert_item(
@@ -1366,11 +1374,10 @@ class InventoryStore:
                 raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
             if row["status"] in {"sold", "archived"}:
                 raise InventoryValidationError("active eBay listing conflicts with local lifecycle")
+            linked = own_ebay_listing(row["marketplace"], row["marketplace_item_id"])
             if (
                 (row["marketplace"] and row["marketplace"].casefold() != "ebay")
-                or (
-                    row["marketplace_item_id"] and row["marketplace_item_id"] != marketplace_item_id
-                )
+                or (linked and linked != marketplace_item_id)
                 or (row["marketplace_sku"] and row["marketplace_sku"] != marketplace_sku)
             ):
                 raise InventoryValidationError("active eBay listing conflicts with durable linkage")
@@ -1461,6 +1468,7 @@ class InventoryStore:
         marketplace: str | None = None,
         marketplace_item_id: str | None = None,
         marketplace_sku: str | None = None,
+        summary: str = "Added to inventory from an analyzed listing",
     ) -> InventoryRecord:
         """Create one acquired Q-number and its baseline valuation atomically."""
         item_values = self._validate_values(
@@ -1500,7 +1508,7 @@ class InventoryStore:
                 internal_id,
                 at=self._utc_now(),
                 kind="added",
-                summary="Added to inventory from an analyzed listing",
+                summary=summary,
             )
             connection.commit()
         except Exception:

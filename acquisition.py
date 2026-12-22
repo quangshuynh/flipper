@@ -1,4 +1,8 @@
-"""Explicit conversion of an analyzed listing into durable acquired inventory."""
+"""Explicit conversion of an analyzed listing into durable acquired inventory.
+
+The history of the new item says which listing it was bought from. The item's own link to a
+marketplace stays empty, because that is for the listing the owner will make.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +12,7 @@ from decimal import Decimal
 
 from inventory.store import InventoryRecord, InventoryStore
 from deals.models import DealOpportunity
+from marketplace.channels import channel_label
 from models import DealEvaluation, Listing
 from parser.ai_enricher import enrich_specs_with_ai
 from parser.extractor import extract_specs
@@ -86,8 +91,9 @@ def acquire_from_analysis(
         acquired_at=acquired_at,
         acquisition_cost=acquisition_cost,
         notes=notes,
-        marketplace=listing.source,
-        marketplace_item_id=listing.listing_id,
+        summary=(
+            f"Added to inventory from the analyzed {listing.source} listing {listing.listing_id}"
+        ),
         analyzed_at=analysis.analyzed_at,
         currency=analysis.currency,
         estimated_market_value=Decimal(str(deal.estimated_market_value)),
@@ -119,6 +125,8 @@ def acquire_opportunity(
         acquired_at=acquired_at,
         acquisition_cost=acquisition_cost,
         notes=notes,
-        marketplace=opportunity.source.value,
-        marketplace_item_id=opportunity.source_listing_id,
+        summary=(
+            f"Added to inventory from the {channel_label(opportunity.source.value)} listing "
+            f"{opportunity.source_listing_id}"
+        ),
     )
