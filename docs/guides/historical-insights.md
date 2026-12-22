@@ -56,8 +56,10 @@ more than one estimate, and the first of these that exists counts:
 1. The analysis saved with the purchase. `python main.py acquire` saves one, and
    `python main.py inventory attach-valuation` adds one to an item that you already have.
 2. The expected selling price of the possible purchase that the item was.
-3. The last value that you noted on its **Research** tab before the sale. A value from the day of
-   the sale still counts, and one from a later day does not.
+3. The last value that you noted on its **Research** tab.
+
+An estimate from the day of the sale still counts. One from a later day knew the answer already, so
+it does not, whichever of the three it is.
 
 Only an estimate in the currency of the sale can be compared, because nothing is ever converted. A
 sale that came back is left out. Open the list below the numbers to see every sale beside its

@@ -27,7 +27,11 @@ from web.app import app
 def store(tmp_path, monkeypatch):
     path = tmp_path / "estimates.db"
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(path))
-    return InventoryStore(path, clock=lambda: datetime(2026, 12, 22, 12, tzinfo=timezone.utc))
+    today = ["2026-12-22"]
+    clock = lambda: datetime.fromisoformat(f"{today[0]}T12:00:00+00:00")  # noqa: E731
+    store = InventoryStore(path, clock=clock)
+    store.set_day = lambda day: today.__setitem__(0, day)
+    return store
 
 
 @pytest.fixture
@@ -39,14 +43,17 @@ def _note(store, item, value, day):
     ItemValues(store).set_own(item, value=value, valued_on=day)
 
 
-def _bought(store, expected, **fields):
+def _bought(store, expected, *, on="2026-10-01", **fields):
     """Buy something that was a possible purchase with an expected selling price."""
+    store.set_day(on)
     prospect = Prospects(store).create(PROSPECT | fields).prospect_id
     form = FORM | {"expected_resale": expected}
     currency = fields.get("currency", "USD")
     BuyingPlans(store).save(prospect, parse_buying(form, currency=currency))
     item = NewItem("RTX 4080", "eBay", "2026-10-01", PurchaseCosts(60000))
-    return add_item(store, item, prospect_id=prospect).inventory_id
+    number = add_item(store, item, prospect_id=prospect).inventory_id
+    store.set_day("2026-12-22")
+    return number
 
 
 def _only(store):
@@ -95,12 +102,33 @@ def test_what_was_expected_when_it_was_bought_counts_first(store):
     sell(store, item, "2026-12-01", 71000)
     planned = _only(store).estimate
     assert (planned.source, planned.amount) == (EstimateSource.PLAN, Decimal("735"))
-    assert (planned.made_on, planned.label) == (date(2026, 12, 22), "When you bought it")
+    assert (planned.made_on, planned.label) == (date(2026, 10, 1), "When you bought it")
 
     _valuation(store, item, expected_resale_value=Decimal("760"))
     saved = _only(store).estimate
     assert (saved.source, saved.amount) == (EstimateSource.ANALYSIS, Decimal("760"))
     assert (saved.made_on, saved.label) == (date(2026, 8, 1), "From its analysis")
+
+
+def test_an_analysis_or_a_plan_from_after_the_sale_knew_the_answer_too(store):
+    analyzed, planned = add(store, "PC", "400"), _bought(store, "735", on="2026-12-02")
+    for item in (analyzed, planned):
+        sell(store, item, "2026-12-01", 71000)
+    after = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    _valuation(store, analyzed, analyzed_at=after, expected_resale_value=Decimal("710"))
+    report = valuation_accuracy_report(store)
+    assert (report.rows, report.comparable_count) == ((), 0)
+
+    # A value noted before the sale takes its place.
+    _note(store, planned, "700", "2026-11-20")
+    assert _only(store).estimate.source is EstimateSource.RESEARCH
+
+
+def test_an_analysis_of_the_day_of_the_sale_was_made_before_it(store):
+    item = add(store, "PC", "400")
+    _valuation(store, item, analyzed_at=datetime(2026, 12, 1, 23, 59, tzinfo=timezone.utc))
+    sell(store, item, "2026-12-01", 71000)
+    assert _only(store).estimate.source is EstimateSource.ANALYSIS
 
 
 def test_a_plan_without_an_expected_price_says_nothing(store):
@@ -179,7 +207,7 @@ def test_a_sale_page_leaves_out_what_cannot_be_compared(browser, store):
     item = _bought(store, "650", currency="EUR")
     sale = sell(store, item, "2026-12-01", 71000)
     shown = _text(browser.get(f"/sales/{sale.sale_id}"))
-    assert "You expected EUR 650.00 When you bought it, 2026-12-22" in shown
+    assert "You expected EUR 650.00 When you bought it, 2026-10-01" in shown
     assert "Difference Unknown Different currencies" in shown
 
 
@@ -203,7 +231,7 @@ def test_insights_lists_every_estimate_with_its_sale(browser, store):
     page = _text(browser.get("/insights"))
     assert "Compared 2 sales" in page
     assert (
-        "Q0002 RTX 4080 USD 735.00 When you bought it, 2026-12-22 USD 710.00 2026-12-01 "
+        "Q0002 RTX 4080 USD 735.00 When you bought it, 2026-10-01 USD 710.00 2026-12-01 "
         "USD 25.00 less 3.4%" in page
     )
     assert (

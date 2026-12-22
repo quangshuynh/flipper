@@ -3,7 +3,8 @@
 An item can be estimated more than once before it is sold. What was expected when it was bought
 counts first, because that is what the money was spent on: the analysis saved with the purchase,
 or the plan of the possible purchase that the item was. Without either, the last value noted on its
-Research tab on or before the day of the sale counts. A value noted later knew the answer already.
+Research tab counts. None of them counts when it was made after the day of the sale, because then it
+knew the answer already.
 """
 
 from __future__ import annotations
@@ -76,7 +77,9 @@ def compare_with_estimates(
         number, sale = item.inventory_id, sold.get(item.inventory_id)
         known = [found[number] for found in (analyses, plans) if number in found]
         if sale is not None:
-            known += _noted_before(utc_date(sale.sale.sold_at), values.get(item.internal_id, ()))
+            sold_on = utc_date(sale.sale.sold_at)
+            known = [estimate for estimate in known if estimate.made_on <= sold_on]
+            known += _noted_before(sold_on, values.get(item.internal_id, ()))
         if known:
             rows.append(_row(item, known, sale))
     return tuple(rows)

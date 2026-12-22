@@ -43,7 +43,7 @@ def _valuation(store, inventory_id, **overrides):
     return store.add_valuation_snapshot(inventory_id, **values)
 
 
-def _sell(store, item, *, gross="110.10", currency="USD"):
+def _sell(store, item, *, gross="110.10", currency="USD", sold_at=None):
     store.transition_status(item.inventory_id, "listed")
     sale, _ = store.import_sale(
         inventory_id=item.inventory_id,
@@ -54,7 +54,7 @@ def _sell(store, item, *, gross="110.10", currency="USD"):
         quantity=1,
         gross_amount=Decimal(gross),
         currency=currency,
-        sold_at=datetime(2026, 9, 1, tzinfo=timezone.utc),
+        sold_at=sold_at or datetime(2026, 9, 1, tzinfo=timezone.utc),
     )
     return sale
 
@@ -251,7 +251,8 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
         == 0
     )
     assert "baseline valuation" in capsys.readouterr().out
-    sale = _sell(store, item)
+    # The analysis is from this moment, and only a later sale can be compared with it.
+    sale = _sell(store, item, sold_at=datetime.now(timezone.utc))
     assert main.main(["reports", "--database", str(database), "valuation"]) == 0
     output = capsys.readouterr().out
     assert "actual gross: USD 110.10" in output
