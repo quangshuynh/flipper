@@ -132,7 +132,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .form{display:grid;gap:1.1rem}
 .panel.form{max-width:980px}
 .form h2{margin:0}
-.form fieldset,.stack{display:grid;gap:1rem;min-width:0}
+.form fieldset,.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
 .stack>.panel{margin:0;max-width:none}
 .detail-grid.is-uneven{align-items:start}
 .field{display:grid;align-content:start;gap:.3rem;min-width:0}
@@ -152,7 +152,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .category-form .field,.inline-form .field{flex:1 1 260px}
 
 /* One item: its frame, next step, and figures */
-.item-header{align-items:center}
+@media(min-width:651px){.item-header{align-items:center}}
 .item-header h1{margin:0;max-width:30ch;font-size:clamp(1.5rem,2.8vw,2.2rem);line-height:1.12;overflow-wrap:anywhere}
 .item-kicker{display:flex;align-items:center;gap:.5rem;margin:0 0 .5rem}
 .item-tabs{display:flex;flex-wrap:wrap;gap:.25rem;width:fit-content;margin-bottom:1rem;padding:.3rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
@@ -185,13 +185,26 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt dt{min-width:0;color:var(--ink-2)}
 .receipt dt small{display:block;color:var(--muted)}
 .receipt dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.receipt .receipt-sum{border-top:1px solid var(--ink-2)}
+.receipt .receipt-sum dt{color:var(--ink);font-weight:750}
 .receipt .receipt-total{margin-top:.3rem;border-top:var(--stroke) solid var(--line)}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
 .receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
+.receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
 .receipt>details{margin-top:.9rem}
 .receipt>details>.form{margin-top:.8rem}
 .field-row.is-tight{grid-template-columns:1fr 1fr}
+
+/* Every price that matters, from the lowest to the highest, with what it would leave */
+.table-wrap table.ladder{min-width:0}
+.ladder :is(th,td){padding:.7rem .6rem}
+.ladder tbody th{max-width:none;font-weight:650;white-space:normal}
+.ladder td{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ladder tbody tr:last-child th{border-bottom:0}
+.ladder .is-main :is(th,td),.table-wrap .ladder .is-main th:first-child{background:var(--sky)}
+.ladder .is-main :is(th,td){font-weight:750}
+.panel>.inline-form{margin-top:1.1rem}
 
 /* Where prices lie: one dot for each price, with what the owner paid and asks as dashed lines */
 .price-strip{display:grid;grid-template-columns:auto minmax(0,1fr);margin:1.2rem 0}
@@ -251,7 +264,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .changes dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .changes del{color:var(--muted)}.changes ins{font-weight:700;text-decoration:none}
 /* On a phone each row of a long list becomes a block of its own, so that nothing hides sideways */
-@media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows td,.table-wrap .table-rows td:first-child{position:static;display:block;max-width:none;padding:0;border:0;box-shadow:none}.table-rows td:first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem}}
+@media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows :is(th,td),.table-wrap .table-rows tbody :is(th,td):first-child{position:static;display:block;max-width:none;padding:0;border:0;background:none;box-shadow:none}.table-rows tbody :is(th,td):first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;font-weight:400}.ladder tr{padding:.85rem .75rem}.ladder tr.is-main{border-radius:var(--radius-xs);background:var(--sky)}}
 @media(max-width:1100px){.with-receipt{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
 @media(max-width:900px){.item-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto;overflow:visible}.item-tabs a{justify-content:center;min-height:44px;padding:.35rem .3rem;border-radius:var(--radius-xs);font-size:.86rem;line-height:1.2;text-align:center;white-space:normal}}
 @media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger.prices li{align-items:start;flex-direction:column}}

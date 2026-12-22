@@ -63,7 +63,7 @@ def test_the_owners_own_fees_give_the_exact_net_profit_and_return(pricing):
     assert plan.asking.estimate.net_cents == 11999 - 1620 - 1200
     assert plan.asking.profit_cents == 11999 - 1620 - 1200 - 3500
     assert plan.asking.roi == Decimal(5679) / Decimal(3500)
-    assert plan.fee_summary == "13.25 % of price + shipping, USD 0.30 per order"
+    assert plan.fee_summary == "13.25% of price + shipping, USD 0.30 per order"
     assert plan.missing == ()
     assert plan.at(plan.break_even.price_cents).profit_cents >= 0
     assert plan.at(plan.break_even.price_cents - 1).profit_cents < 0
@@ -240,11 +240,11 @@ def test_a_form_that_is_sent_back_unchanged_changes_nothing(inputs):
         ({"shipping_cost": "-3"}, "^your shipping cost must be a dollar amount"),
         ({"fee_rate_percent": "13.25"}, "^enter both the fee rate and the fixed fee"),
         ({"fixed_fee": "0.30"}, "^enter both the fee rate and the fixed fee"),
-        ({"fee_rate_percent": "101", "fixed_fee": "0"}, "^fee rate must be at most 100 %"),
+        ({"fee_rate_percent": "101", "fixed_fee": "0"}, "^fee rate must be at most 100%"),
         ({"fee_profile": "eBay"}, "^choose a fee profile from the list"),
         ({"fee_profile": "-1"}, "^choose a fee profile from the list"),
         ({"fee_profile": "9" * 30}, "^choose a fee profile from the list"),
-        ({"target_roi": "1001"}, "^target return must be at most 1000 %"),
+        ({"target_roi": "1001"}, "^target return must be at most 1000%"),
     ],
 )
 def test_unusable_pricing_text_is_refused_by_name(fields, message):

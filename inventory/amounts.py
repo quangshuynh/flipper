@@ -54,7 +54,7 @@ def required_usd(value: str | Decimal | int | None, label: str) -> int:
 
 
 def parse_percent(value: str | None, label: str, *, highest: int = 100) -> int | None:
-    """Return whole basis points (13.6 % is 1360), or ``None`` when left blank."""
+    """Return whole basis points (13.6% is 1360), or ``None`` when left blank."""
     text = (value or "").strip().removesuffix("%").strip()
     if not text:
         return None
@@ -64,7 +64,7 @@ def parse_percent(value: str | None, label: str, *, highest: int = 100) -> int |
     if points != points.to_integral_value():
         raise InventoryValidationError(f"{label} must have at most two decimal places")
     if points > highest * 100:
-        raise InventoryValidationError(f"{label} must be at most {highest} %")
+        raise InventoryValidationError(f"{label} must be at most {highest}%")
     return int(points)
 
 

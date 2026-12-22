@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from inventory.amounts import (
@@ -24,7 +25,7 @@ from inventory.amounts import (
 )
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from marketplace.channels import channel_label
-from marketplace.fees import FEE_PRESETS, FeePreset
+from marketplace.fees import FEE_PRESETS, FeePreset, preset
 from marketplace.listings import platform_key
 from sales.profitability import FeeSchedule
 
@@ -105,16 +106,16 @@ def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> st
         base.append("sales tax")
     charged_on = " + ".join(base)
     if schedule.percent_bps:
-        parts.append(f"{format_percent(schedule.percent_bps)} % of {charged_on}")
+        parts.append(f"{format_percent(schedule.percent_bps)}% of {charged_on}")
     if schedule.fixed_cents:
         parts.append(f"{format_money(schedule.fixed_cents)} per order")
     if schedule.minimum_cents:
         parts.append(f"at least {format_money(schedule.minimum_cents)}")
     if schedule.promoted_bps:
-        parts.append(f"{format_percent(schedule.promoted_bps)} % promotion on {charged_on}")
+        parts.append(f"{format_percent(schedule.promoted_bps)}% promotion on {charged_on}")
     if schedule.payment_percent_bps:
         parts.append(
-            f"{format_percent(schedule.payment_percent_bps)} % payment processing on everything "
+            f"{format_percent(schedule.payment_percent_bps)}% payment processing on everything "
             "the buyer pays"
         )
     if schedule.payment_fixed_cents:
@@ -125,7 +126,7 @@ def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> st
         parts.append(
             "sales tax rate unknown"
             if buyer_tax_bps is None
-            else f"assumes {format_percent(buyer_tax_bps)} % sales tax"
+            else f"assumes {format_percent(buyer_tax_bps)}% sales tax"
         )
     return ", ".join(parts)
 
@@ -157,7 +158,10 @@ def profile_fields(facts: ProfileFacts) -> dict[str, str]:
     """Prefill a form: the inverse of :func:`parse_profile`."""
     schedule = facts.schedule
     rates = {name: format_percent(getattr(schedule, key)) for name, (_, key) in _RATES.items()}
-    amounts = {name: f"{getattr(schedule, key) / 100:.2f}" for name, (_, key) in _AMOUNTS.items()}
+    amounts = {
+        name: f"{Decimal(getattr(schedule, key)).scaleb(-2):.2f}"
+        for name, (_, key) in _AMOUNTS.items()
+    }
     return {
         "name": facts.name,
         "platform": facts.platform,
@@ -171,16 +175,16 @@ def profile_fields(facts: ProfileFacts) -> dict[str, str]:
     }
 
 
-def preset_facts(preset: FeePreset) -> ProfileFacts:
+def preset_facts(published: FeePreset) -> ProfileFacts:
     """Turn published fees into the owner's own starting values, with every caveat in the note."""
     return ProfileFacts(
-        name=preset.name,
-        platform=preset.platform,
-        schedule=preset.schedule,
-        buyer_tax_bps=preset.buyer_tax_bps,
-        source_url=preset.source_url,
-        checked_on=preset.checked_on.isoformat(),
-        note="\n".join((preset.summary, *preset.notes)),
+        name=published.name,
+        platform=published.platform,
+        schedule=published.schedule,
+        buyer_tax_bps=published.buyer_tax_bps,
+        source_url=published.source_url,
+        checked_on=published.checked_on.isoformat(),
+        note="\n".join((published.summary, *published.notes)),
     )
 
 
@@ -211,6 +215,17 @@ class FeeProfiles:
             )
             return profile_in(connection, cursor.lastrowid)
 
+    def from_preset(self, key: str) -> FeeProfile:
+        """Return the owner's copy of published fees, and make it when there is none yet."""
+        try:
+            facts = preset_facts(preset(key))
+        except KeyError as exc:
+            raise InventoryValidationError("choose published fees from the list") from exc
+        name = facts.name.casefold()
+        return next((own for own in self.list() if own.name.casefold() == name), None) or (
+            self.create(facts)
+        )
+
     def update(self, profile_id: int, facts: ProfileFacts) -> FeeProfile:
         """Change a profile. Estimates of every item that uses it follow at once."""
         with self._store.transaction() as connection:
@@ -235,7 +250,7 @@ class FeeProfiles:
     def unused_presets(self) -> list[FeePreset]:
         """Published fees that have not been copied yet, going by their name."""
         taken = {profile.name.casefold() for profile in self.list()}
-        return [preset for preset in FEE_PRESETS if preset.name.casefold() not in taken]
+        return [each for each in FEE_PRESETS if each.name.casefold() not in taken]
 
 
 _SELECT = """SELECT fee_profiles.*, (

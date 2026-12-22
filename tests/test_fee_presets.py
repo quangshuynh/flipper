@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from inventory.amounts import format_money
 from marketplace.channels import CHANNELS
 from marketplace.fees import FEE_PRESETS, FeePreset, preset
 from sales.profitability import SellingAssumptions, estimate_sale, price_for_net
@@ -68,7 +69,7 @@ def test_the_sales_tax_assumption_is_made_only_where_it_matters_and_is_disclosed
     assert (item.buyer_tax_bps is not None) == item.schedule.depends_on_sales_tax
 
     if item.buyer_tax_bps is not None:
-        disclosed = f"{Decimal(item.buyer_tax_bps) / 100} %" if item.buyer_tax_bps else "no sales"
+        disclosed = f"{Decimal(item.buyer_tax_bps) / 100}%" if item.buyer_tax_bps else "no sales"
         assert any(disclosed in note and "tax" in note for note in item.notes)
 
 
@@ -78,8 +79,8 @@ def test_the_summary_states_every_rate_and_fee_the_schedule_charges(item):
     rates = (fees.percent_bps, fees.promoted_bps, fees.payment_percent_bps)
     amounts = (fees.fixed_cents, fees.minimum_cents, fees.payment_fixed_cents)
 
-    stated = [f"{Decimal(rate) / 100} %" for rate in rates if rate]
-    stated += [f"${Decimal(cents) / 100:.2f}" for cents in amounts if cents]
+    stated = [f"{Decimal(rate) / 100}%" for rate in rates if rate]
+    stated += [format_money(cents) for cents in amounts if cents]
     assert [text for text in stated if text not in item.summary] == []
 
 

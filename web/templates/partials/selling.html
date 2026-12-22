@@ -1,0 +1,21 @@
+{# How an estimated sale adds up, line by line. Nothing here has happened yet. #}
+{% import "partials/values.html" as v %}
+
+{% macro less(amount) %}{% if amount is none %}{{ v.unknown() }}{% elif amount == 0 %}{{ 0|cents }}{% else %}{{ (-amount)|cents }}{% endif %}{% endmacro %}
+
+{% macro estimate_lines(outcome, cost_cents, unknown_costs=()) %}
+{% set sale = outcome.estimate %}
+<dl>
+<div><dt>Price</dt><dd>{{ sale.price_cents|cents }}</dd></div>
+{% if sale.buyer_shipping_cents != 0 %}<div><dt>Shipping the buyer pays</dt><dd>{{ v.cents(sale.buyer_shipping_cents) }}</dd></div>{% endif %}
+<div><dt>Marketplace fee</dt><dd>{{ less(sale.marketplace_fee_cents) }}</dd></div>
+{% if sale.promoted_fee_cents %}<div><dt>Promotion</dt><dd>{{ less(sale.promoted_fee_cents) }}</dd></div>{% endif %}
+{% if sale.payment_fee_cents or (sale.payment_fee_cents is none and sale.marketplace_fee_cents is not none) %}<div><dt>Payment processing</dt><dd>{{ less(sale.payment_fee_cents) }}</dd></div>{% endif %}
+<div><dt>Shipping you pay</dt><dd>{{ less(sale.seller_shipping_cents) }}</dd></div>
+{% if sale.other_costs_cents != 0 %}<div><dt>Other selling costs</dt><dd>{{ less(sale.other_costs_cents) }}</dd></div>{% endif %}
+<div class="receipt-sum"><dt>You receive</dt><dd>{{ v.cents(sale.net_cents) }}</dd></div>
+<div><dt>{{ 'It cost you, so far known' if unknown_costs and cost_cents is not none else 'It cost you' }}</dt><dd>{{ less(cost_cents) }}</dd></div>
+{% set is_loss = outcome.profit_cents is not none and outcome.profit_cents < 0 %}
+<div class="receipt-total"><dt>{{ 'Loss' if is_loss else 'Profit' }}{% if unknown_costs and outcome.profit_cents %}, at {{ 'least' if is_loss else 'most' }}{% endif %}</dt><dd>{% if outcome.profit_cents is none %}{{ v.unknown() }}{% else %}{{ outcome.profit_cents|abs|cents }}{% endif %}</dd></div>
+</dl>
+{% endmacro %}

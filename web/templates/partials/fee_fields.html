@@ -1,0 +1,14 @@
+{# What one fee profile consists of, for a new one and for an existing one. #}
+{% import "partials/forms.html" as f with context %}
+{% macro fee_fields(scope, fields, platforms) %}
+<div class="field-row">{{ f.field(scope, 'name', 'Name', fields.get('name', ''), maxlength=80, required=true, placeholder='eBay, promoted at 4%') }}{{ f.choice(scope, 'platform', 'Marketplace', platforms, fields.get('platform', ''), required=true) }}</div>
+<fieldset><legend>Marketplace fee</legend>
+<div class="field-row">{{ f.field(scope, 'percent', 'Percentage (%)', fields.get('percent', ''), kind='decimal', required=true) }}{{ f.money(scope, 'fixed', 'Fixed fee per order', fields.get('fixed', ''), required=true) }}{{ f.money(scope, 'minimum', 'Smallest fee', fields.get('minimum', ''), required=true) }}{{ f.field(scope, 'promoted', 'Promotion (%)', fields.get('promoted', ''), kind='decimal', required=true) }}</div>
+{{ f.check(scope, 'on_buyer_shipping', 'The percentage also applies to shipping the buyer pays', fields.get('on_buyer_shipping') == 'yes') }}
+{{ f.check(scope, 'on_sales_tax', "The percentage also applies to the buyer's sales tax", fields.get('on_sales_tax') == 'yes') }}
+</fieldset>
+<fieldset><legend>Payment processing</legend>
+<div class="field-row">{{ f.field(scope, 'payment_percent', 'Percentage (%)', fields.get('payment_percent', ''), kind='decimal', required=true, hint='Charged on everything the buyer pays.') }}{{ f.money(scope, 'payment_fixed', 'Fixed fee', fields.get('payment_fixed', ''), required=true) }}</div></fieldset>
+<div class="field-row">{{ f.field(scope, 'buyer_tax', 'Sales tax of a typical buyer (%)', fields.get('buyer_tax', ''), kind='decimal', hint='Only needed when a fee applies to sales tax. It differs from buyer to buyer.') }}{{ f.field(scope, 'source_url', 'Where you read it', fields.get('source_url', ''), kind='url', maxlength=500, optional=true, placeholder='https://') }}{{ f.field(scope, 'checked_on', 'Checked on', fields.get('checked_on', ''), kind='date') }}</div>
+{{ f.area(scope, 'note', 'Note', fields.get('note', ''), maxlength=1000, optional=true) }}
+{% endmacro %}

@@ -17,12 +17,12 @@ _CHECKED_ON = date(2026, 12, 22)
 
 _PLANNING_TAX_BPS = 800
 _PLANNING_TAX_NOTE = (
-    "This estimate includes the fee on the buyer's sales tax. 8 % is a round planning figure. The "
+    "This estimate includes the fee on the buyer's sales tax. 8% is a round planning figure. The "
     "real rate varies by the buyer's address."
 )
 
 _EBAY_STORE_NOTES = (
-    "The part of a sale above $2,500.00 is charged 2.35 % instead, so this estimate is too high "
+    "The part of a sale above USD 2,500.00 is charged 2.35% instead, so this estimate is too high "
     "for a larger sale.",
     "The Store subscription is a separate cost and is not included.",
     _PLANNING_TAX_NOTE,
@@ -55,15 +55,15 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         schedule=FeeSchedule(percent_bps=1360, fixed_cents=40, on_sales_tax=True),
         buyer_tax_bps=_PLANNING_TAX_BPS,
         summary=(
-            "13.6 % of everything the buyer pays, including shipping and sales tax, "
-            "plus $0.40 per order."
+            "13.6% of everything the buyer pays, including shipping and sales tax, "
+            "plus USD 0.40 per order."
         ),
         notes=(
             "This is the rate for most categories. Check the category when you list.",
-            "An order of $10.00 or less is charged $0.30 instead of $0.40, so this estimate is "
-            "$0.10 too high for it.",
-            "The part of a sale above $7,500.00 is charged 2.35 % instead, so this estimate is too "
-            "high for a larger sale.",
+            "An order of USD 10.00 or less is charged USD 0.30 instead of USD 0.40, so this "
+            "estimate is USD 0.10 too high for it.",
+            "The part of a sale above USD 7,500.00 is charged 2.35% instead, so this estimate is "
+            "too high for a larger sale.",
             _PLANNING_TAX_NOTE,
         ),
         source_url="https://www.ebay.com/help/selling/fees-credits-invoices/selling-fees?id=4822",
@@ -76,8 +76,8 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         schedule=FeeSchedule(percent_bps=735, fixed_cents=40, on_sales_tax=True),
         buyer_tax_bps=_PLANNING_TAX_BPS,
         summary=(
-            "7.35 % of everything the buyer pays, including shipping and sales tax, "
-            "plus $0.40 per order."
+            "7.35% of everything the buyer pays, including shipping and sales tax, "
+            "plus USD 0.40 per order."
         ),
         notes=_EBAY_STORE_NOTES,
         source_url=_EBAY_STORE_FEES_URL,
@@ -90,8 +90,8 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         schedule=FeeSchedule(percent_bps=935, fixed_cents=40, on_sales_tax=True),
         buyer_tax_bps=_PLANNING_TAX_BPS,
         summary=(
-            "9.35 % of everything the buyer pays, including shipping and sales tax, "
-            "plus $0.40 per order."
+            "9.35% of everything the buyer pays, including shipping and sales tax, "
+            "plus USD 0.40 per order."
         ),
         notes=(
             "eBay's page does not name these parts individually. Check the category when you list.",
@@ -107,8 +107,8 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         schedule=FeeSchedule(percent_bps=1270, fixed_cents=40, on_sales_tax=True),
         buyer_tax_bps=_PLANNING_TAX_BPS,
         summary=(
-            "12.7 % of everything the buyer pays, including shipping and sales tax, "
-            "plus $0.40 per order."
+            "12.7% of everything the buyer pays, including shipping and sales tax, "
+            "plus USD 0.40 per order."
         ),
         notes=_EBAY_STORE_NOTES,
         source_url=_EBAY_STORE_FEES_URL,
@@ -121,11 +121,11 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         schedule=FeeSchedule(percent_bps=1000, minimum_cents=80, on_sales_tax=True),
         buyer_tax_bps=_PLANNING_TAX_BPS,
         summary=(
-            "10 % of everything the buyer pays, including shipping and sales tax, "
-            "with a minimum of $0.80."
+            "10% of everything the buyer pays, including shipping and sales tax, "
+            "with a minimum of USD 0.80."
         ),
         notes=(
-            "Another Facebook page still says 5 %. Check the fee on your payout.",
+            "Another Facebook page still says 5%. Check the fee on your payout.",
             _PLANNING_TAX_NOTE,
         ),
         source_url="https://www.facebook.com/legal/checkout_terms",
@@ -150,7 +150,7 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         platform="mercari",
         schedule=FeeSchedule(percent_bps=1000),
         buyer_tax_bps=None,
-        summary="10 % of the item price and the shipping the buyer pays.",
+        summary="10% of the item price and the shipping the buyer pays.",
         notes=(
             "Mercari's page does not say whether sales tax counts. This preset leaves it out, so "
             "the real fee may be higher.",
@@ -164,7 +164,7 @@ FEE_PRESETS: tuple[FeePreset, ...] = (
         platform="hardwareswap",
         schedule=FeeSchedule(payment_percent_bps=299),
         buyer_tax_bps=0,
-        summary="PayPal charges 2.99 % of the full payment, with no fixed fee.",
+        summary="PayPal charges 2.99% of the full payment, with no fixed fee.",
         notes=(
             "This assumes that no sales tax is added, which is normal between private people.",
             "PayPal's page does not say whether shipping counts. This preset assumes that it does.",
