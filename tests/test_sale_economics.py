@@ -10,6 +10,8 @@ from inventory.store import (
     SaleCostValidationError,
     SaleNotFoundError,
 )
+from reports.service import load_sale_row
+from sales.corrections import SaleCorrections
 from sales.economics import EconomicComponent, calculate_sale_economics
 from tests.schema_helpers import all_versions
 
@@ -190,6 +192,32 @@ def test_remove_cost_corrects_mistake_without_reusing_identifier(tmp_path):
     assert second.cost_id == "C000002"
 
 
+def test_removing_a_cost_never_leaves_a_silent_zero_behind(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    sold_inventory(store)
+    fee = store.add_sale_cost("S000001", category="marketplace_fee", amount=Decimal("10.44"))
+    for category in ("fees", "shipping", "refunds", "adjustments"):
+        store.set_reconciliation_confirmation("S000001", category, confirmed=True)
+    assert load_sale_row(store, store.get_sale("S000001")).realized_profit is not None
+
+    store.remove_sale_cost(fee.cost_id)
+
+    assert store.reconciliation_status("S000001") == ("partially_reconciled", ("fees",))
+    row = load_sale_row(store, store.get_sale("S000001"))
+    assert row.realized_profit is None
+    assert row.unknown_costs == ("marketplace fees",)
+
+
+def test_the_costs_of_a_voided_sale_stay_as_they_were(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    sold_inventory(store)
+    fee = store.add_sale_cost("S000001", category="marketplace_fee", amount=Decimal("10.44"))
+    SaleCorrections(store).void("S000001")
+    with pytest.raises(SaleCostValidationError, match="restore it before changing its costs"):
+        store.remove_sale_cost(fee.cost_id)
+    assert store.list_sale_costs("S000001") == [fee]
+
+
 def test_cli_add_show_and_remove_cost(tmp_path, capsys):
     database = tmp_path / "inventory.db"
     sold_inventory(InventoryStore(database))
@@ -215,7 +243,9 @@ def test_cli_add_show_and_remove_cost(tmp_path, capsys):
     assert "Recorded realized profit: USD 39.31" in shown
     assert "Reconciliation: incomplete" in shown
     assert main.main([*base, "remove-cost", "C000001"]) == 0
-    assert "Removed C000001" in capsys.readouterr().out
+    removed = capsys.readouterr().out
+    assert "Removed C000001 from S000001" in removed
+    assert "The fees category is unconfirmed until you review it again" in removed
 
 
 def test_show_non_usd_sale_does_not_claim_profit(tmp_path, capsys):

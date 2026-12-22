@@ -62,6 +62,7 @@ from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthE
 from inventory.attachments import AttachmentService
 from inventory.store import (
     ATTACHMENT_CATEGORIES,
+    CATEGORY_OF_COST,
     RECONCILIATION_CATEGORIES,
     SALE_COST_TYPES,
     VALID_STATUSES,
@@ -1176,6 +1177,8 @@ def run_sales_command(args: argparse.Namespace) -> int:
         if args.sales_command == "remove-cost":
             cost = store.remove_sale_cost(args.cost_id)
             print(f"Removed {cost.cost_id} from {cost.sale_id}")
+            category = CATEGORY_OF_COST[cost.category]
+            print(f"The {category} category is unconfirmed until you review it again")
             return 0
         if args.sales_command == "list":
             sales = store.list_sales()

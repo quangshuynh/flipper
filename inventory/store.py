@@ -22,6 +22,8 @@ SALE_COST_TYPES = ("marketplace_fee", "shipping_cost", "refund", "other_adjustme
 SALE_COST_SOURCES = ("manual", "ebay_finances")
 SALE_COMPONENT_EFFECTS = ("reduce", "increase")
 RECONCILIATION_CATEGORIES = ("fees", "shipping", "refunds", "adjustments")
+# The category that has to be reviewed for each kind of cost.
+CATEGORY_OF_COST = dict(zip(SALE_COST_TYPES, RECONCILIATION_CATEGORIES, strict=True))
 ATTACHMENT_CATEGORIES = ("product_photo", "receipt", "supporting_document", "other")
 # Listing-draft conditions are chosen by the user; Flipper never infers one.
 STATUS_TRANSITIONS = {
@@ -2298,21 +2300,34 @@ class InventoryStore:
                 raise SaleCostValidationError(
                     f"{sale.sale_id} is voided; restore it before reviewing its costs"
                 )
-            before = self.confirmed_categories(connection, sale.internal_id)
-            after = before | {category} if confirmed else before - {category}
-            if after != before:
-                record_event(
-                    connection,
-                    sale.inventory_internal_id,
-                    at=self._utc_now(),
-                    kind="reconciliation",
-                    subject_id=sale.sale_id,
-                    summary=(
-                        f"{sale.sale_id}: {category} "
-                        f"{'confirmed as reviewed' if confirmed else 'reset to unconfirmed'}"
-                    ),
-                )
-                self.write_confirmations(connection, sale.internal_id, after)
+            self.review(connection, sale, {category}, confirmed=confirmed)
+
+    def review(
+        self,
+        connection: sqlite3.Connection,
+        sale: SaleRecord,
+        categories: Iterable[str],
+        *,
+        confirmed: bool,
+    ) -> None:
+        """Confirm or reopen categories in the caller's transaction, with a line in the history."""
+        before = self.confirmed_categories(connection, sale.internal_id)
+        after = before | set(categories) if confirmed else before - set(categories)
+        changed = [name for name in RECONCILIATION_CATEGORIES if name in before ^ after]
+        if not changed:
+            return
+        record_event(
+            connection,
+            sale.inventory_internal_id,
+            at=self._utc_now(),
+            kind="reconciliation",
+            subject_id=sale.sale_id,
+            summary=(
+                f"{sale.sale_id}: {', '.join(changed)} "
+                f"{'confirmed as reviewed' if confirmed else 'reset to unconfirmed'}"
+            ),
+        )
+        self.write_confirmations(connection, sale.internal_id, after)
 
     @staticmethod
     def confirmed_categories(
@@ -2424,9 +2439,20 @@ class InventoryStore:
         return {sale_id: frozenset(categories) for sale_id, categories in confirmations.items()}
 
     def remove_sale_cost(self, cost_id: str) -> SaleCostRecord:
-        """Remove an erroneous component without reusing its stable identifier."""
+        """Remove an erroneous component without reusing its stable identifier.
+
+        Its category has to be reviewed again. If it stayed confirmed, the amount that was removed
+        would count as a known zero from then on.
+        """
         with self.transaction() as connection:
-            return self.delete_sale_cost(connection, cost_id)
+            cost = self.delete_sale_cost(connection, cost_id)
+            sale = self.sale_in(connection, cost.sale_id)
+            if sale.voided:
+                raise SaleCostValidationError(
+                    f"{sale.sale_id} is voided; restore it before changing its costs"
+                )
+            self.review(connection, sale, {CATEGORY_OF_COST[cost.category]}, confirmed=False)
+            return cost
 
     def delete_sale_cost(self, connection: sqlite3.Connection, cost_id: str) -> SaleCostRecord:
         """Remove one manual component in the caller's transaction. History keeps its amount."""
