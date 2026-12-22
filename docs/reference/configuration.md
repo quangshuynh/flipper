@@ -35,6 +35,7 @@ Blank values are treated as unset. The web app and CLI resolve locations the sam
 | `FLIPPER_DATA_DIR` | Optional absolute directory supplying storage defaults |
 | `FLIPPER_INVENTORY_DB` | Explicit inventory database path |
 | `FLIPPER_ATTACHMENT_ROOT` | Explicit attachment directory |
+| `FLIPPER_BACKUP_DIR` | Optional absolute directory for backups made in the web app |
 | `FLIPPER_CREDENTIAL_BACKEND` | `keyring` (default) or `file` for the seller refresh token |
 
 Precedence:
@@ -45,7 +46,13 @@ Precedence:
    working directory, exactly as before.
 2. Attachments: CLI `--attachment-root`, else `FLIPPER_ATTACHMENT_ROOT`, else an `attachments`
    directory beside the selected database.
-3. Credentials: `keyring` uses the operating system credential store. `file` stores the seller
+3. Backups made on the **Your data** page (`/settings/data`): `FLIPPER_BACKUP_DIR`, else a
+   `backups` directory beside the directory that holds the database, which is `backups/` in the
+   repository with nothing configured. A directory inside the database directory or the
+   attachment directory is refused, because a backup must never become part of what it copies.
+   Choose one on another drive if you can: a backup on the same drive does not survive that
+   drive. `python main.py backup create` ignores this setting and always needs `--output-dir`.
+4. Credentials: `keyring` uses the operating system credential store. `file` stores the seller
    refresh token in `FLIPPER_DATA_DIR/credentials/ebay-seller.json` and requires
    `FLIPPER_DATA_DIR`.
 
@@ -58,10 +65,11 @@ $FLIPPER_DATA_DIR/
     credentials/ebay-seller.json   (only with FLIPPER_CREDENTIAL_BACKEND=file)
 ```
 
-Invalid storage settings, such as a relative `FLIPPER_DATA_DIR` or an unknown credential backend,
-stop the web app at startup and make CLI storage commands exit with an error. Resolving settings
-never creates, moves, or copies files. The CLI-only analyzer caches (`data/flipper_seen.db` and
-`data/part_prices.db`) are disposable and are not affected by these settings.
+Invalid storage settings, such as a relative `FLIPPER_DATA_DIR` or `FLIPPER_BACKUP_DIR` or an
+unknown credential backend, stop the web app at startup and make CLI storage commands exit with an
+error. Resolving settings never creates, moves, or copies files. The CLI-only analyzer caches
+(`data/flipper_seen.db` and `data/part_prices.db`) are disposable and are not affected by these
+settings.
 
 ## Web security
 

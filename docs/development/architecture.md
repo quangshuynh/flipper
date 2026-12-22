@@ -30,7 +30,8 @@ one Uvicorn process in the `lan` security mode ([Phone access](../guides/phone-a
 the online backup API, the attachment files that snapshot references, a verification manifest,
 restore into a new directory, and the `flipper-logical-v1` fingerprint used to prove equivalence.
 It reads the source database read-only and never goes through `InventoryStore`, so a backup never
-migrates or creates a database. There is no web backup surface.
+migrates or creates a database. `web/routes/data.py` offers backups, the portable export, and the
+records check in the browser. Restoring stays on the command line.
 
 Keep optional AI, market-data, Discord, and marketplace paths independently fallible. Preserve exact
 money, stable identity, transactionality, privacy boundaries, and existing valuation/scoring when

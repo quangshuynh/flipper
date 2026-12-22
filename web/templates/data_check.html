@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% macro findings(sentences) %}<ul class="ledger">{% for sentence in sentences %}<li><div>{% for text, address in sentence %}{% if address %}<a href="{{ address }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</div></li>{% endfor %}</ul>{% endmacro %}
+{% block actions %}<div class="page-actions"><a class="button secondary" href="/settings/data">Back to your data</a></div>{% endblock %}
+{% block content %}
+{% if stopped %}<p class="notice error" role="alert">The check did not finish, so it says nothing about your records. {{ stopped }}</p>
+{% elif problems %}<p class="notice error" role="status">Checked {{ scope }}. {{ problems|length }} {{ 'problem' if problems|length == 1 else 'problems' }} found.</p>
+{% elif nothing_yet %}<p class="callout">No items and no sales are recorded yet, so there is nothing to add up.</p>
+{% elif notices %}<p class="caution" role="status">Checked {{ scope }}. No problems found, but {{ notices|length }} {{ 'thing is' if notices|length == 1 else 'things are' }} worth a look.</p>
+{% else %}<p class="notice" role="status">Checked {{ scope }}. Everything adds up.</p>{% endif %}
+{% if problems %}<section class="panel narrow" aria-labelledby="problems-title"><h2 id="problems-title">Problems</h2>
+<p class="muted">Records contradict each other, or a figure is wrong. Flipper changed nothing, because only you know which record is right.</p>
+{{ findings(problems) }}</section>{% endif %}
+{% if notices %}<section class="panel narrow" aria-labelledby="notices-title"><h2 id="notices-title">Worth a look</h2>
+<p class="muted">This can be right, but it is often a mistake.</p>
+{{ findings(notices) }}</section>{% endif %}
+<a class="button secondary" href="/settings/data/check">Check again</a>
+{% endblock %}

@@ -14,9 +14,11 @@ from pathlib import Path
 DATA_DIR_ENV = "FLIPPER_DATA_DIR"
 INVENTORY_DB_ENV = "FLIPPER_INVENTORY_DB"
 ATTACHMENT_ROOT_ENV = "FLIPPER_ATTACHMENT_ROOT"
+BACKUP_DIR_ENV = "FLIPPER_BACKUP_DIR"
 CREDENTIAL_BACKEND_ENV = "FLIPPER_CREDENTIAL_BACKEND"
 
 INVENTORY_DB_FILENAME = "flipper_inventory.db"
+BACKUPS_DIRNAME = "backups"
 CREDENTIALS_DIRNAME = "credentials"
 SELLER_CREDENTIAL_FILENAME = "ebay-seller.json"
 
@@ -39,6 +41,7 @@ class StorageConfig:
 
     inventory_database: Path
     attachment_root: Path | None
+    backup_dir: Path
     data_dir: Path | None
     credential_backend: str
     credential_file: Path | None
@@ -63,6 +66,10 @@ def resolve_storage(
 
     Attachments: ``FLIPPER_ATTACHMENT_ROOT``, else beside the selected inventory database.
 
+    Backups made in the web app: ``FLIPPER_BACKUP_DIR``, else a ``backups`` directory beside the
+    directory that holds the database. It cannot be inside that directory, because a backup must
+    never become part of what it copies.
+
     Credentials: ``FLIPPER_CREDENTIAL_BACKEND`` selects ``keyring`` (default) or ``file``. The file
     backend stores ``FLIPPER_DATA_DIR/credentials/ebay-seller.json`` and requires the data
     directory so a secret is never written to an implicit repository-relative location.
@@ -86,6 +93,14 @@ def resolve_storage(
     attachment_value = _value(environ, ATTACHMENT_ROOT_ENV)
     attachment_root = Path(attachment_value) if attachment_value is not None else None
 
+    backup_value = _value(environ, BACKUP_DIR_ENV)
+    if backup_value is not None:
+        backup_dir = Path(backup_value)
+        if not backup_dir.is_absolute():
+            raise StorageConfigurationError(f"{BACKUP_DIR_ENV} must be an absolute directory path")
+    else:
+        backup_dir = Path(os.path.abspath(inventory_database)).parent.parent / BACKUPS_DIRNAME
+
     backend = (_value(environ, CREDENTIAL_BACKEND_ENV) or KEYRING_BACKEND).lower()
     if backend not in CREDENTIAL_BACKENDS:
         raise StorageConfigurationError(
@@ -102,6 +117,7 @@ def resolve_storage(
     return StorageConfig(
         inventory_database=inventory_database,
         attachment_root=attachment_root,
+        backup_dir=backup_dir,
         data_dir=data_dir,
         credential_backend=backend,
         credential_file=credential_file,

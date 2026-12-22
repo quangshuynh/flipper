@@ -95,7 +95,16 @@ from web.context import (
     today as _today,
 )
 from web.passwords import verify_password
-from web.routes import fees, item_costs, item_details, items, listing_text, pricing, research
+from web.routes import (
+    data,
+    fees,
+    item_costs,
+    item_details,
+    items,
+    listing_text,
+    pricing,
+    research,
+)
 
 load_dotenv(ROOT / ".env")
 
@@ -111,7 +120,16 @@ mimetypes.add_type("text/javascript", ".js")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 # One central, deny-by-default boundary in front of every route; see web/security.py.
 app.middleware("http")(web_security.security_middleware)
-for pages in (items, item_details, item_costs, research, pricing, listing_text, fees):
+for pages in (
+    items,
+    item_details,
+    item_costs,
+    research,
+    pricing,
+    listing_text,
+    fees,
+    data,
+):
     app.include_router(pages.router)
 research_store = EphemeralResearchStore()
 RESEARCH_COOKIE = "flipper_research"
