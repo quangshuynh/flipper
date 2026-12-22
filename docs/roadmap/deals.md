@@ -1,70 +1,41 @@
-# Multi-source Deals workspace
+# Roadmap
 
-Deals is a source-independent opportunity research workspace. It supports two entry paths:
+What Flipper does today, what could come next, and what it will not do. This page describes
+directions, not promises.
 
-- live, read-only eBay discovery through the Browse API; and
-- manual opportunities from eBay, Facebook Marketplace, Mercari, Craigslist, estate sales, local
-  or offline sources, and other sources.
+## What works today
 
-Both paths normalize into the same deal model and use the same exact-Decimal economics, comparable
-evidence, pairwise/Pareto comparison, and explicit acquisition workflow. Flipper does not calculate
-an overall numeric winner.
+| Part | What you can do |
+| --- | --- |
+| Finding | Keep [possible purchases](../guides/possible-purchases.md) from any marketplace, with what to pay at most. Search active listings on [eBay](../guides/ebay-discovery.md) with your own keys |
+| Prices | Collect [sold prices](../guides/prices-and-values.md) that you looked up, with an estimate, its range, and how far to trust it |
+| Inventory | Record [every cost](../guides/acquisition.md#what-it-cost-you) of an item, its [hardware details](../guides/hardware-details.md), warranty, and serial numbers |
+| Selling | Set a [price from your targets](../guides/pricing-and-fees.md), write [listing texts](../guides/listing-prep.md) for five marketplaces, note [listings and offers](../guides/listings-and-offers.md) |
+| Results | See [what each sale earned](../guides/sales-accounting.md), returns included, month by month and by category |
+| Your data | Back up, restore, export everything, and [check that it adds up](../guides/data-export.md) |
 
-Local-capable manual opportunities can model a trip from one-way mileage, vehicle MPG, manually
-entered gas price, additional direct expense, and optional round-trip travel minutes. Derived fuel
-and total travel cost feed landed cost once and remain research estimates. No map, route, location,
-traffic, or gas-price service is contacted.
+## Ideas for later
 
-## Live eBay discovery
+**Split a lot, or part out a computer.** Today an item is bought and sold in one piece. A bundle or
+a whole PC that you sell in parts needs its cost divided among the parts. The shares have to add up
+to the cent, and a cost that is still unknown has to stay unknown in every part.
 
-Discovery uses application OAuth and the configured Sandbox or Production Browse host. It searches
-active fixed-price listings and performs no bidding, purchasing, messaging, listing modification,
-or other marketplace write. Configure the environment-specific Client ID and Client Secret as
-described in [eBay discovery](../guides/ebay-discovery.md).
+**Sell some of several.** An item with a quantity above 1 cannot be sold in one step yet. It needs
+the same division.
 
-eBay asking prices and available shipping data are API source facts. They are not sold prices,
-expected resale values, or actual acquisition costs.
+**Add photos in the browser.** Files can only be attached on the command line. An upload needs
+limits, checks, and the removal of location data from pictures.
 
-## Manual opportunities
+**Suggest from your own sales.** Your own results are good evidence for the next purchase. That
+needs enough of them, and a fair way to say how similar two things are.
 
-Use **Add Opportunity** for listings or offline finds discovered elsewhere. Supported fields include
-source, title, category, asking price and currency, inbound shipping, condition, HTTPS reference URL,
-location text, and notes.
+## What Flipper will not do
 
-These values are user-provided source facts. Flipper does not authenticate them or represent them as
-API-verified. A manually entered eBay listing therefore has different provenance from an eBay Browse
-result. Reference URLs are validated as HTTPS URLs without embedded credentials, displayed as links,
-and never fetched, scraped, resolved, or used for metadata or image downloads by the server.
-
-Manual opportunities and their comparable evidence are process-local research state, isolated by a
-browser cookie. The store retains at most 25 manual opportunities in each of at most 100 sessions;
-older state is evicted and all state disappears when the process restarts. Inventory remains durable
-and authoritative. Durable research history is intentionally deferred.
-
-## Evidence and calculations
-
-The workspace keeps these meanings separate:
-
-- eBay Browse facts: source API provenance;
-- manual listing details: user-provided source-fact provenance;
-- resale, cost, and duration estimates: user assumptions;
-- sold and active asking comparables: unverified user-provided market research; and
-- landed cost, proceeds, profit, ROI, and velocity: Flipper calculations with input lineage.
-
-Comparable medians never become expected resale automatically. Missing resale or cost assumptions
-remain unknown, currencies stay separate, and evidence limitations remain visible.
-
-## Comparison and acquisition
-
-Two to four manual and/or eBay opportunities can be compared using the same available dimensions.
-Missing or cross-currency dimensions are not invented. Pairwise dominance and the Pareto set describe
-tradeoffs; they are not rankings or purchase recommendations.
-
-Research becomes inventory only after **I bought this** is submitted with actual acquisition cost,
-date, and source. Asking price, research date, estimated shipping, and expected resale never replace
-those authoritative facts. Estimated fuel, mileage, travel time, and total travel cost also remain
-research context; they do not become actual inventory or accounting expenses. Successful acquisition
-uses the existing transactional Q-number allocator.
-
-Future intervals may add local-sourcing intelligence, durable research history, and
-decision-versus-outcome analysis. They are not part of the current workspace.
+- **Read marketplaces automatically.** Their terms do not allow it. Flipper uses official APIs and
+  what you enter.
+- **Publish listings, write to buyers, bid, or buy.** You do that on the marketplace.
+- **Make up a price.** Without sold prices there is no estimate. An asking price is always labeled
+  as one.
+- **Fill in a missing cost.** Unknown stays unknown, and a result with an unknown cost stays
+  provisional.
+- **Convert currencies**, or replace accounting and tax software.
