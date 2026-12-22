@@ -4,6 +4,7 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -1029,3 +1030,54 @@ def test_web_security_settings_never_enter_a_backup(tmp_path, monkeypatch):
             for value in (password_hash, session_secret, public_origin, *settings):
                 assert value.encode() not in content, (path.name, value[:12])
     assert verify_backup(backup).ok
+
+
+def _refuse_renames(monkeypatch, times, *, sleep=time.sleep):
+    """Imitate Windows refusing to rename a directory whose files are still being scanned.
+
+    Retries really wait by default, because the machine running the tests can refuse as well.
+    """
+    real_rename = os.rename
+    waits = []
+    refused = 0
+
+    def wait(seconds):
+        waits.append(seconds)
+        sleep(seconds)
+
+    def rename(source_path, target_path):
+        nonlocal refused
+        if refused < times:
+            refused += 1
+            raise PermissionError(13, "Access is denied")
+        real_rename(source_path, target_path)
+
+    monkeypatch.setattr(service.os, "rename", rename)
+    monkeypatch.setattr(service.time, "sleep", wait)
+    return waits
+
+
+def test_backup_and_restore_survive_a_briefly_refused_rename(source, tmp_path, monkeypatch):
+    waits = _refuse_renames(monkeypatch, 2)
+    made = create_backup(source.database, tmp_path / "out", name="b1").path
+    assert verify_backup(made).ok
+    assert waits[:2] == list(service.RENAME_RETRY_DELAYS[:2])
+
+    _refuse_renames(monkeypatch, 1)
+    restored = restore_backup(made, tmp_path / "restored").destination
+    assert verify_restored(made, restored).ok
+
+
+def test_a_rename_that_stays_refused_fails_cleanly(source, tmp_path, monkeypatch):
+    made = create_backup(source.database, tmp_path / "out", name="b1").path
+    _refuse_renames(monkeypatch, 1000, sleep=lambda _seconds: None)
+
+    with pytest.raises(BackupError, match="another program is using its files"):
+        create_backup(source.database, tmp_path / "out", name="b2")
+    with pytest.raises(RestoreError, match="another program is using its files"):
+        restore_backup(made, tmp_path / "restored")
+
+    # Nothing that looks like a backup or a restore is left behind.
+    assert [path.name for path in (tmp_path / "out").iterdir()] == ["b1"]
+    assert not (tmp_path / "restored").exists()
+    assert not list(tmp_path.glob(".*partial"))

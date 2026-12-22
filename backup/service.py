@@ -36,6 +36,8 @@ DATABASE_FILENAME = "flipper_inventory.db"
 ATTACHMENTS_DIRNAME = "attachments"
 CHECKSUM_KEY = "manifest_sha256"
 CAPTURE_ATTEMPTS = 3
+# Waits before retrying a refused rename, about three seconds in total.
+RENAME_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 _CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _EXCLUDED = (
@@ -119,6 +121,22 @@ def _copy_file(source: Path, target: Path) -> tuple[int, str]:
 def _fsync_file(path: Path) -> None:
     with path.open("rb+") as handle:
         os.fsync(handle.fileno())
+
+
+def _move_into_place(staging: Path, final: Path) -> None:
+    """Rename a finished, verified directory to its final name.
+
+    Windows refuses this while another process, typically a virus scanner or the search indexer,
+    still has one of the new files open. That clears within moments, so a refusal is retried
+    briefly before it counts as a failure.
+    """
+    for delay in RENAME_RETRY_DELAYS:
+        try:
+            os.rename(staging, final)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.rename(staging, final)
 
 
 def _safe_name(name: str) -> bool:
@@ -286,7 +304,13 @@ def create_backup(
             raise BackupError("captured backup failed verification: " + "; ".join(result.problems))
         if final.exists():
             raise BackupError("backup destination appeared during capture; refusing to overwrite")
-        os.rename(staging, final)
+        try:
+            _move_into_place(staging, final)
+        except PermissionError as exc:
+            raise BackupError(
+                "the finished backup could not be moved into place because another program is "
+                "using its files; try again in a moment"
+            ) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -704,7 +728,13 @@ def restore_backup(
             )
         if destination.exists():
             raise RestoreError("destination appeared during restore; refusing to overwrite")
-        os.rename(staging, destination)
+        try:
+            _move_into_place(staging, destination)
+        except PermissionError as exc:
+            raise RestoreError(
+                "the restored data could not be moved into place because another program is "
+                "using its files; try again in a moment"
+            ) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
