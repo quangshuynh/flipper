@@ -140,7 +140,7 @@ _PROSPECT_SELECT = """SELECT prospects.*, inventory_items.inventory_id
     LEFT JOIN inventory_items ON inventory_items.internal_id = prospects.inventory_internal_id"""
 
 
-def _prospect(row: sqlite3.Row) -> ProspectRecord:
+def prospect_from(row: sqlite3.Row) -> ProspectRecord:
     return ProspectRecord(
         internal_id=row["internal_id"],
         prospect_id=row["prospect_id"],
@@ -163,6 +163,21 @@ def prospect_row(connection: sqlite3.Connection, prospect_id: str) -> sqlite3.Ro
     if row is None:
         raise ProspectNotFoundError(f"prospect {prospect_id} was not found")
     return row
+
+
+def prospects_in(
+    connection: sqlite3.Connection, *, status: str | None = None
+) -> list[ProspectRecord]:
+    """Return every prospect, or those with one status, newest first."""
+    where, parameters = "", ()
+    if status is not None:
+        if status not in PROSPECT_STATUSES:
+            raise InventoryValidationError(f"status must be one of: {', '.join(PROSPECT_STATUSES)}")
+        where, parameters = "WHERE prospects.status = ?", (status,)
+    rows = connection.execute(
+        f"{_PROSPECT_SELECT} {where} ORDER BY prospects.internal_id DESC", parameters
+    ).fetchall()
+    return [prospect_from(row) for row in rows]
 
 
 def unbought_prospect_row(connection: sqlite3.Connection, prospect_id: str) -> sqlite3.Row:
@@ -219,7 +234,7 @@ class Prospects:
                 ) VALUES (?, ?, ?, ?, ?, ?)""",
                 (prospect_id, form["title"], _json(form), WATCHING, at, at),
             )
-            return _prospect(prospect_row(connection, prospect_id))
+            return prospect_from(prospect_row(connection, prospect_id))
 
     def update(self, prospect_id: str, fields: Mapping[str, str]) -> ProspectRecord:
         """Replace the whole form, so an optional field that is left out becomes blank."""
@@ -231,7 +246,7 @@ class Prospects:
                 "WHERE internal_id = ?",
                 (form["title"], _json(form), self._store.now(), row["internal_id"]),
             )
-            return _prospect(prospect_row(connection, prospect_id))
+            return prospect_from(prospect_row(connection, prospect_id))
 
     def set_status(
         self, prospect_id: str, status: str, *, note: str | None = None
@@ -254,23 +269,13 @@ class Prospects:
                 WHERE internal_id = ?""",
                 (status, text, decided_at, at, row["internal_id"]),
             )
-            return _prospect(prospect_row(connection, prospect_id))
+            return prospect_from(prospect_row(connection, prospect_id))
 
     def get(self, prospect_id: str) -> ProspectRecord:
         with self._store.reading() as connection:
-            return _prospect(prospect_row(connection, prospect_id))
+            return prospect_from(prospect_row(connection, prospect_id))
 
     def list(self, *, status: str | None = None) -> list[ProspectRecord]:
         """Return every prospect, or those with one status, newest first."""
-        where, parameters = "", ()
-        if status is not None:
-            if status not in PROSPECT_STATUSES:
-                raise InventoryValidationError(
-                    f"status must be one of: {', '.join(PROSPECT_STATUSES)}"
-                )
-            where, parameters = "WHERE prospects.status = ?", (status,)
         with self._store.reading() as connection:
-            rows = connection.execute(
-                f"{_PROSPECT_SELECT} {where} ORDER BY prospects.internal_id DESC", parameters
-            ).fetchall()
-        return [_prospect(row) for row in rows]
+            return prospects_in(connection, status=status)

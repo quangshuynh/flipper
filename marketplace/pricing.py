@@ -10,6 +10,7 @@ draft, where earlier versions of Flipper already kept them. The rest has a table
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -250,6 +251,56 @@ def pricing_fields(inputs: PricingInputs) -> dict[str, str]:
     }
 
 
+def write_pricing(
+    connection: sqlite3.Connection, inventory_internal_id: int, inputs: PricingInputs, *, at: str
+) -> None:
+    """Store an item's assumptions inside the caller's transaction."""
+    connection.execute(
+        """INSERT INTO listing_drafts (
+            inventory_internal_id, asking_price_cents, minimum_offer_cents, fee_rate_bps,
+            fixed_fee_cents, shipping_cost_cents, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (inventory_internal_id) DO UPDATE SET
+            asking_price_cents = excluded.asking_price_cents,
+            minimum_offer_cents = excluded.minimum_offer_cents,
+            fee_rate_bps = excluded.fee_rate_bps,
+            fixed_fee_cents = excluded.fixed_fee_cents,
+            shipping_cost_cents = excluded.shipping_cost_cents,
+            updated_at = excluded.updated_at""",
+        (
+            inventory_internal_id,
+            inputs.asking_price_cents,
+            inputs.minimum_offer_cents,
+            inputs.own_rate_bps,
+            inputs.own_fixed_cents,
+            inputs.seller_shipping_cents,
+            at,
+        ),
+    )
+    connection.execute(
+        """INSERT INTO item_pricing (
+            inventory_internal_id, fee_profile_internal_id, buyer_shipping_cents,
+            other_costs_cents, target_profit_cents, target_roi_bps, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (inventory_internal_id) DO UPDATE SET
+            fee_profile_internal_id = excluded.fee_profile_internal_id,
+            buyer_shipping_cents = excluded.buyer_shipping_cents,
+            other_costs_cents = excluded.other_costs_cents,
+            target_profit_cents = excluded.target_profit_cents,
+            target_roi_bps = excluded.target_roi_bps,
+            updated_at = excluded.updated_at""",
+        (
+            inventory_internal_id,
+            inputs.fee_profile_id,
+            inputs.buyer_shipping_cents,
+            inputs.other_costs_cents,
+            inputs.target_profit_cents,
+            inputs.target_roi_bps,
+            at,
+        ),
+    )
+
+
 class ItemPricing:
     """Reads and changes the pricing assumptions of items."""
 
@@ -307,49 +358,5 @@ class ItemPricing:
                 )
             if inputs.fee_profile_id is not None:
                 profile_in(connection, inputs.fee_profile_id)
-            at = self._store.now()
-            connection.execute(
-                """INSERT INTO listing_drafts (
-                    inventory_internal_id, asking_price_cents, minimum_offer_cents, fee_rate_bps,
-                    fixed_fee_cents, shipping_cost_cents, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (inventory_internal_id) DO UPDATE SET
-                    asking_price_cents = excluded.asking_price_cents,
-                    minimum_offer_cents = excluded.minimum_offer_cents,
-                    fee_rate_bps = excluded.fee_rate_bps,
-                    fixed_fee_cents = excluded.fixed_fee_cents,
-                    shipping_cost_cents = excluded.shipping_cost_cents,
-                    updated_at = excluded.updated_at""",
-                (
-                    item["internal_id"],
-                    inputs.asking_price_cents,
-                    inputs.minimum_offer_cents,
-                    inputs.own_rate_bps,
-                    inputs.own_fixed_cents,
-                    inputs.seller_shipping_cents,
-                    at,
-                ),
-            )
-            connection.execute(
-                """INSERT INTO item_pricing (
-                    inventory_internal_id, fee_profile_internal_id, buyer_shipping_cents,
-                    other_costs_cents, target_profit_cents, target_roi_bps, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (inventory_internal_id) DO UPDATE SET
-                    fee_profile_internal_id = excluded.fee_profile_internal_id,
-                    buyer_shipping_cents = excluded.buyer_shipping_cents,
-                    other_costs_cents = excluded.other_costs_cents,
-                    target_profit_cents = excluded.target_profit_cents,
-                    target_roi_bps = excluded.target_roi_bps,
-                    updated_at = excluded.updated_at""",
-                (
-                    item["internal_id"],
-                    inputs.fee_profile_id,
-                    inputs.buyer_shipping_cents,
-                    inputs.other_costs_cents,
-                    inputs.target_profit_cents,
-                    inputs.target_roi_bps,
-                    at,
-                ),
-            )
+            write_pricing(connection, item["internal_id"], inputs, at=self._store.now())
         return self.plan(inventory_id)

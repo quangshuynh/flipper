@@ -376,11 +376,22 @@ class PurchaseLimit:
     impossible: str = ""
 
 
+def purchase_tax_cents(price_cents: int, purchase_tax_bps: int | Fraction) -> int:
+    """Sales tax that the owner pays on a purchase, half up to the cent.
+
+    The rate is a ``Fraction`` when it was worked out from an amount of tax on another price.
+    """
+    _check_cents("purchase price", price_cents)
+    if not isinstance(purchase_tax_bps, Fraction) or purchase_tax_bps < 0:
+        _check_rate("sales tax rate on the purchase", purchase_tax_bps)
+    return _percentage(price_cents, purchase_tax_bps)
+
+
 def highest_purchase_price(
     expected_price_cents: int | None,
     assumptions: SellingAssumptions,
     *,
-    purchase_tax_bps: int | None = 0,
+    purchase_tax_bps: int | Fraction | None = 0,
     other_acquisition_cents: int | None = 0,
     target_profit_cents: int = 0,
     target_roi_bps: int | None = None,
@@ -393,7 +404,7 @@ def highest_purchase_price(
     if expected_price_cents is not None:
         _check_cents("expected selling price", expected_price_cents)
     if purchase_tax_bps is not None:
-        _check_rate("sales tax rate on the purchase", purchase_tax_bps)
+        purchase_tax_cents(0, purchase_tax_bps)  # refuses what is no rate
     if other_acquisition_cents is not None:
         _check_cents("other buying costs", other_acquisition_cents)
     _check_whole("target profit", target_profit_cents)
@@ -412,7 +423,7 @@ def highest_purchase_price(
     net = estimate_sale(expected_price_cents, assumptions).net_cents
 
     def meets_targets(purchase_price: int) -> bool:
-        tax = _percentage(purchase_price, purchase_tax_bps)
+        tax = purchase_tax_cents(purchase_price, purchase_tax_bps)
         cost = purchase_price + tax + other_acquisition_cents
         profit = net - cost
         return profit >= target_profit_cents and (

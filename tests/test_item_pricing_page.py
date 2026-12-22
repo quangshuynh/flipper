@@ -390,7 +390,7 @@ def test_own_fees_are_added_once_changed_and_removed(browser, store):
 
     form = browser.get(page)
     assert 'name="fixed" value="0.50"' in form.text
-    assert "1 item uses these fees." in _text(form)
+    assert "Used by 1 item." in _text(form)
 
     saved = _follow(browser, _press(browser, page, **{**FEES, "percent": "12", "fixed": "0"}))
     assert "Test market saved." in _text(saved)

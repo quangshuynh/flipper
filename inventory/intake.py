@@ -16,6 +16,7 @@ from inventory.costs import PurchaseCosts, parse_purchase_costs, write_purchase_
 from inventory.details import ItemDetails, parse_details, write_details
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
+from research.buying_plan import start_pricing
 from research.prospects import mark_bought
 
 TITLE_MAX = 300
@@ -77,7 +78,11 @@ def parse_quantity(value: str | None) -> int:
 def add_item(
     store: InventoryStore, item: NewItem, *, prospect_id: str | None = None
 ) -> InventoryRecord:
-    """Store one purchase. A prospect it came from is marked as bought, and its research moves."""
+    """Store one purchase.
+
+    A prospect it came from is marked as bought. Its research, and what was planned for selling it,
+    move to the item.
+    """
     cents = item.costs.price_cents
     prospect = prospect_id.strip().upper() if prospect_id else None
     with store.transaction() as connection:
@@ -100,4 +105,5 @@ def add_item(
             write_details(connection, internal_id, item.details, at=at)
         if prospect:
             mark_bought(connection, prospect, inventory_internal_id=internal_id, at=at)
+            start_pricing(connection, prospect, inventory_internal_id=internal_id, at=at)
     return store.get(inventory_id)

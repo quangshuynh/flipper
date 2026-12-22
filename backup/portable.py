@@ -99,6 +99,7 @@ _TABLE_NOTES = {
     "market_comparables": "Prices of similar items that you collected.",
     "market_values": "What you decided an item is worth, and when.",
     "marketplace_listings": "Your listings on any marketplace.",
+    "prospect_plans": "What you assumed about a possible purchase.",
     "prospects": "Items you considered buying.",
     "purchase_costs": "What the price covers, purchase tax, inbound shipping.",
     "research_snapshots": "Saved results of checking a listing before buying.",

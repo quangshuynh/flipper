@@ -448,6 +448,30 @@ def _selling_assumptions(connection: sqlite3.Connection) -> None:
     connection.execute("INSERT INTO app_profile (singleton, mode) VALUES (1, 'live')")
 
 
+def _buying_plans(connection: sqlite3.Connection) -> None:
+    """v23: what the owner assumes about a possible purchase, to know what to pay at most.
+
+    Amounts are in the currency of the prospect, and the assumptions are kept as they are typed.
+    What follows from them is worked out on every view and never stored.
+    """
+    connection.execute(
+        f"""CREATE TABLE prospect_plans (
+            prospect_internal_id INTEGER PRIMARY KEY,
+            assumptions_json TEXT NOT NULL CHECK (json_valid(assumptions_json)),
+            fee_profile_internal_id INTEGER,
+            target_profit_cents INTEGER CHECK (
+                target_profit_cents IS NULL OR target_profit_cents >= 0),
+            target_roi_bps INTEGER CHECK (
+                target_roi_bps IS NULL OR target_roi_bps BETWEEN 0 AND 100000),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            FOREIGN KEY (prospect_internal_id) REFERENCES prospects(internal_id)
+                ON DELETE RESTRICT,
+            FOREIGN KEY (fee_profile_internal_id) REFERENCES fee_profiles(internal_id)
+                ON DELETE SET NULL
+        )"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -456,6 +480,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (20, _listings_and_offers),
     (21, _market_research),
     (22, _selling_assumptions),
+    (23, _buying_plans),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

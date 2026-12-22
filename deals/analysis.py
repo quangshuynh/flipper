@@ -81,19 +81,28 @@ def analyze_trip(
     return _estimated(values.get("travel_cost", ""), currency), trip
 
 
+def expected_sale_time(values: Mapping[str, str]) -> TimeToSale | None:
+    """Return how long the owner expects it to take until the item sells, or ``None``."""
+    days = [values.get(name, "").strip() for name in ("minimum_sale_days", "maximum_sale_days")]
+    if not any(days):
+        return None
+    if not all(days):
+        raise ValueError("both minimum and maximum sale days are required")
+    if not all(text.isascii() and text.isdecimal() for text in days):
+        raise ValueError("sale days must be whole numbers")
+    minimum, maximum = map(int, days)
+    if not 1 <= minimum <= maximum:
+        raise ValueError("minimum sale days must be at least 1 and at most the maximum")
+    return TimeToSale(minimum, maximum, "user estimate", USER_ASSUMPTION)
+
+
 def analyze_deal(
     opportunity: DealOpportunity, shipping: CostComponent, values: Mapping[str, str]
 ) -> tuple[DealEvaluation, TripEstimate | None]:
     """Evaluate one deal. An assumption that makes no sense raises ``ValueError``."""
     if any(len(value) > MAX_VALUE_LENGTH for value in values.values()):
         raise ValueError("assumption value is too long")
-    minimum = values.get("minimum_sale_days", "")
-    maximum = values.get("maximum_sale_days", "")
-    time_to_sale = None
-    if minimum or maximum:
-        if not minimum or not maximum:
-            raise ValueError("both minimum and maximum sale days are required")
-        time_to_sale = TimeToSale(int(minimum), int(maximum), "user estimate", USER_ASSUMPTION)
+    time_to_sale = expected_sale_time(values)
     currency = opportunity.base_price.currency
     travel_cost, trip = analyze_trip(values, currency)
     amounts = {name: _estimated(values.get(name, ""), currency) for name in _COST_NAMES}

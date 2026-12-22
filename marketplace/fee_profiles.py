@@ -70,11 +70,12 @@ class ProfileFacts:
 
 @dataclass(frozen=True)
 class FeeProfile:
-    """One stored profile. ``item_count`` says how many items use it."""
+    """One stored profile, with how many items and how many open possible purchases use it."""
 
     internal_id: int
     facts: ProfileFacts
     item_count: int
+    prospect_count: int
     created_at: str
     updated_at: str
 
@@ -94,6 +95,17 @@ class FeeProfile:
     @property
     def summary(self) -> str:
         return describe_fees(self.schedule, self.facts.buyer_tax_bps)
+
+    @property
+    def usage(self) -> str:
+        """What uses it, such as "3 items and 1 possible purchase", or an empty text."""
+        counts = (
+            (self.item_count, "item", "items"),
+            (self.prospect_count, "possible purchase", "possible purchases"),
+        )
+        return " and ".join(
+            f"{count} {one if count == 1 else many}" for count, one, many in counts if count
+        )
 
 
 def describe_fees(schedule: FeeSchedule, buyer_tax_bps: int | None = None) -> str:
@@ -255,7 +267,11 @@ class FeeProfiles:
 
 _SELECT = """SELECT fee_profiles.*, (
         SELECT COUNT(*) FROM item_pricing
-        WHERE item_pricing.fee_profile_internal_id = fee_profiles.internal_id) AS item_count
+        WHERE item_pricing.fee_profile_internal_id = fee_profiles.internal_id) AS item_count, (
+        SELECT COUNT(*) FROM prospect_plans
+        JOIN prospects ON prospects.internal_id = prospect_plans.prospect_internal_id
+        WHERE prospect_plans.fee_profile_internal_id = fee_profiles.internal_id
+        AND prospects.status = 'watching') AS prospect_count
     FROM fee_profiles"""
 
 
@@ -284,6 +300,7 @@ def _profile(row: sqlite3.Row) -> FeeProfile:
             note=row["note"],
         ),
         item_count=row["item_count"],
+        prospect_count=row["prospect_count"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
