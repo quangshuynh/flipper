@@ -95,7 +95,8 @@ def money(value: Decimal | None, currency: str = "USD") -> str:
     return "Unavailable" if value is None else format_exact(value, currency)
 
 
-def _money_two_places(value: Decimal | None, currency: str = "USD") -> str:
+def money_to_cents(value: Decimal | None, currency: str = "USD") -> str:
+    """An amount rounded to cents, for results that can have fractions of one."""
     if value is None:
         return "Unavailable"
     rounded = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -108,7 +109,7 @@ def _snapshot_money(value: Mapping[str, str] | None) -> str:
     return money(Decimal(value["amount"]), value["currency"])
 
 
-def _percent(value: Decimal | None) -> str:
+def percent(value: Decimal | None) -> str:
     return "Unavailable" if value is None else f"{value * 100:,.1f}%"
 
 
@@ -127,8 +128,8 @@ def _moment(value: str) -> str:
 
 
 templates.env.filters["money"] = money
-templates.env.filters["money2"] = _money_two_places
-templates.env.filters["percent"] = _percent
+templates.env.filters["money2"] = money_to_cents
+templates.env.filters["percent"] = percent
 templates.env.filters["snapshot_money"] = _snapshot_money
 templates.env.filters["cents"] = _cents
 templates.env.filters["cents_input"] = cents_input

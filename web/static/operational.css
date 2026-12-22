@@ -42,7 +42,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .search-area{margin-top:2.2rem;scroll-margin-top:1rem}
 .search-area .panel-head{align-items:center}
 .search-area .panel-head h2{margin:0}
-.table-wrap .purchases{min-width:640px}
+.table-wrap .purchases{min-width:640px}.table-wrap .outcome-table{min-width:0}
 .compare-box{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 .table-actions{align-items:center;margin:-.2rem 0 1rem}
 .deal-search{display:grid;grid-template-columns:2fr repeat(5,1fr) auto;gap:.7rem;align-items:end;padding:1rem;margin-bottom:1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
@@ -213,7 +213,8 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .table-wrap table.ladder{min-width:0}
 .ladder :is(th,td){padding:.7rem .6rem}
 .ladder tbody th{max-width:none;font-weight:650;white-space:normal}
-.ladder tbody th small{display:block;width:auto;margin:.15rem 0 0;padding:0;border:0;background:none;color:var(--muted);font-weight:500}
+.table-rows tbody th small{display:block;width:auto;margin:.15rem 0 0;padding:0;border:0;background:none;color:var(--muted);font-size:.78rem;font-weight:500}
+.table-rows tbody tr:last-child th{border-bottom:0}
 .ladder td{font-variant-numeric:tabular-nums;white-space:nowrap}
 .ladder tbody tr:last-child th{border-bottom:0}
 .ladder .is-main :is(th,td),.table-wrap .ladder .is-main th:first-child{background:var(--sky)}
@@ -297,7 +298,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .changes del{color:var(--muted)}.changes ins{font-weight:700;text-decoration:none}
 /* On a phone each row of a long list becomes a block of its own, so that nothing hides sideways */
 @media(max-width:820px){.figures a{flex-basis:40%}}
-@media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows :is(th,td),.table-wrap .table-rows tbody :is(th,td):first-child{position:static;display:block;max-width:none;padding:0;border:0;background:none;box-shadow:none}.table-rows tbody :is(th,td):first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;font-weight:400}.ladder tr{padding:.85rem .75rem}.ladder tr.is-main{border-radius:var(--radius-xs);background:var(--sky)}}
+@media(max-width:700px){.table-wrap .table-rows{display:block;min-width:0}.table-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.table-rows tbody{display:block}.table-rows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem;padding:1rem 1.1rem;border-bottom:var(--stroke) solid var(--line-soft)}.table-rows tr:last-child{border-bottom:0}.table-rows :is(th,td),.table-wrap .table-rows tbody :is(th,td):first-child{position:static;display:block;max-width:none;padding:0;border:0;background:none;box-shadow:none}.table-rows tbody :is(th,td):first-child{grid-column:1/-1}.table-rows td:first-child a small{color:var(--ink);font-size:1rem;font-weight:700}.table-rows td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;font-weight:400}.ladder tr{padding:.85rem .75rem}.outcome-table tr{padding:.85rem 0}.ladder tr.is-main{border-radius:var(--radius-xs);background:var(--sky)}}
 @media(max-width:1100px){.posting{grid-template:"text" "side" "rest"/minmax(0,1fr)}.with-receipt,.selling{grid-template-columns:minmax(0,1fr)}.with-receipt>:is(.receipt,.stack){grid-column:1;grid-row:auto}}
 @media(max-width:900px){.item-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:auto;overflow:visible}.item-tabs a{justify-content:center;min-height:44px;padding:.35rem .3rem;border-radius:var(--radius-xs);font-size:.86rem;line-height:1.2;text-align:center;white-space:normal}}
 @media(max-width:700px){.estimate{grid-template-columns:minmax(0,1fr)}.ledger li:has(>.card-actions){align-items:start;flex-direction:column}.ledger .card-actions{justify-content:flex-start}}

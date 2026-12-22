@@ -66,6 +66,7 @@ from reports.service import (
 from research.buying_plan import BuyingPlans
 from research.evidence import Comparables, evidence_set
 from research.links import search_links
+from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
 from web import security as web_security
 from web.context import (
@@ -81,6 +82,7 @@ from web.context import (
 )
 from web.passwords import verify_password
 from web.possible_purchases import possible_purchases
+from web.saved_research import comparisons, saved_research
 from web.routes import (
     data,
     fees,
@@ -759,6 +761,7 @@ def research_history(request: Request):
         section="research",
         title="Research history",
         snapshots=_store().list_research_snapshots(),
+        sources=PROSPECT_SOURCES,
     )
 
 
@@ -776,14 +779,16 @@ def research_snapshot_detail(request: Request, snapshot_id: str):
             message="That saved research snapshot was not found or cannot be safely read.",
             status_code=404,
         )
+    outcome = build_decision_outcome(store, snapshot, today=_today())
     return _render(
         request,
         "research_snapshot.html",
         section="research",
         title="Saved research snapshot",
         snapshot=snapshot,
-        payload=snapshot.payload,
-        outcome=build_decision_outcome(store, snapshot, today=_today()),
+        research=saved_research(snapshot),
+        outcome=outcome,
+        rows=comparisons(snapshot, outcome) if outcome.inventory else (),
     )
 
 

@@ -1496,10 +1496,10 @@ def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp
     assert frozen_payload["derived"]["deal_score"]["value"] is not None
     assert "Decision vs. Outcome" in detail.text
     assert "No actual outcome is available" in detail.text
-    assert "Asking price at snapshot" in detail.text and "USD 20.25" in detail.text
-    assert "Sold" in detail.text and "Active Asking" in detail.text
+    assert "Asking price" in detail.text and "USD 20.25" in detail.text
+    assert "sold, date unknown, seen 2026-09-17" in detail.text
+    assert "asking price, seen 2026-09-17" in detail.text
     assert "20 miles" in detail.text and "45 minutes" in detail.text
-    assert "User-provided source fact" in detail.text
     assert "Snapshot camera" in history.text
 
     for record in Comparables(store).list("P0001"):
@@ -1516,7 +1516,7 @@ def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp
     assert linked.status_code == 303
     linked_detail = client.get(linked.headers["location"])
     assert item.inventory_id in linked_detail.text
-    assert "Outcome in progress · Acquired" in linked_detail.text
+    assert "have not sold it yet" in linked_detail.text
     assert store.get(item.inventory_id).acquisition_cost == Decimal("18.00")
 
     store.transition_status(item.inventory_id, "listed")
@@ -1532,14 +1532,12 @@ def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp
         sold_at=datetime(2026, 10, 1, tzinfo=timezone.utc),
     )
     store.add_sale_cost(sale.sale_id, category="marketplace_fee", amount=Decimal("7.00"))
-    realized = client.get(snapshot_path)
-    assert "Realized outcome" in realized.text
-    assert "USD 70.00" in realized.text
-    assert "Accounting incomplete" in realized.text
-    assert "recorded profit (provisional)" in realized.text
-    assert "final realized profit and ROI are unavailable" in realized.text
-    assert "Unavailable" in realized.text
-    assert f'href="/sales/{sale.sale_id}"' in realized.text
+    provisional = client.get(snapshot_path)
+    assert "USD 70.00" in provisional.text
+    assert "This result is not final." in provisional.text
+    assert "USD 45.00 so far" in provisional.text
+    assert "Not final yet" in provisional.text
+    assert f'href="/sales/{sale.sale_id}"' in provisional.text
     assert (
         store.get_research_snapshot(frozen_score.snapshot_id).payload["derived"]["deal_score"]
         == frozen_payload["derived"]["deal_score"]
@@ -1548,8 +1546,8 @@ def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp
     for category in ("fees", "shipping", "refunds", "adjustments"):
         store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=True)
     completed = client.get(snapshot_path)
-    assert "Net profit / realized profit" in completed.text
-    assert "Accounting incomplete" not in completed.text
+    assert "This result is final." in completed.text
+    assert "Not final yet" not in completed.text
 
     inventory_detail = client.get(f"/inventory/{item.inventory_id}")
     sale_detail = client.get(f"/sales/{sale.sale_id}")

@@ -1,0 +1,391 @@
+"""A saved copy of the research on a purchase, prepared for its page.
+
+The copy never changes. What became of the item is looked up each time the page is opened and set
+beside what was expected. Amounts are rounded to cents here, and the copy keeps them exactly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from deals.comparables import ComparableType
+from deals.models import AmountStatus, Money
+from deals.outcomes import DecisionOutcome, OutcomeMetric
+from inventory.amounts import format_exact
+from inventory.store import ResearchSnapshotRecord
+from reports.service import ProfitState
+from research.prospects import PROSPECT_SOURCES
+from web.context import money_to_cents, percent
+from web.evidence import CONDITION_CHOICES
+
+NOT_SOLD = "Not sold yet"
+NOT_FINAL = "Not final yet"
+_CONDITIONS = dict(CONDITION_CHOICES)
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """One measure. ``None`` is unknown, and a difference needs both sides."""
+
+    label: str
+    expected: str | None
+    actual: str | None
+    difference: str = ""
+
+
+@dataclass(frozen=True)
+class Line:
+    """One amount of the expected result. ``None`` is unknown."""
+
+    label: str
+    text: str | None
+    kind: str = ""
+
+
+@dataclass(frozen=True)
+class SavedPrice:
+    """What something similar had cost, as it was entered."""
+
+    amount: str
+    when: str
+    condition: str
+    title: str
+    notes: str
+    url: str
+
+
+@dataclass(frozen=True)
+class SavedResearch:
+    """What was known and assumed on the day the copy was saved."""
+
+    source: str
+    condition: str
+    location: str
+    shipping: Line | None
+    notes: str
+    url: str
+    category_match: str
+    lines: tuple[Line, ...]
+    expected_return: str
+    problems: tuple[str, ...]
+    trip: str
+    prices: tuple[SavedPrice, ...]
+    limits: tuple[str, ...]
+    score: Mapping[str, Any] | None
+
+
+def _at(payload: Any, *path: str) -> Any:
+    """What the copy holds at ``path``, or ``None``. A copy need not have every part."""
+    for name in path:
+        payload = payload.get(name) if isinstance(payload, Mapping) else None
+    return payload
+
+
+def _text(payload: Any, *path: str) -> str:
+    value = _at(payload, *path)
+    return value if isinstance(value, str) else ""
+
+
+def _number(payload: Any, *path: str) -> Decimal | None:
+    value = _at(payload, *path)
+    return None if value is None else Decimal(str(value))
+
+
+def _money(payload: Any, *path: str) -> Money | None:
+    amount = _number(payload, *path, "amount")
+    return None if amount is None else Money(amount, _text(payload, *path, "currency"))
+
+
+def _listed(payload: Any, *path: str) -> list[Any]:
+    value = _at(payload, *path)
+    return value if isinstance(value, list) else []
+
+
+def _shown(money: Money | None) -> str | None:
+    return None if money is None else money_to_cents(money.amount, money.currency)
+
+
+def _plain(number: Decimal) -> str:
+    """A number without an exponent and without zeros at its end."""
+    return f"{number.normalize():,f}"
+
+
+def _counted(count: int, unit: str) -> str:
+    return f"{count} {unit}{'' if count == 1 else 's'}"
+
+
+# What was known and assumed
+
+
+def saved_research(snapshot: ResearchSnapshotRecord) -> SavedResearch:
+    payload = snapshot.payload or {}
+    source = _text(payload, "opportunity", "source") or snapshot.source
+    condition = _text(payload, "opportunity", "condition") or "unknown"
+    roi = _number(payload, "derived", "roi")
+    score = _at(payload, "derived", "deal_score")
+    return SavedResearch(
+        source=PROSPECT_SOURCES.get(source, source.replace("-", " ").capitalize()),
+        condition=_CONDITIONS.get(condition, condition),
+        location=_text(payload, "opportunity", "location_text"),
+        shipping=_line("Shipping to you", _at(payload, "source_facts", "inbound_shipping")),
+        notes=_text(payload, "opportunity", "notes"),
+        url=_text(payload, "opportunity", "url"),
+        category_match=_text(payload, "derived", "confidence", "category_match"),
+        lines=tuple(_lines(snapshot, payload)),
+        expected_return="" if roi is None else percent(roi),
+        problems=tuple(_listed(payload, "derived", "unavailable_reasons")),
+        trip=_trip_text(payload),
+        prices=tuple(_price(entry) for entry in _listed(payload, "comparables")),
+        limits=tuple(_limits(payload)),
+        score=score if isinstance(score, Mapping) else None,
+    )
+
+
+def _line(label: str, component: Any, *, is_paid: bool = False) -> Line | None:
+    """One assumption, or ``None`` when there was no such cost."""
+    money = _money(component, "money")
+    if money is None:
+        no_such_cost = _text(component, "status") == AmountStatus.NOT_APPLICABLE.value
+        return None if no_such_cost else Line(label, None)
+    if not money.amount:
+        return None
+    return Line(label, _shown(Money(-money.amount, money.currency) if is_paid else money))
+
+
+def _lines(snapshot: ResearchSnapshotRecord, payload: Mapping[str, Any]) -> Iterator[Line]:
+    """How the expected result added up. Costs known to be zero are left out."""
+    assumed = _at(payload, "assumptions")
+    yield Line("Asking price", money_to_cents(snapshot.asking_price, snapshot.currency))
+    for line in (
+        _line("Shipping to you", _at(payload, "source_facts", "inbound_shipping")),
+        _line("Tax on the purchase", _at(assumed, "tax")),
+        _line("Cost of the trip", _at(assumed, "travel_cost")),
+        _line("Other buying costs", _at(assumed, "other_acquisition_cost")),
+    ):
+        if line is not None:
+            yield line
+    yield Line(
+        "It would cost you", _shown(_money(payload, "derived", "landed_cost")), "receipt-sum"
+    )
+    yield Line("Expected selling price", _shown(_money(assumed, "expected_resale", "money")))
+    for line in (
+        _line("Selling fees", _at(assumed, "selling_fees"), is_paid=True),
+        _line("Shipping you pay", _at(assumed, "outbound_shipping"), is_paid=True),
+        _line("Other selling costs", _at(assumed, "other_selling_cost"), is_paid=True),
+    ):
+        if line is not None:
+            yield line
+    received = _money(payload, "derived", "expected_net_proceeds")
+    yield Line("You would receive", _shown(received), "receipt-sum")
+    profit = _money(payload, "derived", "expected_net_profit")
+    is_loss = profit is not None and profit.amount < 0
+    result = Money(-profit.amount, profit.currency) if is_loss else profit
+    yield Line("Loss" if is_loss else "Profit", _shown(result), "receipt-total")
+
+
+def _trip_text(payload: Mapping[str, Any]) -> str:
+    trip = _at(payload, "trip")
+    miles = _number(trip, "round_trip_miles")
+    gallons, gas = _number(trip, "estimated_gallons"), _money(trip, "gas_price_per_gallon")
+    tolls = _money(trip, "additional_travel_cost")
+    minutes = _at(trip, "round_trip_minutes")
+    parts = []
+    if miles is not None:
+        parts.append(f"{_plain(miles)} miles there and back")
+    if gallons is not None and gas is not None:
+        # Gas prices have tenths of a cent, which rounding would hide.
+        price = format_exact(gas.amount, gas.currency)
+        parts.append(f"with {gallons:.1f} gallons of gas at {price} a gallon")
+    if tolls is not None and tolls.amount:
+        parts.append(f"plus {_shown(tolls)} for tolls and parking")
+    sentences = [", ".join(parts) + "."] if parts else []
+    if minutes is not None:
+        sentences.append(f"It was expected to take {_counted(int(minutes), 'minute')}.")
+    return " ".join(sentences)
+
+
+def _price(entry: Mapping[str, Any]) -> SavedPrice:
+    is_sold = _text(entry, "evidence_type") == ComparableType.SOLD.value
+    seen, sold = f"seen {_text(entry, 'observed_date')}", _text(entry, "event_date")
+    if is_sold:
+        when = f"sold {sold}" if sold else f"sold, date unknown, {seen}"
+    else:
+        when = f"asking price, {seen}"
+    source = _text(entry, "source")
+    condition = _text(entry, "condition") or "unknown"
+    return SavedPrice(
+        amount=_shown(_money(entry, "price")) or "Unknown",
+        when=f"{when} on {source}" if source else when,
+        condition=(
+            "Condition not stated"
+            if condition == "unknown"
+            else _CONDITIONS.get(condition, condition)
+        ),
+        title=_text(entry, "title"),
+        notes=_text(entry, "notes"),
+        url=_text(entry, "source_url"),
+    )
+
+
+def _limits(payload: Mapping[str, Any]) -> Iterator[str]:
+    """What the copy itself said about its limits."""
+    kinds = {_text(entry, "evidence_type") for entry in _listed(payload, "comparables")}
+    yield from _listed(payload, "comparable_limitations")
+    for risk in _listed(payload, "derived", "risks"):
+        # That the listing itself is no sold price says nothing new once there are some.
+        if _text(risk, "code") != "no-sold-evidence" or ComparableType.SOLD.value not in kinds:
+            yield _text(risk, "explanation")
+
+
+# What became of it
+
+
+def comparisons(
+    snapshot: ResearchSnapshotRecord, outcome: DecisionOutcome
+) -> tuple[Comparison, ...]:
+    """Set what happened beside what was expected. An unfinished result is not compared."""
+    return (
+        _cost(outcome),
+        _selling_price(outcome),
+        _profit(outcome),
+        _return(outcome),
+        _days(outcome),
+        *_travel(snapshot.payload or {}, outcome),
+    )
+
+
+def _expected(metric: OutcomeMetric) -> Money | None:
+    if metric.expected is None or metric.currency is None:
+        return None
+    return Money(metric.expected, metric.currency)
+
+
+def _compared(actual: Decimal, expected: Decimal, shown: Callable[[Decimal], str]) -> str:
+    """Say by how much, in the precision that is shown."""
+    difference = actual - expected
+    text = shown(abs(difference))
+    if text == shown(Decimal(0)):
+        return "The same"
+    return f"{text} {'more' if difference > 0 else 'less'}"
+
+
+def _money_difference(actual: Money | None, expected: Money | None) -> str:
+    if actual is None or expected is None:
+        return ""
+    if actual.currency != expected.currency:
+        return "Different currencies"
+    return _compared(
+        actual.amount, expected.amount, lambda amount: money_to_cents(amount, actual.currency)
+    )
+
+
+def _cost(outcome: DecisionOutcome) -> Comparison:
+    basis, expected = outcome.inventory.cost_basis, _expected(outcome.acquisition_cost)
+    label = "What it costs you"
+    if basis.recorded is None:
+        return Comparison(label, _shown(expected), None)
+    actual = Money(basis.recorded)
+    if not basis.complete:
+        return Comparison(label, _shown(expected), f"at least {_shown(actual)}", NOT_FINAL)
+    return Comparison(label, _shown(expected), _shown(actual), _money_difference(actual, expected))
+
+
+def _selling_price(outcome: DecisionOutcome) -> Comparison:
+    label, expected = "Selling price", _expected(outcome.resale)
+    if outcome.sale is None:
+        return Comparison(label, _shown(expected), NOT_SOLD)
+    actual = Money(outcome.sale.sale.gross_amount, outcome.sale.sale.currency)
+    return Comparison(label, _shown(expected), _shown(actual), _money_difference(actual, expected))
+
+
+def _result(money: Money | None) -> str | None:
+    if money is None or money.amount >= 0:
+        return _shown(money)
+    return f"{_shown(Money(-money.amount, money.currency))} loss"
+
+
+def _profit(outcome: DecisionOutcome) -> Comparison:
+    label, expected = "Profit", _expected(outcome.profit)
+    if outcome.sale is None:
+        return Comparison(label, _result(expected), NOT_SOLD)
+    if outcome.sale.economics is None:
+        return Comparison(label, _result(expected), None)
+    actual = Money(outcome.sale.economics.recorded_profit, outcome.sale.sale.currency)
+    if outcome.sale.profit_state is not ProfitState.REALIZED:
+        return Comparison(label, _result(expected), f"{_result(actual)} so far", NOT_FINAL)
+    return Comparison(
+        label, _result(expected), _result(actual), _money_difference(actual, expected)
+    )
+
+
+def _return(outcome: DecisionOutcome) -> Comparison:
+    label, metric = "Return on its cost", outcome.roi
+    expected = None if metric.expected is None else percent(metric.expected)
+    if outcome.sale is None:
+        return Comparison(label, expected, NOT_SOLD)
+    if outcome.sale.profit_state is ProfitState.PROVISIONAL:
+        return Comparison(label, expected, None, NOT_FINAL)
+    if metric.actual is None:
+        return Comparison(label, expected, None)
+    difference = ""
+    if metric.expected is not None:
+        difference = _compared(
+            metric.actual, metric.expected, lambda points: f"{points * 100:,.1f} points"
+        )
+    return Comparison(label, expected, percent(metric.actual), difference)
+
+
+def _days(outcome: DecisionOutcome) -> Comparison:
+    label, held = "Time until it sold", outcome.actual_holding_days
+    low, high = outcome.expected_minimum_days, outcome.expected_maximum_days
+    expected = None
+    if low is not None and high is not None:
+        expected = _counted(high, "day") if low == high else f"{low} to {high} days"
+    if outcome.sale is None:
+        return Comparison(label, expected, NOT_SOLD)
+    if held is None:
+        return Comparison(label, expected, None)
+    difference = ""
+    if expected is not None:
+        difference = "As expected"
+        if held < low:
+            difference = f"{_counted(low - held, 'day')} sooner"
+        elif held > high:
+            difference = f"{_counted(held - high, 'day')} later"
+    return Comparison(label, expected, _counted(held, "day"), difference)
+
+
+def _travel(payload: Mapping[str, Any], outcome: DecisionOutcome) -> Iterator[Comparison]:
+    """The trip to fetch it. Something that came by mail has none, and needs no rows for it."""
+    typed = _money(payload, "assumptions", "travel_cost", "money")
+    rows = (
+        _amount_of_trip("Miles there and back", outcome.travel_miles),
+        _cost_of_trip("Fuel", outcome.travel_fuel),
+        _cost_of_trip("Tolls and parking", outcome.travel_additional),
+        _cost_of_trip("Cost of the trip", outcome.travel_total, typed),
+        _amount_of_trip("Minutes on the road", outcome.travel_minutes),
+    )
+    return (row for row in rows if row is not None)
+
+
+def _amount_of_trip(label: str, metric: OutcomeMetric) -> Comparison | None:
+    expected, actual = metric.expected, metric.actual
+    if actual is None:
+        return Comparison(label, _plain(expected), None) if expected else None
+    if expected is None:
+        return Comparison(label, None, _plain(actual))
+    return Comparison(label, _plain(expected), _plain(actual), _compared(actual, expected, _plain))
+
+
+def _cost_of_trip(
+    label: str, metric: OutcomeMetric, typed: Money | None = None
+) -> Comparison | None:
+    """``typed`` is an expected cost that was entered without its distance and fuel."""
+    expected = _expected(metric) or typed
+    actual = None if metric.actual is None else Money(metric.actual)
+    if actual is None and (expected is None or not expected.amount):
+        return None
+    return Comparison(label, _shown(expected), _shown(actual), _money_difference(actual, expected))
