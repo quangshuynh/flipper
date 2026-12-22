@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from deals.comparables import ComparableType
-from inventory.amounts import format_money
+from inventory.amounts import currency_name, format_money
 from research.estimate import PRICES_FOR_QUARTILES, MarketEstimate, Observation
 
 RADIUS = 7
@@ -81,9 +81,15 @@ class PriceChart:
 
 
 def price_chart(
-    observations: Sequence[Observation], estimate: MarketEstimate, marks: Sequence[Mark] = ()
+    observations: Sequence[Observation],
+    estimate: MarketEstimate,
+    marks: Sequence[Mark] = (),
+    currency: str = "USD",
 ) -> PriceChart | None:
-    """Lay out the prices, or return ``None`` for a single one, which needs no drawing."""
+    """Lay out the prices, or return ``None`` for a single one, which needs no drawing.
+
+    Every price and every mark is an amount in ``currency``.
+    """
     if len(observations) < 2:
         return None
     prices = [row.adjusted_cents for row in observations]
@@ -96,7 +102,7 @@ def price_chart(
     lines = tuple(
         Line(
             across(mark.cents),
-            f"{mark.label} {format_money(mark.cents)}",
+            f"{mark.label} {format_money(mark.cents, currency)}",
             _LINE * index + 12,
             _anchor(across(mark.cents)),
         )
@@ -106,7 +112,7 @@ def price_chart(
     for kind, label in ((ComparableType.SOLD, "sold"), (ComparableType.ACTIVE_ASKING, "asking")):
         of_kind = [row for row in observations if row.evidence_type is kind]
         if of_kind:
-            row, bottom = _row(label, of_kind, across, bottom)
+            row, bottom = _row(label, of_kind, across, bottom, currency)
             rows.append(row)
     band = estimate.range_low_cents is not None and estimate.range_high_cents is not None
     band_x = across(estimate.range_low_cents) if band else None
@@ -120,8 +126,8 @@ def price_chart(
         lines=lines,
         top=top,
         axis_y=bottom + 4,
-        description=_description(rows, observations, shown),
-        caption=_caption(estimate, observations),
+        description=_description(rows, observations, shown, currency),
+        caption=_caption(estimate, observations, currency),
     )
 
 
@@ -140,7 +146,9 @@ def _span(low: int, high: int, marks: Sequence[Mark]) -> tuple[int, int, list[Ma
     return *ends, shown
 
 
-def _row(label: str, observations: Sequence[Observation], across, top: int) -> tuple[Row, int]:
+def _row(
+    label: str, observations: Sequence[Observation], across, top: int, currency: str
+) -> tuple[Row, int]:
     """Place one row of dots, and say where the next one may begin."""
     lanes: dict[int, float] = {}  # the position of the last dot in each lane
     least = 100 * _STEP / _NARROWEST
@@ -156,7 +164,8 @@ def _row(label: str, observations: Sequence[Observation], across, top: int) -> t
     below = max(lane for _, lane, _ in placed)
     middle = top + RADIUS + 5 + above * _STEP
     dots = tuple(
-        Dot(x, middle + lane * _STEP, _dot_text(item), item.excluded) for x, lane, item in placed
+        Dot(x, middle + lane * _STEP, _dot_text(item, currency), item.excluded)
+        for x, lane, item in placed
     )
     return (
         Row(label.capitalize(), label, middle, dots),
@@ -164,9 +173,9 @@ def _row(label: str, observations: Sequence[Observation], across, top: int) -> t
     )
 
 
-def _dot_text(item: Observation) -> str:
+def _dot_text(item: Observation, currency: str) -> str:
     sold = item.evidence_type is ComparableType.SOLD
-    text = f"{format_money(item.adjusted_cents)}, {'sold' if sold else 'asking price'}"
+    text = f"{format_money(item.adjusted_cents, currency)}, {'sold' if sold else 'asking price'}"
     if sold and item.event_date is not None:
         text += f" {item.event_date}"
     return f"{text}, left out" if item.excluded else text
@@ -190,7 +199,7 @@ def _ticks(low: int, high: int) -> Iterator[tuple[int, str]]:
 
 
 def _description(
-    rows: Sequence[Row], observations: Sequence[Observation], marks: Sequence[Mark]
+    rows: Sequence[Row], observations: Sequence[Observation], marks: Sequence[Mark], currency: str
 ) -> str:
     parts = []
     for row in rows:
@@ -200,17 +209,19 @@ def _description(
         parts.append(
             f"{len(prices)} {row.kind} {'price' if len(prices) == 1 else 'prices'} "
             + (
-                f"at {format_money(low)}"
+                f"at {format_money(low, currency)}"
                 if low == high
-                else f"from {format_money(low)} to {format_money(high)}"
+                else f"from {format_money(low, currency)} to {format_money(high, currency)}"
             )
         )
-    parts += [f"{mark.label} {format_money(mark.cents)}" for mark in marks]
+    parts += [f"{mark.label} {format_money(mark.cents, currency)}" for mark in marks]
     return ". ".join(parts) + "."
 
 
-def _caption(estimate: MarketEstimate, observations: Sequence[Observation]) -> str:
-    text = "Each dot is one price in US dollars, with shipping and your adjustments."
+def _caption(estimate: MarketEstimate, observations: Sequence[Observation], currency: str) -> str:
+    text = (
+        f"Each dot is one price in {currency_name(currency)}, with shipping and your adjustments."
+    )
     if estimate.sold is not None and estimate.sold.count > 1:
         text += (
             " The shaded part holds the middle half of the sold prices"

@@ -62,7 +62,8 @@ def _show(
     **context,
 ) -> Response:
     subject = replace(_subject(store, record), marks=_marks(store, record))
-    found = evidence.evidence(store, subject, query=query, added=added)
+    records = Comparables(store).list(record.inventory_id)
+    found = evidence.evidence(records, subject, query=query, added=added)
     values = ItemValues(store).history(record.inventory_id)
     value = values[0] if values else None
     estimate = found["estimate"]

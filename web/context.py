@@ -23,6 +23,7 @@ from fastapi.responses import RedirectResponse
 from jinja2 import pass_context
 from starlette.templating import Jinja2Templates
 
+from inventory.amounts import currency_name
 from inventory.attachments import AttachmentService
 from inventory.store import InventoryStore
 from storage_config import StorageConfig, resolve_storage
@@ -112,8 +113,8 @@ def _percent(value: Decimal | None) -> str:
     return "Unavailable" if value is None else f"{value * 100:,.1f}%"
 
 
-def _cents(value: int | None) -> str:
-    return "Unavailable" if value is None else money(Decimal(value).scaleb(-2))
+def _cents(value: int | None, currency: str = "USD") -> str:
+    return "Unavailable" if value is None else money(Decimal(value).scaleb(-2), currency)
 
 
 def cents_input(value: int | None) -> str:
@@ -133,6 +134,7 @@ templates.env.filters["snapshot_money"] = _snapshot_money
 templates.env.filters["cents"] = _cents
 templates.env.filters["cents_input"] = cents_input
 templates.env.filters["moment"] = _moment
+templates.env.filters["currency_name"] = currency_name
 
 
 @pass_context

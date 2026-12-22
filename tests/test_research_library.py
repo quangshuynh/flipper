@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from deals.categories import DealCategory
-from deals.comparables import ComparableCondition, ComparableType
+from deals.comparables import MAX_COMPARABLES, ComparableCondition, ComparableType
 from deals.models import AmountStatus, Money, SourceIdentity
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemHistory
@@ -19,6 +19,7 @@ from research.evidence import (
     ComparableInput,
     ComparableNotFoundError,
     Comparables,
+    evidence_set,
     parse_comparable,
 )
 from research.prospects import PROSPECT_FIELDS, ProspectNotFoundError, Prospects, mark_bought
@@ -749,6 +750,51 @@ def test_prices_in_other_currencies_alone_are_not_reported_as_nothing_recorded(s
     assert estimate.limitations == (
         "1 sold price in CAD is left out, because Flipper never converts currencies.",
     )
+
+
+def test_a_prospect_is_estimated_in_its_own_currency(prospects, comparables):
+    prospects.create(FORM | {"currency": "EUR"})
+    comparables.add("P0001", sold("400", currency="EUR"))
+    comparables.add("P0001", sold("300"))
+    estimate = comparables.estimate("P0001", condition=None, today=TODAY, currency="EUR")
+    assert (estimate.value_cents, estimate.used) == (400_00, ("M000001",))
+    assert estimate.limitations[-1] == (
+        "1 sold price in USD is left out, because Flipper never converts currencies."
+    )
+    alone = comparables.estimate("P0001", condition=None, today=TODAY, currency="GBP")
+    assert alone.reasons == ("No sold price in GBP counts, so there is no price to estimate.",)
+
+
+def test_the_comparables_of_every_prospect_are_read_at_once(store, prospects, comparables):
+    add_item(store)
+    for _ in range(3):
+        prospects.create(FORM)
+    comparables.add("P0001", sold("310"))
+    comparables.add("Q0001", sold("500"))
+    comparables.add("P0003", asking("290"))
+    comparables.add("P0001", sold("320"))
+    comparables.set_excluded("M000004", True)
+    found = comparables.by_prospect()
+    # One without any price is not in it, and the prices of an item are not either.
+    assert {number: [row.price_cents for row in rows] for number, rows in found.items()} == {
+        "P0001": [310_00, 320_00],
+        "P0003": [290_00],
+    }
+    assert found["P0001"] == comparables.list("P0001")
+
+
+def test_the_deal_score_gets_the_newest_prices_that_count(prospects, comparables):
+    prospects.create(FORM)
+    oldest = TODAY - timedelta(days=MAX_COMPARABLES + 1)
+    for day in range(MAX_COMPARABLES + 2):
+        when = (oldest + timedelta(days=day)).isoformat()
+        comparables.add("P0001", sold(str(300 + day), event_date=when))
+    comparables.set_excluded(f"M{MAX_COMPARABLES + 2:06}", True)
+    given = evidence_set(comparables.list("P0001"), as_of=TODAY)
+    # The newest price was left out by the owner, and the oldest one no longer fits.
+    assert len(given.records) == MAX_COMPARABLES
+    newest_first = [row.price.amount for row in given.records]
+    assert newest_first == list(range(300 + MAX_COMPARABLES, 300, -1))
 
 
 # Adopted values

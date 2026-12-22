@@ -146,6 +146,19 @@ def test_the_description_says_what_the_drawing_shows():
     )
 
 
+def test_every_amount_in_the_drawing_has_the_currency_of_the_prices():
+    prices = [_price(1, 70_000), _price(2, 74_000)]
+    estimate = estimate_market(prices, condition=ComparableCondition.USED_TESTED, today=TODAY)
+    chart = price_chart(prices, estimate, (Mark("The seller asks", 72_000),), "EUR")
+
+    assert [line.text for line in chart.lines] == ["The seller asks EUR 720.00"]
+    assert chart.description == (
+        "2 sold prices from EUR 700.00 to EUR 740.00. The seller asks EUR 720.00."
+    )
+    assert "one price in EUR" in chart.caption
+    assert all(dot.text.startswith("EUR ") for dot in _dots(chart))
+
+
 @pytest.mark.parametrize(
     ("cents", "said"),
     [

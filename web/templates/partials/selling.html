@@ -1,7 +1,7 @@
 {# How an estimated sale adds up, line by line. Nothing here has happened yet. #}
 {% import "partials/values.html" as v %}
 
-{% macro less(amount) %}{% if amount is none %}{{ v.unknown() }}{% elif amount == 0 %}{{ 0|cents }}{% else %}{{ (-amount)|cents }}{% endif %}{% endmacro %}
+{% macro less(amount, currency='USD') %}{% if amount is none %}{{ v.unknown() }}{% elif amount == 0 %}{{ 0|cents(currency) }}{% else %}{{ (-amount)|cents(currency) }}{% endif %}{% endmacro %}
 
 {% macro estimate_lines(outcome, cost_cents, unknown_costs=()) %}
 {% set sale = outcome.estimate %}

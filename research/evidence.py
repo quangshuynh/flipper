@@ -23,16 +23,19 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from deals.comparables import (
+    MAX_COMPARABLES,
     MAX_NOTES_LENGTH,
     MAX_SOURCE_LENGTH,
     MAX_TITLE_LENGTH,
     Comparable,
     ComparableCondition,
+    ComparableEvidenceSet,
     ComparableType,
 )
 from deals.models import Money, SourceIdentity
 from inventory.amounts import (
     clean_text,
+    currency_name,
     format_money,
     format_percent,
     parse_day,
@@ -74,7 +77,7 @@ _COLUMN_LABELS = {
     "condition": "condition",
     "marketplace": "marketplace",
     "title": "title",
-    "url": "source URL",
+    "url": "link",
     "notes": "notes",
     "adjustment_bps": "percentage adjustment",
     "adjustment_cents": "amount adjustment",
@@ -267,9 +270,10 @@ def estimate_from(
     *,
     condition: ComparableCondition | str | None,
     today: date,
+    currency: str = USD,
 ) -> MarketEstimate:
-    """Estimate from the rows in US dollars, and say how many others were left out."""
-    observations = [record.observation() for record in records if record.currency == USD]
+    """Estimate from the rows in one currency, and say how many others were left out."""
+    observations = [record.observation() for record in records if record.currency == currency]
     # A sale may be dated one day ahead of ``today`` where the owner's calendar is ahead of UTC.
     newest = max((row.event_date for row in observations if row.event_date), default=today)
     estimate = estimate_market(
@@ -279,23 +283,37 @@ def estimate_from(
         today=max(today, newest),
     )
     foreign = Counter(
-        (record.currency, record.evidence_type) for record in records if record.currency != USD
+        (record.currency, record.evidence_type) for record in records if record.currency != currency
     )
     if not foreign:
         return estimate
     left_out = [
-        f"{_counted(foreign[currency, kind], kind)} in {currency} "
-        f"{'is' if foreign[currency, kind] == 1 else 'are'} left out, because Flipper never "
+        f"{_counted(foreign[other, kind], kind)} in {other} "
+        f"{'is' if foreign[other, kind] == 1 else 'are'} left out, because Flipper never "
         "converts currencies."
-        for currency in sorted({currency for currency, _ in foreign})
+        for other in sorted({code for code, _ in foreign})
         for kind in ComparableType
-        if foreign[currency, kind]
+        if foreign[other, kind]
     ]
     if estimate.value_cents is None:
         # The estimate never saw the other currencies and may say that nothing is recorded.
-        reason = "No sold price in US dollars counts, so there is no price to estimate."
+        reason = (
+            f"No sold price in {currency_name(currency)} counts, so there is no price to estimate."
+        )
         estimate = replace(estimate, reasons=(reason,))
     return replace(estimate, limitations=(*estimate.limitations, *left_out))
+
+
+def evidence_set(records: Sequence[ComparableRecord], *, as_of: date) -> ComparableEvidenceSet:
+    """Return the prices that count in the form the Deal Score reads.
+
+    It takes a limited number, so the newest ones come first: they say the most about today.
+    """
+    counted = [record for record in records if not record.excluded]
+    counted.sort(key=lambda record: record.event_date or record.observed_on, reverse=True)
+    return ComparableEvidenceSet(
+        tuple(record.comparable() for record in counted[:MAX_COMPARABLES]), as_of=as_of
+    )
 
 
 def _counted(count: int, kind: ComparableType) -> str:
@@ -512,15 +530,32 @@ class Comparables:
             target = self._owner(connection, owner)
             return _owned(connection, target.column, target.internal_id)
 
+    def by_prospect(self) -> dict[str, list[ComparableRecord]]:
+        """Return the comparables of every prospect that has any, under its P-number."""
+        with self._store.reading() as connection:
+            rows = connection.execute(
+                f"{_COMPARABLE_SELECT} WHERE market_comparables.{_PROSPECT_COLUMN} IS NOT NULL "
+                "ORDER BY market_comparables.internal_id"
+            ).fetchall()
+        found: dict[str, list[ComparableRecord]] = {}
+        for record in map(_comparable, rows):
+            found.setdefault(record.owner, []).append(record)
+        return found
+
     def estimate(
-        self, owner: str, *, condition: ComparableCondition | str | None, today: date
+        self,
+        owner: str,
+        *,
+        condition: ComparableCondition | str | None,
+        today: date,
+        currency: str = USD,
     ) -> MarketEstimate:
-        """Estimate a price in US dollars from the sold prices that count.
+        """Estimate a price from the sold prices that count in one currency.
 
         ``condition`` is that of the prospect or item itself. Nothing is stored; adopting the
         result as an item's value is a separate step.
         """
-        return estimate_from(self.list(owner), condition=condition, today=today)
+        return estimate_from(self.list(owner), condition=condition, today=today, currency=currency)
 
     def _owner(
         self, connection: sqlite3.Connection, owner: str, *, to_change: bool = False

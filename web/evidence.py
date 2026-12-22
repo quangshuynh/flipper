@@ -68,6 +68,7 @@ class Subject:
     page: str  # the address of the page with its prices
     name: str  # what to search for
     condition: str | None
+    currency: str = USD  # prices in any other currency are listed, but never counted
     marks: tuple[Mark, ...] = field(default=())  # own amounts to show beside the prices
 
 
@@ -102,32 +103,35 @@ def search_name(title: str, details: ItemDetails | None) -> str:
 
 
 def evidence(
-    store: InventoryStore, subject: Subject, *, query: str = "", added: str = ""
+    records: Sequence[ComparableRecord], subject: Subject, *, query: str = "", added: str = ""
 ) -> dict[str, object]:
     """Everything the evidence parts of a page show, under the names their template uses.
 
     ``added`` is the number of the price that was entered just before, to confirm it beside the
     form for the next one.
     """
-    records = Comparables(store).list(subject.number)
-    estimate = estimate_from(records, condition=subject.condition, today=today())
+    estimate = estimate_from(
+        records, condition=subject.condition, today=today(), currency=subject.currency
+    )
     counted = [record for record in records if not record.excluded]
     query = " ".join((query or subject.name).split())[:MAX_QUERY_LENGTH]
     return {
         "estimate": estimate,
         "confidence": CONFIDENCE_LABELS[estimate.confidence],
         "chart": price_chart(
-            [record.observation() for record in records if record.currency == USD],
+            [record.observation() for record in records if record.currency == subject.currency],
             estimate,
             subject.marks,
+            subject.currency,
         ),
-        "sold": _listed(counted, ComparableType.SOLD),
-        "asking": _listed(counted, ComparableType.ACTIVE_ASKING),
-        "left_out": _listed([record for record in records if record.excluded]),
+        "sold": _listed(counted, subject.currency, ComparableType.SOLD),
+        "asking": _listed(counted, subject.currency, ComparableType.ACTIVE_ASKING),
+        "left_out": _listed([record for record in records if record.excluded], subject.currency),
         "links": search_links(query) if query else (),
         "query": query,
         "just_added": next((_name(row) for row in records if row.comparable_id == added), ""),
         "prices_page": subject.page,
+        "price_currency": subject.currency,
         **choices(),
     }
 
@@ -144,16 +148,16 @@ def choices() -> dict[str, object]:
 
 
 def _listed(
-    records: Sequence[ComparableRecord], kind: ComparableType | None = None
+    records: Sequence[ComparableRecord], currency: str, kind: ComparableType | None = None
 ) -> list[FoundPrice]:
     """Newest first, because an old price says less about today."""
     chosen = [record for record in records if kind is None or record.evidence_type is kind]
     chosen.sort(key=lambda record: record.event_date or record.observed_on, reverse=True)
     # A list of both kinds has no heading that says which prices somebody really paid.
-    return [_found(record, name_asking=kind is None) for record in chosen]
+    return [_found(record, currency, name_asking=kind is None) for record in chosen]
 
 
-def _found(record: ComparableRecord, *, name_asking: bool) -> FoundPrice:
+def _found(record: ComparableRecord, currency: str, *, name_asking: bool) -> FoundPrice:
     seen = f"seen {record.observed_on}"
     if record.evidence_type is ComparableType.SOLD:
         when = f"sold {record.event_date}" if record.event_date else f"sold, date unknown, {seen}"
@@ -164,13 +168,13 @@ def _found(record: ComparableRecord, *, name_asking: bool) -> FoundPrice:
     return FoundPrice(
         record=record,
         amount=format_money(record.observation().adjusted_cents, record.currency),
-        origin=_origin(record),
+        origin=_origin(record, currency),
         when=when,
         condition="Condition not stated" if unknown else CONDITIONS[record.condition.value],
     )
 
 
-def _origin(record: ComparableRecord) -> str:
+def _origin(record: ComparableRecord, currency: str) -> str:
     text = format_money(record.price_cents, record.currency)
     if record.buyer_shipping_cents is None:
         text += ", shipping not recorded"
@@ -187,7 +191,7 @@ def _origin(record: ComparableRecord) -> str:
     if changes:
         text += f", adjusted by {' and '.join(changes)}"
         text += f": {record.adjustment_note}" if record.adjustment_note else ""
-    if record.currency != USD:
+    if record.currency != currency:
         text += ". Not used, because Flipper never converts currencies"
     return text
 
@@ -213,9 +217,9 @@ async def add_price(
     if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
         return earlier
     try:
-        record = Comparables(store).add(
-            subject.number, parse_comparable(fields, today=local_today())
-        )
+        # The form has no field for a currency. Its labels name the one that counts here.
+        entered = parse_comparable({"currency": subject.currency, **fields}, today=local_today())
+        record = Comparables(store).add(subject.number, entered)
     except CORRECTABLE as exc:
         return show(price=fields, error_message=explain(exc), status_code=400)
     return submitted_forms.remember(
@@ -258,8 +262,9 @@ async def save_price(
     fields = await post_fields(request)
     before = own_price(store, subject, comparable_id)
     try:
-        # The form has no field for a currency other than US dollars, so it must not change one.
-        entered = parse_comparable({"currency": before.currency, **fields}, today=local_today())
+        # The labels name the currency of this price, which saving the form never changes.
+        fields = {"currency": before.currency, **fields}
+        entered = parse_comparable(fields, today=local_today())
         record = Comparables(store).update(before.comparable_id, entered)
     except CORRECTABLE as exc:
         return show(price=fields, error_message=explain(exc), status_code=400)

@@ -1,7 +1,3 @@
 {% extends "item/frame.html" %}
 {% import "partials/evidence.html" as e with context %}
-{% block item %}
-<div class="stack narrow"><section class="panel" aria-labelledby="price-title"><h2 id="price-title">Edit {{ comparable_id }}</h2>
-<form class="form" method="post" action="{{ prices_page }}/comparables/{{ comparable_id }}/edit">{{ e.price_fields('price', price) }}<div class="form-actions"><button type="submit">Save price</button><a class="button secondary" href="{{ prices_page }}">Cancel</a></div></form>
-<form class="separated-action" method="post" action="{{ prices_page }}/comparables/{{ comparable_id }}/remove"><button class="button secondary" type="submit">Remove price</button></form></section></div>
-{% endblock %}
+{% block item %}<div class="stack narrow">{{ e.edit_form(comparable_id, price, prices_page) }}</div>{% endblock %}
