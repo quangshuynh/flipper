@@ -157,7 +157,7 @@ its own process only. It reuses the existing boundary and adds two private-netwo
 | Cookies | `flipper_session`, `HttpOnly`, `SameSite=Lax`, `Path=/`, and not `Secure`, because LAN HTTP is plaintext. 30-day absolute and 7-day idle lifetime. |
 | Session secret | `FLIPPER_SESSION_SECRET` if configured; otherwise a random per-process secret held in memory only. |
 | Login throttling | Unchanged exponential backoff, keyed by the phone's own address. Forwarded headers are never trusted in LAN mode. |
-| Headers | Same strict CSP, `no-store`, `X-Frame-Options: DENY`, and related headers. There is no HSTS, because LAN mode is HTTP. |
+| Headers | The same strict CSP as in every mode, `no-store`, `X-Frame-Options: DENY`, and related headers. There is no HSTS, because LAN mode is HTTP. |
 | Server | One Uvicorn process, no reload, no `Server` header, no proxy headers. |
 | Startup errors | Missing or invalid hash, weak secret, hosted configuration, a public origin, bad storage settings, or a busy port stop startup with a message that names the setting, never its value. |
 

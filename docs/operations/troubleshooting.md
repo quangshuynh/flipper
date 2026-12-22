@@ -6,8 +6,26 @@ Use a fresh deduplication database or new listing IDs. Seen IDs are intentionall
 
 ## The web app opens the wrong inventory
 
-Set `FLIPPER_INVENTORY_DB` (or `FLIPPER_DATA_DIR`) before starting Uvicorn and confirm the path;
-the server migrates the selected database at startup. Do not point tests at a developer database.
+Set `FLIPPER_INVENTORY_DB` (or `FLIPPER_DATA_DIR`) before starting Uvicorn and confirm the path; the
+server migrates the selected database at startup. Do not point tests at a developer database. If
+every page says that these records are examples, you opened the [demo](../guides/demo.md).
+
+## A profit stays provisional
+
+The page of the sale names what is still unknown: a selling cost that nobody confirmed, or a cost of
+the item, such as the tax you paid or the fuel for the trip. Enter the amount, or 0 when there was
+none. See [Sales and what you earned](../guides/sales-accounting.md#realized-or-provisional).
+
+## Something in my records looks wrong
+
+Open **Settings**, **Your data**, and choose **Check the records**. It works out every sale a second
+time and names records that contradict each other. Most mistakes can be [taken
+back](../guides/inventory-attachments.md#history-and-mistakes) where they were made.
+
+## The buttons for copying a listing text are missing
+
+They need a script, and your browser does not run it or does not allow a page to use the clipboard.
+Select the text and copy it by hand. Everything else works without scripts.
 
 ## My phone cannot reach Flipper
 
@@ -15,9 +33,10 @@ See the troubleshooting table in [Phone access](../guides/phone-access.md#troubl
 
 ## eBay says authorization is unavailable
 
-Check safe status in Settings or `python main.py ebay status`, verify seller client configuration,
-then disconnect/connect to grant current scopes. Tokens stay in the configured credential store
-(the OS keyring by default).
+Look at the status on the Settings page, check the seller keys in your
+[configuration](../reference/configuration.md#your-own-ebay-listings-and-orders), then run `python
+main.py ebay disconnect` and `python main.py ebay connect` to grant the current scopes. Tokens stay
+in the configured credential store (the OS keyring by default).
 
 ## A sale or transaction will not import
 
