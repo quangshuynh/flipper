@@ -293,12 +293,106 @@ def _listings_and_offers(connection: sqlite3.Connection) -> None:
     )
 
 
+def _market_research(connection: sqlite3.Connection) -> None:
+    """v21: prospective purchases, comparable prices, and the values adopted from them."""
+    _sequence(connection, "prospect_id_sequence")
+    connection.execute(
+        f"""CREATE TABLE prospects (
+            internal_id INTEGER PRIMARY KEY,
+            prospect_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 500),
+            fields_json TEXT NOT NULL CHECK (json_valid(fields_json)),
+            status TEXT NOT NULL CHECK (status IN ('watching', 'passed', 'bought')),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
+            inventory_internal_id INTEGER,
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            decided_at TEXT CHECK ({_optional("decided_at", _timestamp_check("decided_at"))}),
+            CHECK ((status = 'bought') = (inventory_internal_id IS NOT NULL)),
+            {_item_link()}
+        )"""
+    )
+    _sequence(connection, "comparable_id_sequence")
+    # A comparable belongs to one prospect or one item, never both. Buying a prospect moves its
+    # comparables to the new item.
+    connection.execute(
+        f"""CREATE TABLE market_comparables (
+            internal_id INTEGER PRIMARY KEY,
+            comparable_id TEXT NOT NULL UNIQUE,
+            prospect_internal_id INTEGER,
+            inventory_internal_id INTEGER,
+            evidence_type TEXT NOT NULL CHECK (evidence_type IN ('sold', 'active_asking')),
+            price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+            buyer_shipping_cents INTEGER CHECK (
+                buyer_shipping_cents IS NULL OR buyer_shipping_cents >= 0),
+            currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency = upper(currency)),
+            event_date TEXT CHECK ({_optional("event_date", _date_check("event_date"))}),
+            observed_on TEXT NOT NULL CHECK ({_date_check("observed_on")}),
+            condition TEXT NOT NULL CHECK (length(condition) BETWEEN 1 AND 40),
+            marketplace TEXT NOT NULL DEFAULT '' CHECK (length(marketplace) <= 200),
+            title TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 500),
+            url TEXT CHECK (url IS NULL OR length(url) BETWEEN 1 AND 2000),
+            notes TEXT NOT NULL DEFAULT '' CHECK (length(notes) <= 2000),
+            adjustment_bps INTEGER NOT NULL DEFAULT 0
+                CHECK (adjustment_bps BETWEEN -10000 AND 100000),
+            adjustment_cents INTEGER NOT NULL DEFAULT 0,
+            adjustment_note TEXT NOT NULL DEFAULT '' CHECK (length(adjustment_note) <= 200),
+            excluded INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+            origin TEXT NOT NULL CHECK (origin IN ('manual', 'import')),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            CHECK ((prospect_internal_id IS NULL) != (inventory_internal_id IS NULL)),
+            FOREIGN KEY (prospect_internal_id) REFERENCES prospects(internal_id)
+                ON DELETE RESTRICT,
+            {_item_link()}
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX market_comparables_by_item ON market_comparables (inventory_internal_id)"
+    )
+    connection.execute(
+        "CREATE INDEX market_comparables_by_prospect ON market_comparables (prospect_internal_id)"
+    )
+    # Values are adopted explicitly and never edited, so the history of what an item was thought
+    # to be worth stays readable next to what it finally sold for.
+    connection.execute(
+        f"""CREATE TABLE market_values (
+            internal_id INTEGER PRIMARY KEY,
+            inventory_internal_id INTEGER NOT NULL,
+            value_cents INTEGER NOT NULL CHECK (value_cents >= 0),
+            range_low_cents INTEGER CHECK (range_low_cents IS NULL OR range_low_cents >= 0),
+            range_high_cents INTEGER CHECK (range_high_cents IS NULL OR range_high_cents >= 0),
+            basis TEXT NOT NULL CHECK (basis IN ('comparables', 'own_judgement')),
+            confidence TEXT NOT NULL CHECK (confidence IN ('none', 'low', 'medium', 'high')),
+            evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json)),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            valued_on TEXT NOT NULL CHECK ({_date_check("valued_on")}),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            CHECK (range_low_cents IS NULL OR range_high_cents IS NULL
+                   OR range_low_cents <= range_high_cents),
+            {_item_link()}
+        )"""
+    )
+    connection.execute(
+        "CREATE INDEX market_values_by_item ON market_values (inventory_internal_id, internal_id)"
+    )
+    connection.execute(
+        """CREATE TRIGGER market_values_immutable_update BEFORE UPDATE ON market_values
+        BEGIN SELECT RAISE(ABORT, 'recorded values are append-only'); END"""
+    )
+    connection.execute(
+        """CREATE TRIGGER market_values_immutable_delete BEFORE DELETE ON market_values
+        BEGIN SELECT RAISE(ABORT, 'recorded values are append-only'); END"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
     (18, _sale_corrections),
     (19, _item_details),
     (20, _listings_and_offers),
+    (21, _market_research),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

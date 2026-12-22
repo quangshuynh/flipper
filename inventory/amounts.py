@@ -53,6 +53,21 @@ def required_usd(value: str | Decimal | int | None, label: str) -> int:
     return cents
 
 
+def parse_percent(value: str | None, label: str, *, highest: int = 100) -> int | None:
+    """Return whole basis points (13.6 % is 1360), or ``None`` when left blank."""
+    text = (value or "").strip().removesuffix("%").strip()
+    if not text:
+        return None
+    if not _PLAIN_AMOUNT.fullmatch(text):
+        raise InventoryValidationError(f"{label} must be a percentage such as 13.6")
+    points = Decimal(text) * 100
+    if points != points.to_integral_value():
+        raise InventoryValidationError(f"{label} must have at most two decimal places")
+    if points > highest * 100:
+        raise InventoryValidationError(f"{label} must be at most {highest} %")
+    return int(points)
+
+
 def parse_day(
     value: str | date | None, label: str, *, now: str | None = None, required: bool = True
 ) -> str | None:

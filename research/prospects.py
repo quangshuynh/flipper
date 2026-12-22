@@ -1,0 +1,276 @@
+"""Purchases the owner is considering, from the first look to the decision.
+
+A prospect is the manual form of ``deals/manual.py``, typed by the owner and checked by the same
+code, but kept in the database. Its asking price is what a seller wants and never becomes a cost:
+what was really paid is entered with the purchase and belongs to the inventory item.
+
+Passing on a prospect can be taken back. Buying it cannot: its comparables move to the new item,
+and the prospect stays as a read-only record of what was known before the purchase.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+from deals.categories import normalize_category
+from deals.manual import (
+    MAX_LOCATION_LENGTH,
+    MAX_NOTES_LENGTH,
+    MAX_TITLE_LENGTH,
+    MAX_URL_LENGTH,
+    ManualOpportunity,
+    create_manual_opportunity,
+    validate_reference_url,
+)
+from inventory.amounts import clean_text, parse_usd, required_usd
+from inventory.errors import InventoryValidationError, RecordNotFoundError
+
+if TYPE_CHECKING:
+    from inventory.store import InventoryStore
+
+PROSPECT_FIELDS = (
+    "source",
+    "title",
+    "category",
+    "base_price",
+    "currency",
+    "source_url",
+    "location_text",
+    "condition",
+    "inbound_shipping",
+    "notes",
+)
+WATCHING = "watching"
+PASSED = "passed"
+BOUGHT = "bought"
+PROSPECT_STATUSES: dict[str, str] = {WATCHING: "Watching", PASSED: "Passed", BOUGHT: "Bought"}
+PROSPECT_NOTE_MAX = 2_000
+USD = "USD"
+
+
+class ProspectNotFoundError(RecordNotFoundError):
+    """No prospect has the requested P-number."""
+
+
+@dataclass(frozen=True)
+class ProspectRecord:
+    """One possible purchase. ``fields`` always has every name in ``PROSPECT_FIELDS``."""
+
+    internal_id: int
+    prospect_id: str
+    title: str
+    fields: Mapping[str, str]
+    status: str
+    note: str
+    inventory_id: str | None  # the item it became, once it was bought
+    created_at: str
+    updated_at: str
+    decided_at: str | None  # when it was passed on or bought
+
+    def opportunity(self) -> ManualOpportunity:
+        """Return the prospect in the form that the deal calculations take."""
+        return create_manual_opportunity(dict(self.fields))
+
+
+def parse_currency(value: str | None) -> str:
+    """Return a three-letter code. A blank is refused, because a guess would mislabel a price."""
+    code = (value or "").strip().upper()
+    if not re.fullmatch("[A-Z]{3}", code):
+        raise InventoryValidationError("currency must be a three-letter code such as USD")
+    return code
+
+
+def parse_source_url(value: str | None) -> str | None:
+    """Return a link for the owner to open later. Flipper itself never requests it."""
+    text = clean_text(value, "source URL", MAX_URL_LENGTH)
+    try:
+        return validate_reference_url(text)
+    except ValueError as exc:
+        raise InventoryValidationError(
+            "source URL must start with https:// and contain no user name or password"
+        ) from exc
+
+
+def _plain(cents: int) -> str:
+    return str(Decimal(cents).scaleb(-2))
+
+
+def _json(form: Mapping[str, str]) -> str:
+    return json.dumps(form, ensure_ascii=False)
+
+
+def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
+    """Check the form and return the text to store.
+
+    Amounts become plain numbers and the category its slug, so "$1,250" is understood here as it is
+    everywhere else, and the stored form always rebuilds the same opportunity.
+    """
+    form = {name: (fields.get(name) or "").strip() for name in PROSPECT_FIELDS}
+    try:
+        category = normalize_category(form["category"]).slug
+    except ValueError as exc:
+        raise InventoryValidationError("category must be a recognized deal category") from exc
+    shipping = parse_usd(form["inbound_shipping"], "inbound shipping")
+    form |= {
+        "title": clean_text(form["title"], "title", MAX_TITLE_LENGTH),
+        "category": category,
+        "base_price": _plain(required_usd(form["base_price"], "asking price")),
+        "currency": parse_currency(fields.get("currency", USD)),
+        "source_url": parse_source_url(form["source_url"]) or "",
+        "location_text": clean_text(form["location_text"], "location", MAX_LOCATION_LENGTH),
+        "inbound_shipping": "" if shipping is None else _plain(shipping),
+        "notes": clean_text(form["notes"], "notes", MAX_NOTES_LENGTH, multiline=True),
+    }
+    try:
+        create_manual_opportunity(form)
+    except ValueError as exc:
+        raise InventoryValidationError(str(exc)) from exc
+    return form
+
+
+_PROSPECT_SELECT = """SELECT prospects.*, inventory_items.inventory_id
+    FROM prospects
+    LEFT JOIN inventory_items ON inventory_items.internal_id = prospects.inventory_internal_id"""
+
+
+def _prospect(row: sqlite3.Row) -> ProspectRecord:
+    return ProspectRecord(
+        internal_id=row["internal_id"],
+        prospect_id=row["prospect_id"],
+        title=row["title"],
+        fields=MappingProxyType(json.loads(row["fields_json"])),
+        status=row["status"],
+        note=row["note"],
+        inventory_id=row["inventory_id"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        decided_at=row["decided_at"],
+    )
+
+
+def prospect_row(connection: sqlite3.Connection, prospect_id: str) -> sqlite3.Row:
+    """Return the stored prospect as the open connection sees it, or raise."""
+    row = connection.execute(
+        f"{_PROSPECT_SELECT} WHERE prospects.prospect_id = ?", (prospect_id.strip().upper(),)
+    ).fetchone()
+    if row is None:
+        raise ProspectNotFoundError(f"prospect {prospect_id} was not found")
+    return row
+
+
+def unbought_prospect_row(connection: sqlite3.Connection, prospect_id: str) -> sqlite3.Row:
+    """Return a prospect that may still be changed, which a bought one may not."""
+    row = prospect_row(connection, prospect_id)
+    if row["status"] == BOUGHT:
+        raise InventoryValidationError(
+            f"prospect {row['prospect_id']} was already bought as {row['inventory_id']} and can no "
+            "longer be changed"
+        )
+    return row
+
+
+def mark_bought(
+    connection: sqlite3.Connection, prospect_id: str, *, inventory_internal_id: int, at: str
+) -> None:
+    """Link a prospect to the item just created from it, inside the caller's transaction.
+
+    The comparables move along, because from now on they are evidence of what the item is worth.
+    Their own dates stay as they were: nobody looked those prices up again. The caller writes the
+    history event for the new item.
+    """
+    prospect = unbought_prospect_row(connection, prospect_id)
+    connection.execute(
+        """UPDATE prospects
+        SET status = ?, inventory_internal_id = ?, decided_at = ?, updated_at = ?
+        WHERE internal_id = ?""",
+        (BOUGHT, inventory_internal_id, at, at, prospect["internal_id"]),
+    )
+    connection.execute(
+        """UPDATE market_comparables SET prospect_internal_id = NULL, inventory_internal_id = ?
+        WHERE prospect_internal_id = ?""",
+        (inventory_internal_id, prospect["internal_id"]),
+    )
+
+
+class Prospects:
+    """Keeps possible purchases until they are passed on or bought."""
+
+    def __init__(self, store: InventoryStore) -> None:
+        self._store = store
+
+    def create(self, fields: Mapping[str, str]) -> ProspectRecord:
+        """Start watching a possible purchase. Names outside ``PROSPECT_FIELDS`` are ignored."""
+        form = _canonical(fields)
+        with self._store.transaction() as connection:
+            at = self._store.now()
+            prospect_id = self._store.next_identifier(
+                connection, "prospect_id_sequence", "P", width=4
+            )
+            connection.execute(
+                """INSERT INTO prospects (
+                    prospect_id, title, fields_json, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)""",
+                (prospect_id, form["title"], _json(form), WATCHING, at, at),
+            )
+            return _prospect(prospect_row(connection, prospect_id))
+
+    def update(self, prospect_id: str, fields: Mapping[str, str]) -> ProspectRecord:
+        """Replace the whole form, so an optional field that is left out becomes blank."""
+        form = _canonical(fields)
+        with self._store.transaction() as connection:
+            row = unbought_prospect_row(connection, prospect_id)
+            connection.execute(
+                "UPDATE prospects SET title = ?, fields_json = ?, updated_at = ? "
+                "WHERE internal_id = ?",
+                (form["title"], _json(form), self._store.now(), row["internal_id"]),
+            )
+            return _prospect(prospect_row(connection, prospect_id))
+
+    def set_status(
+        self, prospect_id: str, status: str, *, note: str | None = None
+    ) -> ProspectRecord:
+        """Pass on a prospect or watch it again. The note stays as it is unless one is given."""
+        if status not in {WATCHING, PASSED}:
+            raise InventoryValidationError(
+                "status must be watching or passed; recording the purchase is what marks a "
+                "prospect as bought"
+            )
+        text = None if note is None else clean_text(note, "note", PROSPECT_NOTE_MAX, multiline=True)
+        with self._store.transaction() as connection:
+            row = unbought_prospect_row(connection, prospect_id)
+            at = self._store.now()
+            # Only the first pass sets the date. Changing the note later is not a new decision.
+            decided_at = (row["decided_at"] or at) if status == PASSED else None
+            connection.execute(
+                """UPDATE prospects
+                SET status = ?, note = COALESCE(?, note), decided_at = ?, updated_at = ?
+                WHERE internal_id = ?""",
+                (status, text, decided_at, at, row["internal_id"]),
+            )
+            return _prospect(prospect_row(connection, prospect_id))
+
+    def get(self, prospect_id: str) -> ProspectRecord:
+        with self._store.reading() as connection:
+            return _prospect(prospect_row(connection, prospect_id))
+
+    def list(self, *, status: str | None = None) -> list[ProspectRecord]:
+        """Return every prospect, or those with one status, newest first."""
+        where, parameters = "", ()
+        if status is not None:
+            if status not in PROSPECT_STATUSES:
+                raise InventoryValidationError(
+                    f"status must be one of: {', '.join(PROSPECT_STATUSES)}"
+                )
+            where, parameters = "WHERE prospects.status = ?", (status,)
+        with self._store.reading() as connection:
+            rows = connection.execute(
+                f"{_PROSPECT_SELECT} {where} ORDER BY prospects.internal_id DESC", parameters
+            ).fetchall()
+        return [_prospect(row) for row in rows]

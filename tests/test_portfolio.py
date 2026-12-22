@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -8,17 +7,12 @@ from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.store import InventoryStore
 from reports.portfolio import load_portfolio
+from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, SaleFacts, SellingCosts
 
 TODAY = date(2026, 12, 22)
 KNOWN = SellingCosts(0, 0, True)
-
-
-@dataclass(frozen=True)
-class Value:
-    value_cents: int
-    valued_on: str
 
 
 @pytest.fixture
@@ -59,12 +53,11 @@ def test_unrealized_results_only_compare_items_with_a_value_and_a_price(store):
     CostLedger(store).set_purchase_costs(unpriced, PurchaseCosts(None))
     CostLedger(store).add_expense(known, category="repair", amount="25", incurred_on="2026-10-03")
     store.transition_status(known, "listed")
-    values = {
-        store.get(known).internal_id: Value(60000, "2026-12-01"),
-        store.get(unpriced).internal_id: Value(9900, "2026-08-01"),
-    }
+    values = ItemValues(store)
+    values.set_own(known, value="600", valued_on="2026-12-01")
+    values.set_own(unpriced, value="99", valued_on="2026-08-01")
 
-    stock = load_portfolio(store, values, today=TODAY).stock
+    stock = load_portfolio(store, values.current_by_item(), today=TODAY).stock
 
     assert (stock.item_count, stock.listed_count) == (3, 1)
     assert (stock.cost_usd, stock.without_price) == (Decimal("565"), 1)

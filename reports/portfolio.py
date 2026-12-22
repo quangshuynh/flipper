@@ -41,7 +41,7 @@ class RecordedValue(Protocol):
     def value_cents(self) -> int: ...
 
     @property
-    def valued_on(self) -> str: ...
+    def valued_on(self) -> date: ...
 
 
 @dataclass(frozen=True)
@@ -160,10 +160,7 @@ def stock_value(
         ),
         value_usd=sum(valued.values(), Decimal(0)) if valued else None,
         valued_count=len(valued),
-        stale_count=sum(
-            (today - date.fromisoformat(values[key].valued_on)).days > STALE_VALUE_DAYS
-            for key in valued
-        ),
+        stale_count=sum((today - values[key].valued_on).days > STALE_VALUE_DAYS for key in valued),
         unrealized_usd=sum(compared, Decimal(0)) if compared else None,
         compared_count=len(compared),
         average_days_held=Decimal(sum(ages)) / len(ages) if ages else None,
