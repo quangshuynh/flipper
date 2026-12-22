@@ -5,7 +5,10 @@ report calculations in :mod:`reports.service`; nothing is estimated, defaulted, 
 
 Conventions shared by every export:
 
-- Columns appear in the fixed order of ``INVENTORY_COLUMNS`` / ``SALES_COLUMNS``.
+- Columns appear in the fixed order of ``INVENTORY_COLUMNS`` / ``SALES_COLUMNS``. New columns are
+  only ever added at the end, so a spreadsheet built on an older export keeps working.
+- A voided sale never happened and is not exported. A returned sale is, with none of the item's
+  cost charged to it, because the item is back in stock.
 - An empty cell means unknown, not recorded, or not applicable. ``0.00`` is a known zero.
 - Money is written in plain decimal notation from exact stored values with at least two
   fractional digits; stored precision is never rounded away and no floats are involved.
@@ -89,6 +92,13 @@ INVENTORY_COLUMNS = (
     _value("estimate_gross_profit"),
     _value("estimate_analyzed_at"),
     _text("notes"),
+    _value("price_covers"),
+    _value("purchase_tax_usd"),
+    _value("inbound_shipping_usd"),
+    _value("repairs_and_other_costs_usd"),
+    _value("total_recorded_cost_usd"),
+    _value("unknown_costs"),
+    _value("archive_reason"),
 )
 
 SALES_COLUMNS = (
@@ -115,6 +125,10 @@ SALES_COLUMNS = (
     _value("recorded_profit"),
     _value("realized_profit"),
     _value("profit_status"),
+    _value("other_item_costs_usd"),
+    _value("unknown_costs"),
+    _value("returned_on"),
+    _value("recorded_by"),
 )
 
 
@@ -185,7 +199,7 @@ def inventory_rows(
     travel: list[SourcingTravelRecord],
 ) -> list[dict[str, object]]:
     """Project inventory records; baseline research estimates stay in ``estimate_`` columns."""
-    sale_by_item = {sale.inventory_internal_id: sale.sale_id for sale in sales}
+    sale_by_item = {sale.inventory_internal_id: sale.sale_id for sale in sales if sale.is_open}
     baseline = {
         snapshot.inventory_internal_id: snapshot for snapshot in valuations if snapshot.is_baseline
     }
@@ -194,6 +208,7 @@ def inventory_rows(
     for record in sorted(inventory, key=_inventory_sort_key):
         estimate = baseline.get(record.internal_id)
         trip = travel_by_item.get(record.internal_id)
+        basis = record.cost_basis
         rows.append(
             {
                 "inventory_id": record.inventory_id,
@@ -224,6 +239,13 @@ def inventory_rows(
                     estimate.analyzed_at if estimate else None
                 ),
                 "notes": record.notes,
+                "price_covers": "itemized" if basis.itemized else "everything",
+                "purchase_tax_usd": format_money(basis.purchase_tax),
+                "inbound_shipping_usd": format_money(basis.inbound_shipping),
+                "repairs_and_other_costs_usd": format_money(basis.expenses),
+                "total_recorded_cost_usd": format_money(basis.recorded),
+                "unknown_costs": ";".join(basis.missing),
+                "archive_reason": record.archive_reason,
             }
         )
     return rows
@@ -248,12 +270,12 @@ def _category_amounts(row: SaleReportRow, costs: list[SaleCostRecord]) -> dict[s
     return amounts
 
 
-def _profit_status(row: SaleReportRow, item: InventoryRecord) -> str:
+def _profit_status(row: SaleReportRow) -> str:
     if row.economics is not None:
         return str(row.profit_state)
     if row.sale.currency != "USD":
         return "unavailable: non-USD sale; currency conversion is not supported"
-    if item.acquisition_cost is None:
+    if row.cost_basis.purchase_price is None:
         return "unavailable: acquisition cost unknown"
     return "unavailable"
 
@@ -288,8 +310,8 @@ def sales_rows(
                 "title": item.title,
                 "marketplace": sale.marketplace,
                 "marketplace_sku": sale.marketplace_sku,
-                "external_order_id": sale.external_order_id,
-                "external_line_item_id": sale.external_line_item_id,
+                "external_order_id": None if sale.is_manual else sale.external_order_id,
+                "external_line_item_id": None if sale.is_manual else sale.external_line_item_id,
                 "quantity": sale.quantity,
                 "acquired_at": format_date(item.acquired_at),
                 "sold_at": format_timestamp(sale.sold_at),
@@ -298,9 +320,9 @@ def sales_rows(
                 "seller_revenue": format_money(sale.gross_amount),
                 "item_revenue": format_money(sale.item_revenue),
                 "buyer_shipping_revenue": format_money(sale.buyer_shipping),
-                "acquisition_cost_usd": format_money(item.acquisition_cost),
+                "acquisition_cost_usd": format_money(row.acquisition_cost_usd),
                 "sourcing_travel_expense_usd": format_money(
-                    trip.recorded_expense if trip is not None else None
+                    row.cost_basis.travel if trip is not None else None
                 ),
                 **{
                     column: format_money(amount)
@@ -312,7 +334,11 @@ def sales_rows(
                 "unconfirmed_categories": ";".join(row.missing_categories),
                 "recorded_profit": format_money(recorded),
                 "realized_profit": format_money(row.realized_profit),
-                "profit_status": _profit_status(row, item),
+                "profit_status": _profit_status(row),
+                "other_item_costs_usd": format_money(row.cost_basis.additions),
+                "unknown_costs": ";".join(row.unknown_costs),
+                "returned_on": sale.returned_on,
+                "recorded_by": "hand" if sale.is_manual else "import",
             }
         )
     return rows

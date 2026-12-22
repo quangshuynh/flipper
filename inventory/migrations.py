@@ -111,9 +111,75 @@ def _item_costs(connection: sqlite3.Connection) -> None:
     )
 
 
+def _optional(column: str, check: str) -> str:
+    return f"{column} IS NULL OR ({check})"
+
+
+def _item_link(on_delete: str = "RESTRICT") -> str:
+    return (
+        "FOREIGN KEY (inventory_internal_id) REFERENCES inventory_items(internal_id) "
+        f"ON DELETE {on_delete}"
+    )
+
+
+def _sale_corrections(connection: sqlite3.Connection) -> None:
+    """v18: sales recorded by hand, reversible voids and returns, and why an item was archived."""
+    sale_link = "FOREIGN KEY (sale_internal_id) REFERENCES sales(internal_id) ON DELETE RESTRICT"
+    connection.execute(
+        f"""CREATE TABLE manual_sales (
+            sale_internal_id INTEGER PRIMARY KEY,
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            updated_at TEXT NOT NULL CHECK ({_timestamp_check("updated_at")}),
+            {sale_link}
+        )"""
+    )
+    connection.execute(
+        f"""CREATE TABLE sale_voids (
+            sale_internal_id INTEGER PRIMARY KEY,
+            voided_at TEXT NOT NULL CHECK ({_timestamp_check("voided_at")}),
+            reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 500),
+            {sale_link}
+        )"""
+    )
+    _sequence(connection, "return_id_sequence")
+    # A return remembers exactly what it changed, so undoing it restores the sale as it was.
+    connection.execute(
+        f"""CREATE TABLE sale_returns (
+            internal_id INTEGER PRIMARY KEY,
+            return_id TEXT NOT NULL UNIQUE,
+            sale_internal_id INTEGER NOT NULL,
+            returned_on TEXT NOT NULL CHECK ({_date_check("returned_on")}),
+            reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 500),
+            sale_cost_ids_json TEXT NOT NULL CHECK (json_valid(sale_cost_ids_json)),
+            prior_confirmations_json TEXT NOT NULL CHECK (json_valid(prior_confirmations_json)),
+            prior_listed_at TEXT CHECK (
+                {_optional("prior_listed_at", _timestamp_check("prior_listed_at"))}),
+            created_at TEXT NOT NULL CHECK ({_timestamp_check("created_at")}),
+            cancelled_at TEXT CHECK (
+                {_optional("cancelled_at", _timestamp_check("cancelled_at"))}),
+            {sale_link}
+        )"""
+    )
+    connection.execute(
+        "CREATE UNIQUE INDEX sale_returns_one_active ON sale_returns (sale_internal_id) "
+        "WHERE cancelled_at IS NULL"
+    )
+    connection.execute(
+        f"""CREATE TABLE item_archives (
+            inventory_internal_id INTEGER PRIMARY KEY,
+            archived_at TEXT NOT NULL CHECK ({_timestamp_check("archived_at")}),
+            reason TEXT NOT NULL CHECK (reason IN (
+                'kept', 'disposed', 'lost', 'entered_in_error', 'split', 'other')),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            {_item_link()}
+        )"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
+    (18, _sale_corrections),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

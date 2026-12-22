@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -63,12 +63,27 @@ _ITEM_SELECT = """SELECT inventory_items.*,
         (SELECT SUM(CASE effect WHEN 'cost' THEN amount_cents ELSE -amount_cents END)
            FROM item_expenses
           WHERE item_expenses.inventory_internal_id = inventory_items.internal_id
-            AND item_expenses.voided_at IS NULL) AS expenses_cents
+            AND item_expenses.voided_at IS NULL) AS expenses_cents,
+        item_archives.archived_at, item_archives.reason AS archive_reason,
+        item_archives.note AS archive_note
     FROM inventory_items
     LEFT JOIN purchase_costs
       ON purchase_costs.inventory_internal_id = inventory_items.internal_id
     LEFT JOIN sourcing_travel
-      ON sourcing_travel.inventory_internal_id = inventory_items.internal_id"""
+      ON sourcing_travel.inventory_internal_id = inventory_items.internal_id
+    LEFT JOIN item_archives
+      ON item_archives.inventory_internal_id = inventory_items.internal_id"""
+
+_SALE_SELECT = """SELECT sales.*, inventory_items.inventory_id,
+        manual_sales.note AS manual_note,
+        sale_voids.voided_at, sale_voids.reason AS void_reason,
+        sale_returns.return_id, sale_returns.returned_on, sale_returns.reason AS return_reason
+    FROM sales
+    JOIN inventory_items ON inventory_items.internal_id = sales.inventory_internal_id
+    LEFT JOIN manual_sales ON manual_sales.sale_internal_id = sales.internal_id
+    LEFT JOIN sale_voids ON sale_voids.sale_internal_id = sales.internal_id
+    LEFT JOIN sale_returns ON sale_returns.sale_internal_id = sales.internal_id
+        AND sale_returns.cancelled_at IS NULL"""
 
 
 def q_number_value(value: str) -> int | None:
@@ -160,6 +175,9 @@ class InventoryRecord:
     inbound_shipping_cents: int | None = None
     expenses_cents: int = 0
     travel_expense: Decimal = Decimal(0)
+    archived_at: str | None = None
+    archive_reason: str | None = None
+    archive_note: str = ""
 
     @property
     def acquisition_cost(self) -> Decimal | None:
@@ -199,7 +217,11 @@ class AttachmentRecord:
 
 @dataclass(frozen=True)
 class SaleRecord:
-    """A minimized sale with exact seller revenue and optional source components."""
+    """A minimized sale with exact seller revenue and optional source components.
+
+    A sale is *open* while it is the current sale of its item. A voided sale never happened and is
+    left out of every report. A returned sale did happen, but the item came back.
+    """
 
     internal_id: int
     sale_id: str
@@ -223,6 +245,33 @@ class SaleRecord:
     currency: str
     sold_at: str
     imported_at: str
+    manual_note: str | None = None
+    voided_at: str | None = None
+    void_reason: str = ""
+    return_id: str | None = None
+    returned_on: str | None = None
+    return_reason: str = ""
+
+    @property
+    def is_manual(self) -> bool:
+        """Recorded by hand instead of imported, so its facts may be corrected."""
+        return self.manual_note is not None
+
+    @property
+    def voided(self) -> bool:
+        return self.voided_at is not None
+
+    @property
+    def returned(self) -> bool:
+        return self.return_id is not None
+
+    @property
+    def is_open(self) -> bool:
+        return not self.voided and not self.returned
+
+    @property
+    def sold_on(self) -> str:
+        return self.sold_at[:10]
 
     @property
     def gross_amount(self) -> Decimal:
@@ -1322,7 +1371,7 @@ class InventoryStore:
                     ),
                 )
             if row["status"] == "acquired":
-                self._transition_row(connection, row, "listed")
+                self.transition_row(connection, row, "listed")
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1536,7 +1585,7 @@ class InventoryStore:
             ).fetchone()
             if row is None:
                 raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
-            self._transition_row(connection, row, status)
+            self.transition_row(connection, row, status)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1545,7 +1594,7 @@ class InventoryStore:
             connection.close()
         return self.get(inventory_id)
 
-    def _transition_row(
+    def transition_row(
         self,
         connection: sqlite3.Connection,
         row: sqlite3.Row,
@@ -1559,6 +1608,13 @@ class InventoryStore:
         ``record=False`` is for callers that write one more specific history event themselves.
         """
         current = row["status"]
+        if current == "sold":
+            sale = self.open_sale_in(connection, row["internal_id"])
+            if sale is not None:
+                raise InventoryValidationError(
+                    f"{row['inventory_id']} was sold as {sale.sale_id}; void that sale if it was "
+                    "recorded by mistake, or record a return if the item came back"
+                )
         if status not in STATUS_TRANSITIONS[current]:
             allowed = ", ".join(sorted(STATUS_TRANSITIONS[current]))
             raise InventoryValidationError(
@@ -1583,6 +1639,10 @@ class InventoryStore:
             "WHERE internal_id = ?",
             (status, listed_at, sold_at, row["internal_id"]),
         )
+        if current == "archived":
+            connection.execute(
+                "DELETE FROM item_archives WHERE inventory_internal_id = ?", (row["internal_id"],)
+            )
         if record:
             record_event(
                 connection,
@@ -1593,6 +1653,22 @@ class InventoryStore:
                 changes={"status": (current, status)},
             )
 
+    def mark_sold(
+        self, connection: sqlite3.Connection, item: sqlite3.Row, sold_timestamp: str
+    ) -> None:
+        """Move an item to sold for a recorded sale, without writing a history event.
+
+        A completed sale can be the first evidence that an acquired item was ever for sale. Its
+        ``listed_at`` then stays unknown rather than becoming an invented timestamp.
+        """
+        if item["status"] == "acquired":
+            connection.execute(
+                "UPDATE inventory_items SET status = 'sold', sold_at = ? WHERE internal_id = ?",
+                (sold_timestamp, item["internal_id"]),
+            )
+            return
+        self.transition_row(connection, item, "sold", event_timestamp=sold_timestamp, record=False)
+
     @staticmethod
     def _timestamp(value: datetime, name: str) -> str:
         if value.tzinfo is None or value.utcoffset() is None:
@@ -1600,7 +1676,8 @@ class InventoryStore:
         return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
     @staticmethod
-    def _scaled_amount(value: Decimal) -> tuple[int, int]:
+    def scaled_amount(value: Decimal) -> tuple[int, int]:
+        """Split a nonnegative amount into the exact (minor units, scale) pair that is stored."""
         if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
             raise SaleImportError("gross item amount must be a finite nonnegative decimal")
         normalized = value.normalize()
@@ -1636,10 +1713,10 @@ class InventoryStore:
             raise SaleImportError("currency must be a three-letter code")
         if quantity != 1:
             raise SaleImportError("sale import currently supports only quantity 1")
-        amount_minor, amount_scale = self._scaled_amount(gross_amount)
+        amount_minor, amount_scale = self.scaled_amount(gross_amount)
         optional_amounts = []
         for value in (item_revenue, buyer_shipping, marketplace_tax, checkout_total):
-            optional_amounts.extend((None, None) if value is None else self._scaled_amount(value))
+            optional_amounts.extend((None, None) if value is None else self.scaled_amount(value))
         (
             item_minor,
             item_scale,
@@ -1669,13 +1746,15 @@ class InventoryStore:
             if item is None:
                 raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
             existing = connection.execute(
-                """SELECT sales.*, inventory_items.inventory_id
-                FROM sales JOIN inventory_items
-                  ON inventory_items.internal_id = sales.inventory_internal_id
-                WHERE sales.marketplace = ? AND external_order_id = ?
-                  AND external_line_item_id = ?""",
+                f"{_SALE_SELECT} WHERE sales.marketplace = ? AND external_order_id = ? "
+                "AND external_line_item_id = ?",
                 identity,
             ).fetchone()
+            if existing is not None and existing["voided_at"] is not None:
+                raise SaleImportError(
+                    f"this order was already imported as {existing['sale_id']}, which you voided; "
+                    "restore that sale instead of importing it again"
+                )
             immutable = (
                 item["internal_id"],
                 marketplace_sku,
@@ -1782,10 +1861,7 @@ class InventoryStore:
                             ),
                         )
                         enriched = connection.execute(
-                            """SELECT sales.*, inventory_items.inventory_id
-                            FROM sales JOIN inventory_items
-                              ON inventory_items.internal_id = sales.inventory_internal_id
-                            WHERE sales.internal_id = ?""",
+                            f"{_SALE_SELECT} WHERE sales.internal_id = ?",
                             (existing["internal_id"],),
                         ).fetchone()
                         connection.commit()
@@ -1798,10 +1874,13 @@ class InventoryStore:
 
             if item["quantity"] != 1:
                 raise SaleImportError("sale import requires local inventory quantity 1")
-            next_value = connection.execute(
-                "SELECT last_value + 1 FROM sale_id_sequence WHERE singleton = 1"
-            ).fetchone()[0]
-            sale_id = f"S{next_value:06d}"
+            current = self.open_sale_in(connection, item["internal_id"])
+            if current is not None:
+                raise SaleImportError(
+                    f"{item['inventory_id']} was already sold as {current.sale_id}; void that sale "
+                    "if it was recorded by mistake, or record a return if the item came back"
+                )
+            sale_id = self.next_identifier(connection, "sale_id_sequence", "S")
             cursor = connection.execute(
                 """INSERT INTO sales (
                     sale_id, inventory_internal_id, marketplace, external_order_id,
@@ -1834,24 +1913,10 @@ class InventoryStore:
                     imported_timestamp,
                 ),
             )
-            if item["status"] == "acquired":
-                # A completed marketplace order can be the first durable evidence that an
-                # acquired item was listed. Preserve listed_at as unknown rather than
-                # inventing a listing timestamp.
-                connection.execute(
-                    "UPDATE inventory_items SET status = 'sold', sold_at = ? WHERE internal_id = ?",
-                    (sold_timestamp, item["internal_id"]),
-                )
-            else:
-                try:
-                    self._transition_row(
-                        connection, item, "sold", event_timestamp=sold_timestamp, record=False
-                    )
-                except InventoryValidationError as exc:
-                    raise SaleImportError(str(exc)) from exc
-            connection.execute(
-                "UPDATE sale_id_sequence SET last_value = ? WHERE singleton = 1", (next_value,)
-            )
+            try:
+                self.mark_sold(connection, item, sold_timestamp)
+            except InventoryValidationError as exc:
+                raise SaleImportError(str(exc)) from exc
             record_event(
                 connection,
                 item["internal_id"],
@@ -1875,26 +1940,40 @@ class InventoryStore:
         self._ensure_initialized()
         with self._connect() as connection:
             row = connection.execute(
-                """SELECT sales.*, inventory_items.inventory_id
-                FROM sales JOIN inventory_items
-                  ON inventory_items.internal_id = sales.inventory_internal_id
-                WHERE sale_id = ?""",
-                (sale_id.upper(),),
+                f"{_SALE_SELECT} WHERE sales.sale_id = ?", (sale_id.upper(),)
             ).fetchone()
         if row is None:
             raise SaleNotFoundError(f"sale {sale_id} was not found")
         return self._sale_record(row)
 
-    def list_sales(self) -> list[SaleRecord]:
+    def list_sales(self, *, include_voided: bool = False) -> list[SaleRecord]:
+        """Return every sale that counts. A voided sale never happened, so it is left out."""
+        where = "" if include_voided else "WHERE sale_voids.voided_at IS NULL"
         self._ensure_initialized()
         with self._connect() as connection:
             rows = connection.execute(
-                """SELECT sales.*, inventory_items.inventory_id
-                FROM sales JOIN inventory_items
-                  ON inventory_items.internal_id = sales.inventory_internal_id
-                ORDER BY sales.internal_id"""
+                f"{_SALE_SELECT} {where} ORDER BY sales.internal_id"
             ).fetchall()
         return [self._sale_record(row) for row in rows]
+
+    def sale_in(self, connection: sqlite3.Connection, sale_id: str) -> SaleRecord:
+        """Return one sale as the caller's transaction sees it, or raise."""
+        row = connection.execute(
+            f"{_SALE_SELECT} WHERE sales.sale_id = ?", (sale_id.upper(),)
+        ).fetchone()
+        if row is None:
+            raise SaleNotFoundError(f"sale {sale_id} was not found")
+        return self._sale_record(row)
+
+    def open_sale_in(self, connection: sqlite3.Connection, internal_id: int) -> SaleRecord | None:
+        """Return the one sale that currently explains why an item is sold, if there is one."""
+        row = connection.execute(
+            f"{_SALE_SELECT} WHERE sales.inventory_internal_id = ? "
+            "AND sale_voids.voided_at IS NULL AND sale_returns.return_id IS NULL "
+            "ORDER BY sales.internal_id DESC LIMIT 1",
+            (internal_id,),
+        ).fetchone()
+        return self._sale_record(row) if row is not None else None
 
     def add_sale_cost(
         self,
@@ -1920,71 +1999,68 @@ class InventoryStore:
             raise SaleCostValidationError(
                 "external sale costs must be imported through their source integration"
             )
-        try:
-            amount_minor, amount_scale = self._scaled_amount(amount)
-        except SaleImportError as exc:
-            raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
-        self._ensure_initialized()
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            sale = connection.execute(
-                "SELECT * FROM sales WHERE sale_id = ?", (sale_id.upper(),)
-            ).fetchone()
-            if sale is None:
-                raise SaleNotFoundError(f"sale {sale_id} was not found")
-            component_currency = (currency or sale["currency"]).strip().upper()
-            if component_currency != sale["currency"]:
+        with self.transaction() as connection:
+            sale = self.sale_in(connection, sale_id)
+            if sale.voided:
+                raise SaleCostValidationError(
+                    f"{sale.sale_id} is voided; restore it before changing its costs"
+                )
+            component_currency = (currency or sale.currency).strip().upper()
+            if component_currency != sale.currency:
                 raise SaleCostValidationError(
                     f"cost currency {component_currency} does not match sale currency "
-                    f"{sale['currency']}; currency conversion is not supported"
+                    f"{sale.currency}; currency conversion is not supported"
                 )
-            next_value = connection.execute(
-                "SELECT last_value + 1 FROM sale_cost_id_sequence WHERE singleton = 1"
-            ).fetchone()[0]
-            cost_id = f"C{next_value:06d}"
-            cursor = connection.execute(
-                """INSERT INTO sale_costs (
-                    cost_id, sale_internal_id, category, amount_minor, amount_scale,
-                    currency, source, note, created_at, effect
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    cost_id,
-                    sale["internal_id"],
-                    category,
-                    amount_minor,
-                    amount_scale,
-                    component_currency,
-                    source,
-                    note.strip(),
-                    self._utc_now(),
-                    effect,
-                ),
+            cost_id = self.write_sale_cost(
+                connection, sale, category=category, amount=amount, note=note, effect=effect
             )
-            connection.execute(
-                "UPDATE sale_cost_id_sequence SET last_value = ? WHERE singleton = 1",
-                (next_value,),
-            )
-            self._record_sale_cost_event(
-                connection,
-                sale,
-                kind="sale_cost_added",
-                verb="recorded",
-                cost_id=cost_id,
-                category=category,
-                amount=amount,
-                currency=component_currency,
-                effect=effect,
-            )
-            connection.commit()
-            internal_id = cursor.lastrowid
-            assert internal_id is not None
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
         return self.get_sale_cost(cost_id)
+
+    def write_sale_cost(
+        self,
+        connection: sqlite3.Connection,
+        sale: SaleRecord,
+        *,
+        category: str,
+        amount: Decimal,
+        note: str = "",
+        effect: str = "reduce",
+    ) -> str:
+        """Insert one manual component in the caller's transaction and return its C-number."""
+        try:
+            amount_minor, amount_scale = self.scaled_amount(amount)
+        except SaleImportError as exc:
+            raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
+        cost_id = self.next_identifier(connection, "sale_cost_id_sequence", "C")
+        connection.execute(
+            """INSERT INTO sale_costs (
+                cost_id, sale_internal_id, category, amount_minor, amount_scale,
+                currency, source, note, created_at, effect
+            ) VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?)""",
+            (
+                cost_id,
+                sale.internal_id,
+                category,
+                amount_minor,
+                amount_scale,
+                sale.currency,
+                note.strip(),
+                self._utc_now(),
+                effect,
+            ),
+        )
+        self._record_sale_cost_event(
+            connection,
+            sale,
+            kind="sale_cost_added",
+            verb="recorded",
+            cost_id=cost_id,
+            category=category,
+            amount=amount,
+            currency=sale.currency,
+            effect=effect,
+        )
+        return cost_id
 
     def import_ebay_finances_cost(
         self,
@@ -2007,7 +2083,7 @@ class InventoryStore:
         if effect not in SALE_COMPONENT_EFFECTS:
             raise SaleCostValidationError("effect must be reduce or increase")
         try:
-            amount_minor, amount_scale = self._scaled_amount(amount)
+            amount_minor, amount_scale = self.scaled_amount(amount)
         except SaleImportError as exc:
             raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
         self._ensure_initialized()
@@ -2106,7 +2182,7 @@ class InventoryStore:
             )
             self._record_sale_cost_event(
                 connection,
-                sale,
+                self.sale_in(connection, sale["sale_id"]),
                 kind="sale_cost_added",
                 verb="imported from eBay Finances",
                 cost_id=cost_id,
@@ -2126,7 +2202,7 @@ class InventoryStore:
     def _record_sale_cost_event(
         self,
         connection: sqlite3.Connection,
-        sale: sqlite3.Row,
+        sale: SaleRecord,
         *,
         kind: str,
         verb: str,
@@ -2140,12 +2216,12 @@ class InventoryStore:
         direction = "credit" if effect == "increase" else "cost"
         record_event(
             connection,
-            sale["inventory_internal_id"],
+            sale.inventory_internal_id,
             at=self._utc_now(),
             kind=kind,
             subject_id=cost_id,
             summary=(
-                f"{sale['sale_id']}: {_SALE_COST_LABELS[category]} {direction} "
+                f"{sale.sale_id}: {_SALE_COST_LABELS[category]} {direction} "
                 f"{currency} {amount:f} {verb}"
             ),
         )
@@ -2177,14 +2253,15 @@ class InventoryStore:
             raise SaleCostValidationError(
                 f"reconciliation category must be one of: {', '.join(RECONCILIATION_CATEGORIES)}"
             )
-        sale = self.get_sale(sale_id)
         with self.transaction() as connection:
-            already = connection.execute(
-                "SELECT 1 FROM sale_reconciliation_confirmations "
-                "WHERE sale_internal_id = ? AND category = ?",
-                (sale.internal_id, category),
-            ).fetchone()
-            if bool(already) != confirmed:
+            sale = self.sale_in(connection, sale_id)
+            if sale.voided:
+                raise SaleCostValidationError(
+                    f"{sale.sale_id} is voided; restore it before reviewing its costs"
+                )
+            before = self.confirmed_categories(connection, sale.internal_id)
+            after = before | {category} if confirmed else before - {category}
+            if after != before:
                 record_event(
                     connection,
                     sale.inventory_internal_id,
@@ -2196,18 +2273,37 @@ class InventoryStore:
                         f"{'confirmed as reviewed' if confirmed else 'reset to unconfirmed'}"
                     ),
                 )
-            if confirmed:
-                connection.execute(
-                    "INSERT OR REPLACE INTO sale_reconciliation_confirmations "
-                    "(sale_internal_id, category, confirmed_at) VALUES (?, ?, ?)",
-                    (sale.internal_id, category, self._utc_now()),
-                )
-            else:
-                connection.execute(
-                    "DELETE FROM sale_reconciliation_confirmations "
-                    "WHERE sale_internal_id = ? AND category = ?",
-                    (sale.internal_id, category),
-                )
+                self.write_confirmations(connection, sale.internal_id, after)
+
+    @staticmethod
+    def confirmed_categories(
+        connection: sqlite3.Connection, sale_internal_id: int
+    ) -> frozenset[str]:
+        """Return the reviewed cost categories of one sale inside the caller's transaction."""
+        return frozenset(
+            row[0]
+            for row in connection.execute(
+                "SELECT category FROM sale_reconciliation_confirmations WHERE sale_internal_id = ?",
+                (sale_internal_id,),
+            )
+        )
+
+    def write_confirmations(
+        self, connection: sqlite3.Connection, sale_internal_id: int, categories: Iterable[str]
+    ) -> None:
+        """Make exactly ``categories`` the reviewed ones. Unchanged reviews keep their time."""
+        wanted = frozenset(categories)
+        current = self.confirmed_categories(connection, sale_internal_id)
+        connection.executemany(
+            "DELETE FROM sale_reconciliation_confirmations "
+            "WHERE sale_internal_id = ? AND category = ?",
+            [(sale_internal_id, category) for category in sorted(current - wanted)],
+        )
+        connection.executemany(
+            "INSERT INTO sale_reconciliation_confirmations "
+            "(sale_internal_id, category, confirmed_at) VALUES (?, ?, ?)",
+            [(sale_internal_id, name, self._utc_now()) for name in sorted(wanted - current)],
+        )
 
     def reconciliation_status(self, sale_id: str) -> tuple[str, tuple[str, ...]]:
         sale = self.get_sale(sale_id)
@@ -2290,49 +2386,39 @@ class InventoryStore:
 
     def remove_sale_cost(self, cost_id: str) -> SaleCostRecord:
         """Remove an erroneous component without reusing its stable identifier."""
-        self._ensure_initialized()
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                """SELECT sale_costs.*, sales.sale_id,
-                           related.cost_id AS related_cost_id
-                FROM sale_costs JOIN sales ON sales.internal_id = sale_costs.sale_internal_id
-                LEFT JOIN sale_costs AS related
-                  ON related.internal_id = sale_costs.related_cost_internal_id
-                WHERE sale_costs.cost_id = ?""",
-                (cost_id.upper(),),
-            ).fetchone()
-            if row is None:
-                raise SaleCostNotFoundError(f"sale cost {cost_id} was not found")
-            record = self._sale_cost_record(row)
-            if record.source != "manual":
-                raise SaleCostValidationError(
-                    "externally sourced sale costs cannot be removed with the manual command"
-                )
-            connection.execute(
-                "DELETE FROM sale_costs WHERE internal_id = ?", (row["internal_id"],)
+        with self.transaction() as connection:
+            return self.delete_sale_cost(connection, cost_id)
+
+    def delete_sale_cost(self, connection: sqlite3.Connection, cost_id: str) -> SaleCostRecord:
+        """Remove one manual component in the caller's transaction. History keeps its amount."""
+        row = connection.execute(
+            """SELECT sale_costs.*, sales.sale_id,
+                       related.cost_id AS related_cost_id
+            FROM sale_costs JOIN sales ON sales.internal_id = sale_costs.sale_internal_id
+            LEFT JOIN sale_costs AS related
+              ON related.internal_id = sale_costs.related_cost_internal_id
+            WHERE sale_costs.cost_id = ?""",
+            (cost_id.upper(),),
+        ).fetchone()
+        if row is None:
+            raise SaleCostNotFoundError(f"sale cost {cost_id} was not found")
+        record = self._sale_cost_record(row)
+        if record.source != "manual":
+            raise SaleCostValidationError(
+                "externally sourced sale costs cannot be removed with the manual command"
             )
-            sale = connection.execute(
-                "SELECT * FROM sales WHERE internal_id = ?", (record.sale_internal_id,)
-            ).fetchone()
-            self._record_sale_cost_event(
-                connection,
-                sale,
-                kind="sale_cost_removed",
-                verb="removed",
-                cost_id=record.cost_id,
-                category=record.category,
-                amount=record.amount,
-                currency=record.currency,
-                effect=record.effect,
-            )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        connection.execute("DELETE FROM sale_costs WHERE internal_id = ?", (row["internal_id"],))
+        self._record_sale_cost_event(
+            connection,
+            self.sale_in(connection, record.sale_id),
+            kind="sale_cost_removed",
+            verb="removed",
+            cost_id=record.cost_id,
+            category=record.category,
+            amount=record.amount,
+            currency=record.currency,
+            effect=record.effect,
+        )
         return record
 
     @staticmethod
@@ -2738,6 +2824,12 @@ class InventoryStore:
             currency=row["currency"],
             sold_at=row["sold_at"],
             imported_at=row["imported_at"],
+            manual_note=row["manual_note"],
+            voided_at=row["voided_at"],
+            void_reason=row["void_reason"] or "",
+            return_id=row["return_id"],
+            returned_on=row["returned_on"],
+            return_reason=row["return_reason"] or "",
         )
 
     def get(self, inventory_id: str) -> InventoryRecord:
@@ -3290,4 +3382,7 @@ class InventoryStore:
                 ),
                 Decimal(0),
             ),
+            archived_at=row["archived_at"],
+            archive_reason=row["archive_reason"],
+            archive_note=row["archive_note"] or "",
         )

@@ -131,7 +131,11 @@ def build_decision_outcome(
     travel = store.get_sourcing_travel(inventory.inventory_id)
     all_sales = store.list_sales()
     held = inventory_report([inventory], all_sales, today=today).rows[0].days_held
-    matching_sales = [s for s in all_sales if s.inventory_internal_id == inventory.internal_id]
+    matching_sales = [
+        sale
+        for sale in all_sales
+        if sale.is_open and sale.inventory_internal_id == inventory.internal_id
+    ]
     sale = load_sale_row(store, matching_sales[0]) if matching_sales else None
     acquisition_actual = inventory.cost_basis.recorded if landed_currency == "USD" else None
     resale_actual = (

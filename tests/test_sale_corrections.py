@@ -1,0 +1,385 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from inventory.archive import archive_item, bring_back
+from inventory.costs import CostLedger, PurchaseCosts
+from inventory.errors import InventoryValidationError
+from inventory.events import ItemHistory
+from inventory.store import InventoryStore, SaleCostValidationError, SaleImportError
+from reports.csv_export import export_sales_csv
+from reports.service import (
+    ProfitState,
+    historical_insights,
+    inventory_report,
+    load_sale_row,
+    load_sales_report,
+)
+from sales.corrections import (
+    ReturnFacts,
+    ReturnNotFoundError,
+    SaleCorrections,
+    parse_return_facts,
+)
+from sales.recording import (
+    ManualSales,
+    SaleFacts,
+    SellingCosts,
+    facts_of,
+    parse_sale_facts,
+    parse_selling_costs,
+)
+
+ALL_REVIEWED = frozenset({"fees", "shipping", "refunds", "adjustments"})
+LOCAL = SaleFacts("Local sale", "2026-11-20", 42000, 0)
+SHIPPED = SaleFacts("Facebook Marketplace", "2026-11-20", 42000, 1500)
+
+
+@pytest.fixture
+def store(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.add(
+        title="Example RTX 4080",
+        source="Example seller",
+        acquired_at="2026-11-01",
+        acquisition_cost="300.00",
+    )
+    return store
+
+
+def confirmed(store, sale):
+    return store.list_reconciliation_confirmations().get(sale.internal_id, frozenset())
+
+
+def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012"):
+    return store.import_sale(
+        inventory_id=inventory_id,
+        marketplace="eBay",
+        external_order_id=order,
+        external_line_item_id="1001",
+        marketplace_sku=inventory_id,
+        quantity=1,
+        gross_amount=Decimal("400"),
+        currency="USD",
+        sold_at=datetime(2026, 11, 20, 18, tzinfo=timezone.utc),
+    )
+
+
+# Recording by hand
+
+
+def test_a_local_cash_sale_is_final_when_every_cost_is_answered(store):
+    costs = parse_selling_costs({"fees": "0", "shipping_cost": "0", "nothing_else": "yes"})
+    facts = parse_sale_facts(
+        {"marketplace": "local", "sold_on": "2026-11-20", "price": "$420", "buyer_shipping": "0"}
+    )
+    sale = ManualSales(store).record("q0001", facts, costs)
+
+    row = load_sale_row(store, sale)
+    item = store.get("Q0001")
+    assert (sale.sale_id, sale.marketplace, sale.is_manual) == ("S000001", "Local sale", True)
+    assert (item.status, item.sold_at, item.listed_at) == ("sold", "2026-11-20T12:00:00Z", None)
+    assert store.list_sale_costs("S000001") == []
+    assert row.profit_state is ProfitState.REALIZED
+    assert row.realized_profit == Decimal("120")
+    assert row.days_held == 19
+
+
+def test_blank_costs_stay_unknown_and_are_named(store):
+    costs = parse_selling_costs({"fees": "", "shipping_cost": "14.85"})
+    sale = ManualSales(store).record("Q0001", SHIPPED, costs)
+
+    row = load_sale_row(store, sale)
+    assert sale.gross_amount == Decimal("435")
+    assert (sale.item_revenue, sale.buyer_shipping) == (Decimal("420"), Decimal("15"))
+    assert row.profit_state is ProfitState.PROVISIONAL
+    assert row.unknown_costs == ("marketplace fees", "refunds", "other adjustments")
+    assert row.economics.recorded_profit == Decimal("120.15")
+
+
+def test_buyer_shipping_has_to_be_answered(store):
+    fields = {"marketplace": "ebay", "sold_on": "2026-11-20", "price": "10", "buyer_shipping": " "}
+    with pytest.raises(InventoryValidationError, match="enter 0 if there was none"):
+        parse_sale_facts(fields)
+
+
+@pytest.mark.parametrize(
+    ("facts", "message"),
+    [
+        (SaleFacts("Local sale", "2026-10-31", 42000, 0), "before Q0001 was bought on 2026-11-01"),
+        (None, "is archived; bring it back"),
+    ],
+)
+def test_a_sale_that_cannot_be_right_changes_nothing(store, facts, message):
+    if facts is None:
+        archive_item(store, "Q0001", reason="kept")
+        facts = LOCAL
+    before = store.get("Q0001")
+    with pytest.raises(InventoryValidationError, match=message):
+        ManualSales(store).record("Q0001", facts)
+    assert store.get("Q0001") == before
+    assert store.list_sales(include_voided=True) == []
+
+
+def test_one_item_has_one_open_sale(store):
+    ManualSales(store).record("Q0001", LOCAL)
+    with pytest.raises(InventoryValidationError, match="already has sale S000001"):
+        ManualSales(store).record("Q0001", LOCAL)
+    with pytest.raises(SaleImportError, match="already sold as S000001"):
+        import_ebay(store)
+    with pytest.raises(InventoryValidationError, match="void that sale"):
+        store.transition_status("Q0001", "listed")
+
+
+def test_a_lot_has_to_be_split_before_it_is_sold(store):
+    store.update("Q0001", quantity=2)
+    with pytest.raises(InventoryValidationError, match="stands for 2 units"):
+        ManualSales(store).record("Q0001", LOCAL)
+
+
+def test_an_item_marked_sold_without_proceeds_can_get_its_sale(store):
+    store.transition_status("Q0001", "listed")
+    store.transition_status("Q0001", "sold")
+    ManualSales(store).record("Q0001", LOCAL)
+    assert store.get("Q0001").sold_at == "2026-11-20T12:00:00Z"
+
+
+def test_editing_a_manual_sale_moves_the_dates_and_keeps_both_values(store):
+    manual = ManualSales(store)
+    sale = manual.record("Q0001", SHIPPED, SellingCosts(5000, 1485, True))
+    changed = SaleFacts("eBay", "2026-11-22", 41000, 0, "Buyer collected it after all")
+
+    edited = manual.edit(sale.sale_id, changed)
+
+    assert facts_of(edited) == changed
+    assert store.get("Q0001").sold_at == "2026-11-22T12:00:00Z"
+    assert load_sale_row(store, edited).realized_profit == Decimal("45.15")
+    event = ItemHistory(store).list("Q0001")[0]
+    assert event.kind == "sale_edited"
+    assert event.changes["price_cents"] == (42000, 41000)
+    assert event.changes["sold_on"] == ("2026-11-20", "2026-11-22")
+    # Saving the same facts again is not a change.
+    manual.edit(sale.sale_id, changed)
+    assert ItemHistory(store).list("Q0001")[0].event_id == event.event_id
+
+
+def test_imported_facts_cannot_be_edited(store):
+    sale, _ = import_ebay(store)
+    with pytest.raises(InventoryValidationError, match="was imported"):
+        ManualSales(store).edit(sale.sale_id, LOCAL)
+
+
+# Voiding
+
+
+def test_voiding_and_restoring_brings_everything_back(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5000, 1485, True))
+    before = load_sale_row(store, sale)
+    corrections = SaleCorrections(store)
+
+    voided = corrections.void(sale.sale_id, reason="Buyer never showed up")
+    assert (voided.voided, voided.void_reason) == (True, "Buyer never showed up")
+    assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("acquired", None)
+    assert store.list_sales() == []
+    assert [row.sale_id for row in store.list_sales(include_voided=True)] == ["S000001"]
+    assert load_sales_report(store).rows == ()
+    assert b"S000001" not in export_sales_csv(store)
+    with pytest.raises(InventoryValidationError, match="already voided"):
+        corrections.void(sale.sale_id)
+    with pytest.raises(SaleCostValidationError, match="is voided"):
+        store.add_sale_cost(sale.sale_id, category="refund", amount=Decimal("1"))
+
+    restored = corrections.restore(sale.sale_id)
+    assert load_sale_row(store, restored) == before
+    assert store.get("Q0001").status == "sold"
+
+
+def test_a_voided_sale_cannot_come_back_over_a_newer_one(store):
+    first = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    corrections.void(first.sale_id)
+    second = ManualSales(store).record("Q0001", LOCAL)
+    assert second.sale_id == "S000002"
+    with pytest.raises(InventoryValidationError, match="since been sold as S000002"):
+        corrections.restore(first.sale_id)
+
+
+def test_a_voided_import_is_not_imported_again_silently(store):
+    sale, _ = import_ebay(store)
+    SaleCorrections(store).void(sale.sale_id)
+    with pytest.raises(SaleImportError, match="restore that sale instead"):
+        import_ebay(store)
+    assert store.list_sales() == []
+
+
+def test_a_listed_item_is_listed_again_after_a_void(store):
+    store.transition_status("Q0001", "listed")
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    SaleCorrections(store).void(sale.sale_id)
+    assert store.get("Q0001").status == "listed"
+
+
+# Returns
+
+
+def test_a_full_return_costs_only_what_was_really_lost(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, True))
+    facts = ReturnFacts("2026-11-28", 43500, 5936, 1610, "Buyer changed their mind")
+
+    record = SaleCorrections(store).record_return(sale.sale_id, facts)
+
+    item = store.get("Q0001")
+    returned = store.get_sale(sale.sale_id)
+    row = load_sale_row(store, returned)
+    assert (record.return_id, record.active, returned.return_id) == ("R000001", True, "R000001")
+    assert (item.status, item.sold_at, item.listed_at) == ("acquired", None, None)
+    # 435.00 in, 435.00 back out; 0.40 of fees, both labels, and none of the 300.00 it cost.
+    assert row.realized_profit == Decimal("-31.35")
+    assert row.acquisition_cost_usd == Decimal(0)
+    assert (row.roi, row.days_held) == (None, None)
+
+    report = load_sales_report(store)
+    insights = historical_insights(store).overall
+    stock = inventory_report(store.list(), store.list_sales(), today=item_day("2026-12-01"))
+    assert report.fully_reconciled_profit_by_currency == {"USD": Decimal("-31.35")}
+    assert report.average_days_held is None
+    assert (insights.completed_count, insights.returned_count) == (0, 1)
+    assert insights.total_realized_profit_usd == insights.returned_result_usd == Decimal("-31.35")
+    assert insights.median_realized_profit_usd is None
+    assert stock.active_capital_usd == Decimal("300")
+    assert stock.rows[0].linked_sale_id is None
+
+
+def item_day(text):
+    return datetime.fromisoformat(text).date()
+
+
+def test_the_item_can_be_sold_again_at_its_full_cost(store):
+    manual = ManualSales(store)
+    first = manual.record("Q0001", LOCAL, SellingCosts(0, 0, True))
+    SaleCorrections(store).record_return(first.sale_id, ReturnFacts("2026-11-25", 42000, 0, 0))
+    second = manual.record(
+        "Q0001", SaleFacts("Local sale", "2026-12-01", 39000, 0), SellingCosts(0, 0, True)
+    )
+
+    rows = {row.sale.sale_id: row for row in load_sales_report(store).rows}
+    assert rows[first.sale_id].realized_profit == Decimal(0)
+    assert rows[second.sale_id].realized_profit == Decimal("90")
+    assert historical_insights(store).overall.completed_count == 1
+    with pytest.raises(InventoryValidationError, match="since been sold as S000002"):
+        SaleCorrections(store).cancel_return("R000001")
+
+
+def test_unknown_return_amounts_reopen_only_their_own_category(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, True))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500))
+
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert confirmed(store, sale) == {"refunds", "adjustments"}
+    assert row.unknown_costs == ("marketplace fees", "shipping you paid")
+    assert row.profit_state is ProfitState.PROVISIONAL
+
+
+def test_a_fee_credit_does_not_make_unknown_fees_known(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED)
+    with pytest.raises(InventoryValidationError, match="record the fees first"):
+        SaleCorrections(store).record_return(
+            sale.sale_id, ReturnFacts("2026-11-28", 43500, 5936, 0)
+        )
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, 0))
+    assert confirmed(store, sale) == {"refunds"}
+
+
+def test_a_refund_cannot_exceed_what_is_left_of_the_sale(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    store.add_sale_cost(sale.sale_id, category="refund", amount=Decimal("20"))
+    with pytest.raises(InventoryValidationError, match=r"more than the \$400.00"):
+        SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 40001))
+    assert store.get("Q0001").status == "sold"
+    assert SaleCorrections(store).list_returns() == []
+
+
+def test_cancelling_a_return_puts_the_sale_back_exactly(store):
+    store.transition_status("Q0001", "listed")
+    listed_at = store.get("Q0001").listed_at
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485))
+    item = store.get("Q0001")
+    before = load_sale_row(store, sale)
+    corrections = SaleCorrections(store)
+    record = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 5936, 1610))
+    store.transition_status("Q0001", "listed")
+
+    restored = corrections.cancel_return(record.return_id.lower())
+
+    assert load_sale_row(store, restored) == before
+    assert store.get("Q0001") == item
+    assert store.get("Q0001").listed_at == listed_at
+    assert corrections.list_returns(sale.sale_id)[0].active is False
+    with pytest.raises(InventoryValidationError, match="already cancelled"):
+        corrections.cancel_return(record.return_id)
+    # Numbers are never reused, and the sale can be returned again.
+    again = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-29", 43500))
+    assert again.return_id == "R000002"
+
+
+def test_a_returned_sale_cannot_be_voided_or_returned_twice(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    with pytest.raises(InventoryValidationError, match="before the sale on 2026-11-20"):
+        corrections.record_return(sale.sale_id, ReturnFacts("2026-11-19"))
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-21", 42000))
+    with pytest.raises(InventoryValidationError, match="cancel that return"):
+        corrections.void(sale.sale_id)
+    with pytest.raises(InventoryValidationError, match="already returned as R000001"):
+        corrections.record_return(sale.sale_id, ReturnFacts("2026-11-22"))
+    with pytest.raises(ReturnNotFoundError):
+        corrections.cancel_return("R000009")
+
+
+def test_return_amounts_are_parsed_like_every_other_amount():
+    facts = parse_return_facts(
+        {"returned_on": "2026-11-28", "refund": "$435.00", "return_shipping": "", "reason": " x "}
+    )
+    assert facts == ReturnFacts("2026-11-28", 43500, None, None, "x")
+
+
+def test_an_item_relisted_by_an_older_version_can_be_put_right(store):
+    """Before voids existed, a sold item could be listed again while its sale stayed attached."""
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    with store.transaction() as connection:
+        connection.execute("UPDATE inventory_items SET status = 'listed', sold_at = NULL")
+
+    record = SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000))
+
+    assert store.get("Q0001").status == "listed"
+    assert ItemHistory(store).list("Q0001")[0].changes == {}
+    SaleCorrections(store).cancel_return(record.return_id)
+    SaleCorrections(store).void(sale.sale_id)
+    assert store.list_sales() == []
+
+
+# Archiving
+
+
+def test_archive_reasons_survive_and_disappear_with_the_archive(store):
+    archived = archive_item(store, "Q0001", reason="lost", note="Lost in the post")
+    assert (archived.status, archived.archive_reason) == ("archived", "lost")
+    corrected = archive_item(store, "Q0001", reason="kept")
+    assert (corrected.archive_reason, corrected.archive_note) == ("kept", "")
+    assert corrected.archived_at == archived.archived_at
+
+    back = bring_back(store, "Q0001")
+    assert (back.status, back.archive_reason, back.archived_at) == ("acquired", None, None)
+    kinds = [event.kind for event in ItemHistory(store).list("Q0001")]
+    assert kinds == ["status", "archived", "archived", "added"]
+    with pytest.raises(InventoryValidationError, match="archive reason must be one of"):
+        archive_item(store, "Q0001", reason="gone")
+
+
+def test_capital_counts_everything_paid_for_what_is_in_stock(store):
+    ledger = CostLedger(store)
+    ledger.set_purchase_costs("Q0001", PurchaseCosts(30000, True, 2475, 1200))
+    ledger.add_expense("Q0001", category="repair", amount="18.40", incurred_on="2026-11-05")
+    report = inventory_report(store.list(), [], today=item_day("2026-12-01"))
+    assert report.active_capital_usd == Decimal("355.15")

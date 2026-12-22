@@ -1,0 +1,428 @@
+"""Undoing a sale, and taking an item back.
+
+Two different things can go wrong after a sale is recorded:
+
+- It never really happened, or was entered by mistake. The sale is *voided*: it leaves every
+  report, the item goes back to where it was, and the sale can be restored.
+- It happened, but the buyer sent the item back. The sale is *returned*: the money that was lost on
+  it stays in the books, the item is in stock again at its full cost, and it can be sold again. A
+  return can be cancelled, which puts the sale back exactly as it was.
+
+A buyer who keeps the item and gets some money back is neither. That is a refund, recorded with the
+sale's other costs.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from inventory.amounts import clean_text, format_usd, parse_day, parse_usd
+from inventory.errors import InventoryValidationError, RecordNotFoundError
+from inventory.events import record_event
+
+if TYPE_CHECKING:
+    from inventory.store import InventoryStore, SaleRecord
+
+REASON_MAX = 500
+
+
+class ReturnNotFoundError(RecordNotFoundError):
+    """No return has the requested R-number."""
+
+
+@dataclass(frozen=True)
+class ReturnFacts:
+    """What a return cost, in exact cents. ``None`` is unknown and reopens that category."""
+
+    returned_on: str
+    refund_cents: int | None = None
+    fee_credit_cents: int | None = None
+    return_shipping_cents: int | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class ReturnRecord:
+    internal_id: int
+    return_id: str
+    sale_id: str
+    inventory_id: str
+    returned_on: str
+    reason: str
+    sale_cost_ids: tuple[str, ...]
+    created_at: str
+    cancelled_at: str | None
+
+    @property
+    def active(self) -> bool:
+        return self.cancelled_at is None
+
+
+def parse_return_facts(fields: Mapping[str, str], *, now: str | None = None) -> ReturnFacts:
+    """Build return facts from form or command-line text."""
+    day = parse_day(fields.get("returned_on"), "return date", now=now)
+    assert day is not None
+    return ReturnFacts(
+        returned_on=day,
+        refund_cents=parse_usd(fields.get("refund"), "refund"),
+        fee_credit_cents=parse_usd(fields.get("fee_credit"), "fees credited back"),
+        return_shipping_cents=parse_usd(fields.get("return_shipping"), "return shipping"),
+        reason=clean_text(fields.get("reason"), "reason", REASON_MAX),
+    )
+
+
+_RETURN_SELECT = """SELECT sale_returns.*, sales.sale_id, inventory_items.inventory_id
+    FROM sale_returns
+    JOIN sales ON sales.internal_id = sale_returns.sale_internal_id
+    JOIN inventory_items ON inventory_items.internal_id = sales.inventory_internal_id"""
+
+
+def _return_record(row: sqlite3.Row) -> ReturnRecord:
+    return ReturnRecord(
+        internal_id=row["internal_id"],
+        return_id=row["return_id"],
+        sale_id=row["sale_id"],
+        inventory_id=row["inventory_id"],
+        returned_on=row["returned_on"],
+        reason=row["reason"],
+        sale_cost_ids=tuple(json.loads(row["sale_cost_ids_json"])),
+        created_at=row["created_at"],
+        cancelled_at=row["cancelled_at"],
+    )
+
+
+def _usd(cents: int) -> Decimal:
+    return Decimal(cents).scaleb(-2)
+
+
+class SaleCorrections:
+    """Voids, restores, and returns sales. Every step has a way back."""
+
+    def __init__(self, store: InventoryStore) -> None:
+        self._store = store
+
+    def void(self, sale_id: str, *, reason: str = "") -> SaleRecord:
+        """Take a sale that never happened out of the books and put its item back in stock."""
+        text = clean_text(reason, "reason", REASON_MAX)
+        store = self._store
+        with store.transaction() as connection:
+            sale = store.sale_in(connection, sale_id)
+            if sale.voided:
+                raise InventoryValidationError(f"{sale.sale_id} is already voided")
+            if sale.returned:
+                raise InventoryValidationError(
+                    f"{sale.sale_id} was returned as {sale.return_id}; cancel that return before "
+                    "voiding the sale"
+                )
+            item = self._item(connection, sale)
+            at = store.now()
+            connection.execute(
+                "INSERT INTO sale_voids (sale_internal_id, voided_at, reason) VALUES (?, ?, ?)",
+                (sale.internal_id, at, text),
+            )
+            status = item["status"]
+            if status == "sold":
+                status = "listed" if item["listed_at"] else "acquired"
+                connection.execute(
+                    "UPDATE inventory_items SET status = ?, sold_at = NULL WHERE internal_id = ?",
+                    (status, item["internal_id"]),
+                )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="sale_voided",
+                subject_id=sale.sale_id,
+                summary=f"Sale {sale.sale_id} voided{f': {text}' if text else ''}",
+                changes=_status_change(item["status"], status),
+            )
+        return store.get_sale(sale_id)
+
+    def restore(self, sale_id: str) -> SaleRecord:
+        """Bring a voided sale back, with its costs and reviews as they were."""
+        store = self._store
+        with store.transaction() as connection:
+            sale = store.sale_in(connection, sale_id)
+            if not sale.voided:
+                raise InventoryValidationError(f"{sale.sale_id} is not voided")
+            item = self._item(connection, sale)
+            self._require_in_stock(connection, item, f"restoring {sale.sale_id}")
+            at = store.now()
+            connection.execute(
+                "DELETE FROM sale_voids WHERE sale_internal_id = ?", (sale.internal_id,)
+            )
+            store.mark_sold(connection, item, sale.sold_at)
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="sale_restored",
+                subject_id=sale.sale_id,
+                summary=f"Sale {sale.sale_id} restored",
+                changes={"status": (item["status"], "sold")},
+            )
+        return store.get_sale(sale_id)
+
+    def record_return(self, sale_id: str, facts: ReturnFacts) -> ReturnRecord:
+        """Take a sold item back into stock and record what the return cost."""
+        store = self._store
+        with store.transaction() as connection:
+            sale = store.sale_in(connection, sale_id)
+            if sale.voided:
+                raise InventoryValidationError(f"{sale.sale_id} is voided, so nothing was returned")
+            if sale.returned:
+                raise InventoryValidationError(
+                    f"{sale.sale_id} was already returned as {sale.return_id}"
+                )
+            if facts.returned_on < sale.sold_on:
+                raise InventoryValidationError(
+                    f"return date {facts.returned_on} is before the sale on {sale.sold_on}"
+                )
+            if sale.currency != "USD" and any(
+                (facts.refund_cents, facts.fee_credit_cents, facts.return_shipping_cents)
+            ):
+                raise InventoryValidationError(
+                    f"{sale.sale_id} was paid in {sale.currency}; record the return without "
+                    "amounts and enter them as sale costs in that currency"
+                )
+            self._check_amounts(connection, sale, facts)
+            item = self._item(connection, sale)
+            at = store.now()
+            return_id = store.next_identifier(connection, "return_id_sequence", "R")
+            before = store.confirmed_categories(connection, sale.internal_id)
+            cost_ids = self._write_costs(connection, sale, return_id, facts)
+            store.write_confirmations(
+                connection, sale.internal_id, self._reviewed_after(connection, sale, before, facts)
+            )
+            connection.execute(
+                """INSERT INTO sale_returns (
+                    return_id, sale_internal_id, returned_on, reason, sale_cost_ids_json,
+                    prior_confirmations_json, prior_listed_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    return_id,
+                    sale.internal_id,
+                    facts.returned_on,
+                    facts.reason,
+                    json.dumps(cost_ids),
+                    json.dumps(sorted(before)),
+                    item["listed_at"],
+                    at,
+                ),
+            )
+            status = item["status"]
+            if status == "sold":
+                # Older versions let an item go back on sale while its sale stayed attached. Such
+                # an item is already in stock, so only a sold one moves.
+                status = "acquired"
+                connection.execute(
+                    "UPDATE inventory_items SET status = ?, listed_at = NULL, sold_at = NULL "
+                    "WHERE internal_id = ?",
+                    (status, item["internal_id"]),
+                )
+            refund = (
+                f"refund {format_usd(facts.refund_cents)}"
+                if facts.refund_cents is not None
+                else "refund not recorded yet"
+            )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="sale_returned",
+                subject_id=return_id,
+                summary=(
+                    f"{return_id}: sale {sale.sale_id} returned on {facts.returned_on}, {refund}"
+                    f"{f' ({facts.reason})' if facts.reason else ''}"
+                ),
+                changes=_status_change(item["status"], status),
+            )
+        return self.get_return(return_id)
+
+    def cancel_return(self, return_id: str) -> SaleRecord:
+        """Undo a return: the sale stands again, with its costs and reviews as they were."""
+        store = self._store
+        with store.transaction() as connection:
+            row = connection.execute(
+                f"{_RETURN_SELECT} WHERE sale_returns.return_id = ?", (return_id.upper(),)
+            ).fetchone()
+            if row is None:
+                raise ReturnNotFoundError(f"return {return_id} was not found")
+            record = _return_record(row)
+            if not record.active:
+                raise InventoryValidationError(f"{record.return_id} is already cancelled")
+            sale = store.sale_in(connection, record.sale_id)
+            item = self._item(connection, sale)
+            self._require_in_stock(connection, item, f"cancelling {record.return_id}")
+            at = store.now()
+            for cost_id in record.sale_cost_ids:
+                still_there = connection.execute(
+                    "SELECT 1 FROM sale_costs WHERE cost_id = ?", (cost_id,)
+                ).fetchone()
+                if still_there:
+                    store.delete_sale_cost(connection, cost_id)
+            store.write_confirmations(
+                connection, sale.internal_id, json.loads(row["prior_confirmations_json"])
+            )
+            connection.execute(
+                "UPDATE sale_returns SET cancelled_at = ? WHERE internal_id = ?",
+                (at, record.internal_id),
+            )
+            connection.execute(
+                "UPDATE inventory_items SET status = 'sold', listed_at = ?, sold_at = ? "
+                "WHERE internal_id = ?",
+                (row["prior_listed_at"], sale.sold_at, item["internal_id"]),
+            )
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="return_cancelled",
+                subject_id=record.return_id,
+                summary=f"{record.return_id} cancelled; sale {sale.sale_id} stands again",
+                changes={"status": (item["status"], "sold")},
+            )
+        return store.get_sale(record.sale_id)
+
+    def get_return(self, return_id: str) -> ReturnRecord:
+        with self._store.reading() as connection:
+            row = connection.execute(
+                f"{_RETURN_SELECT} WHERE sale_returns.return_id = ?", (return_id.upper(),)
+            ).fetchone()
+        if row is None:
+            raise ReturnNotFoundError(f"return {return_id} was not found")
+        return _return_record(row)
+
+    def list_returns(self, sale_id: str | None = None) -> list[ReturnRecord]:
+        """Every return, cancelled ones included, for one sale or for all of them."""
+        where, parameters = "", ()
+        if sale_id is not None:
+            where, parameters = "WHERE sales.sale_id = ?", (sale_id.upper(),)
+        with self._store.reading() as connection:
+            rows = connection.execute(
+                f"{_RETURN_SELECT} {where} ORDER BY sale_returns.internal_id", parameters
+            ).fetchall()
+        return [_return_record(row) for row in rows]
+
+    @staticmethod
+    def _item(connection: sqlite3.Connection, sale: SaleRecord) -> sqlite3.Row:
+        return connection.execute(
+            "SELECT * FROM inventory_items WHERE internal_id = ?", (sale.inventory_internal_id,)
+        ).fetchone()
+
+    def _require_in_stock(
+        self, connection: sqlite3.Connection, item: sqlite3.Row, action: str
+    ) -> None:
+        """Refuse to give an item a second open sale, or to sell one that is archived."""
+        current = self._store.open_sale_in(connection, item["internal_id"])
+        if current is not None:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} has since been sold as {current.sale_id}; void that sale "
+                f"before {action}"
+            )
+        if item["status"] not in {"acquired", "listed"}:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} is {item['status']}; bring it back to inventory before "
+                f"{action}"
+            )
+
+    def _recorded(
+        self, connection: sqlite3.Connection, sale: SaleRecord, category: str
+    ) -> Decimal | None:
+        """Net amount already recorded in a category, or ``None`` when it has no rows."""
+        rows = connection.execute(
+            "SELECT amount_minor, amount_scale, effect FROM sale_costs "
+            "WHERE sale_internal_id = ? AND category = ?",
+            (sale.internal_id, category),
+        ).fetchall()
+        if not rows:
+            return None
+        return sum(
+            (
+                Decimal(row["amount_minor"]).scaleb(-row["amount_scale"])
+                * (1 if row["effect"] == "reduce" else -1)
+                for row in rows
+            ),
+            Decimal(0),
+        )
+
+    def _check_amounts(
+        self, connection: sqlite3.Connection, sale: SaleRecord, facts: ReturnFacts
+    ) -> None:
+        if facts.refund_cents:
+            refunded = self._recorded(connection, sale, "refund") or Decimal(0)
+            left = sale.gross_amount - refunded
+            if _usd(facts.refund_cents) > left:
+                raise InventoryValidationError(
+                    f"refund is more than the {_money(left)} of this sale that has not been "
+                    "refunded yet"
+                )
+        if facts.fee_credit_cents:
+            fees = self._recorded(connection, sale, "marketplace_fee")
+            if fees is None or _usd(facts.fee_credit_cents) > fees:
+                raise InventoryValidationError(
+                    f"fees credited back is more than the {_money(fees or Decimal(0))} of fees "
+                    "recorded for this sale; record the fees first"
+                )
+
+    def _write_costs(
+        self,
+        connection: sqlite3.Connection,
+        sale: SaleRecord,
+        return_id: str,
+        facts: ReturnFacts,
+    ) -> list[str]:
+        rows = (
+            ("refund", facts.refund_cents, "reduce", "Refund"),
+            ("marketplace_fee", facts.fee_credit_cents, "increase", "Fees credited back"),
+            ("shipping_cost", facts.return_shipping_cents, "reduce", "Return shipping"),
+        )
+        return [
+            self._store.write_sale_cost(
+                connection,
+                sale,
+                category=category,
+                amount=_usd(cents),
+                note=f"{name} for {return_id}",
+                effect=effect,
+            )
+            for category, cents, effect, name in rows
+            if cents
+        ]
+
+    def _reviewed_after(
+        self,
+        connection: sqlite3.Connection,
+        sale: SaleRecord,
+        before: frozenset[str],
+        facts: ReturnFacts,
+    ) -> frozenset[str]:
+        """Decide which categories are still fully known after the return.
+
+        A return can change fees and shipping again, so a category that was reviewed stays
+        reviewed only if the return's own amount for it is known too. The refund is reviewed once
+        it is entered, or if it was already recorded and reviewed before.
+        """
+        reviewed = set(before)
+        if facts.fee_credit_cents is None:
+            reviewed.discard("fees")
+        if facts.return_shipping_cents is None:
+            reviewed.discard("shipping")
+        if facts.refund_cents is not None:
+            reviewed.add("refunds")
+        elif self._recorded(connection, sale, "refund") is None:
+            reviewed.discard("refunds")
+        return frozenset(reviewed)
+
+
+def _status_change(before: str, after: str) -> dict[str, tuple[str, str]] | None:
+    return {"status": (before, after)} if before != after else None
+
+
+def _money(amount: Decimal) -> str:
+    return format_usd(int(amount.scaleb(2).to_integral_value()))

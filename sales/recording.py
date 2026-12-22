@@ -1,0 +1,302 @@
+"""Sales recorded by hand, for every way of selling that has no import.
+
+A manual sale stores what the buyer paid for the item and for shipping, and the day it was sold.
+Fees and postage can be entered with it or added later. A cost that was left blank stays unknown
+and keeps the profit provisional. Typing 0 records that there was none.
+
+No buyer name, address, or contact detail belongs in a sale. Flipper has no field for one.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from inventory.amounts import clean_text, format_usd, parse_day, parse_usd, required_usd
+from inventory.errors import InventoryValidationError
+from inventory.events import changed_fields, record_event
+from marketplace.channels import channel_key, channel_label
+
+if TYPE_CHECKING:
+    from inventory.store import InventoryStore, SaleRecord
+
+SALE_NOTE_MAX = 500
+
+
+@dataclass(frozen=True)
+class SaleFacts:
+    """What was sold where, when, and for how much. Amounts are exact USD cents."""
+
+    marketplace: str
+    sold_on: str
+    price_cents: int
+    buyer_shipping_cents: int
+    note: str = ""
+
+    @property
+    def gross_cents(self) -> int:
+        return self.price_cents + self.buyer_shipping_cents
+
+
+@dataclass(frozen=True)
+class SellingCosts:
+    """Costs already known when the sale is recorded. ``None`` is unknown, 0 is none."""
+
+    fees_cents: int | None = None
+    shipping_cents: int | None = None
+    nothing_else: bool = False
+
+    @property
+    def reviewed(self) -> frozenset[str]:
+        """Reconciliation categories the seller has answered, including an explicit zero."""
+        answered = set()
+        if self.fees_cents is not None:
+            answered.add("fees")
+        if self.shipping_cents is not None:
+            answered.add("shipping")
+        if self.nothing_else:
+            answered |= {"refunds", "adjustments"}
+        return frozenset(answered)
+
+
+def parse_sale_facts(fields: Mapping[str, str], *, now: str | None = None) -> SaleFacts:
+    """Build sale facts from form or command-line text."""
+    try:
+        marketplace = channel_label(channel_key(fields.get("marketplace", "")))
+    except ValueError as exc:
+        raise InventoryValidationError(str(exc)) from exc
+    day = parse_day(fields.get("sold_on"), "sale date", now=now)
+    assert day is not None
+    shipping = parse_usd(fields.get("buyer_shipping"), "shipping the buyer paid")
+    if shipping is None:
+        raise InventoryValidationError(
+            "shipping the buyer paid is required; enter 0 if there was none"
+        )
+    return SaleFacts(
+        marketplace=marketplace,
+        sold_on=day,
+        price_cents=required_usd(fields.get("price"), "sale price"),
+        buyer_shipping_cents=shipping,
+        note=clean_text(fields.get("note"), "sale note", SALE_NOTE_MAX),
+    )
+
+
+def parse_selling_costs(fields: Mapping[str, str]) -> SellingCosts:
+    return SellingCosts(
+        fees_cents=parse_usd(fields.get("fees"), "marketplace fees"),
+        shipping_cents=parse_usd(fields.get("shipping_cost"), "shipping you paid"),
+        nothing_else=fields.get("nothing_else") == "yes",
+    )
+
+
+def _usd(cents: int) -> Decimal:
+    return Decimal(cents).scaleb(-2)
+
+
+def _sold_at(day: str) -> str:
+    # Noon UTC keeps the entered calendar day in every report, which all filter on the UTC date.
+    return f"{day}T12:00:00Z"
+
+
+def _check_order(item: sqlite3.Row, sold_on: str) -> None:
+    acquired = item["acquired_at"]
+    if acquired is not None and sold_on < acquired:
+        raise InventoryValidationError(
+            f"sale date {sold_on} is before {item['inventory_id']} was bought on {acquired}; "
+            "correct one of the two dates"
+        )
+
+
+class ManualSales:
+    """Records and corrects sales that were entered by hand."""
+
+    def __init__(self, store: InventoryStore) -> None:
+        self._store = store
+
+    def record(
+        self,
+        inventory_id: str,
+        facts: SaleFacts,
+        costs: SellingCosts = SellingCosts(),
+    ) -> SaleRecord:
+        """Record a completed sale and mark its item as sold, in one step."""
+        store = self._store
+        with store.transaction() as connection:
+            item = store.item_row(connection, inventory_id)
+            existing = store.open_sale_in(connection, item["internal_id"])
+            if existing is not None:
+                raise InventoryValidationError(
+                    f"{item['inventory_id']} already has sale {existing.sale_id}; void that sale "
+                    "if it was recorded by mistake, or record a return if the item came back"
+                )
+            if item["status"] == "archived":
+                raise InventoryValidationError(
+                    f"{item['inventory_id']} is archived; bring it back to inventory before "
+                    "recording a sale"
+                )
+            if item["quantity"] != 1:
+                raise InventoryValidationError(
+                    f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
+                    "single items before recording a sale"
+                )
+            _check_order(item, facts.sold_on)
+            at = store.now()
+            sale_id = store.next_identifier(connection, "sale_id_sequence", "S")
+            self._insert(connection, item, sale_id, facts, at)
+            sold_at = _sold_at(facts.sold_on)
+            if item["status"] == "sold":
+                # Marked as sold earlier without any proceeds; this sale supplies the facts.
+                connection.execute(
+                    "UPDATE inventory_items SET sold_at = ? WHERE internal_id = ?",
+                    (sold_at, item["internal_id"]),
+                )
+            else:
+                store.mark_sold(connection, item, sold_at)
+            record_event(
+                connection,
+                item["internal_id"],
+                at=at,
+                kind="sale_recorded",
+                subject_id=sale_id,
+                summary=(
+                    f"Sale {sale_id} recorded: {format_usd(facts.gross_cents)} on "
+                    f"{facts.marketplace}, sold {facts.sold_on}"
+                ),
+                changes={"status": (item["status"], "sold")},
+            )
+            sale = store.sale_in(connection, sale_id)
+            for category, cents in (
+                ("marketplace_fee", costs.fees_cents),
+                ("shipping_cost", costs.shipping_cents),
+            ):
+                if cents:
+                    store.write_sale_cost(connection, sale, category=category, amount=_usd(cents))
+            store.write_confirmations(connection, sale.internal_id, costs.reviewed)
+        return store.get_sale(sale_id)
+
+    def _insert(
+        self,
+        connection: sqlite3.Connection,
+        item: sqlite3.Row,
+        sale_id: str,
+        facts: SaleFacts,
+        at: str,
+    ) -> None:
+        scaled = self._store.scaled_amount
+        connection.execute(
+            """INSERT INTO sales (
+                sale_id, inventory_internal_id, marketplace, external_order_id,
+                external_line_item_id, marketplace_sku, quantity, gross_amount_minor,
+                gross_amount_scale, item_revenue_minor, item_revenue_scale,
+                buyer_shipping_minor, buyer_shipping_scale, currency, sold_at, imported_at
+            ) VALUES (?, ?, ?, ?, '1', ?, 1, ?, ?, ?, ?, ?, ?, 'USD', ?, ?)""",
+            (
+                sale_id,
+                item["internal_id"],
+                facts.marketplace,
+                # No marketplace issued this number. It only keeps the sale's identity unique.
+                f"manual:{sale_id}",
+                item["inventory_id"],
+                *scaled(_usd(facts.gross_cents)),
+                *scaled(_usd(facts.price_cents)),
+                *scaled(_usd(facts.buyer_shipping_cents)),
+                _sold_at(facts.sold_on),
+                at,
+            ),
+        )
+        connection.execute(
+            "INSERT INTO manual_sales (sale_internal_id, note, updated_at) "
+            "SELECT internal_id, ?, ? FROM sales WHERE sale_id = ?",
+            (facts.note, at, sale_id),
+        )
+
+    def edit(self, sale_id: str, facts: SaleFacts) -> SaleRecord:
+        """Correct the facts of a sale that was entered by hand. The history keeps both values."""
+        store = self._store
+        with store.transaction() as connection:
+            sale = store.sale_in(connection, sale_id)
+            if not sale.is_manual:
+                raise InventoryValidationError(
+                    f"{sale.sale_id} was imported, so its facts come from {sale.marketplace}; "
+                    "only its costs can be changed here"
+                )
+            if sale.voided:
+                raise InventoryValidationError(
+                    f"{sale.sale_id} is voided; restore it before changing it"
+                )
+            item = connection.execute(
+                "SELECT * FROM inventory_items WHERE internal_id = ?",
+                (sale.inventory_internal_id,),
+            ).fetchone()
+            _check_order(item, facts.sold_on)
+            if sale.returned_on is not None and facts.sold_on > sale.returned_on:
+                raise InventoryValidationError(
+                    f"sale date {facts.sold_on} is after the return on {sale.returned_on}"
+                )
+            changes = changed_fields(_stored_facts(sale), vars(facts))
+            if not changes:
+                return sale
+            at = store.now()
+            scaled = store.scaled_amount
+            connection.execute(
+                """UPDATE sales SET marketplace = ?, gross_amount_minor = ?,
+                    gross_amount_scale = ?, item_revenue_minor = ?, item_revenue_scale = ?,
+                    buyer_shipping_minor = ?, buyer_shipping_scale = ?, sold_at = ?
+                WHERE internal_id = ?""",
+                (
+                    facts.marketplace,
+                    *scaled(_usd(facts.gross_cents)),
+                    *scaled(_usd(facts.price_cents)),
+                    *scaled(_usd(facts.buyer_shipping_cents)),
+                    _sold_at(facts.sold_on),
+                    sale.internal_id,
+                ),
+            )
+            connection.execute(
+                "UPDATE manual_sales SET note = ?, updated_at = ? WHERE sale_internal_id = ?",
+                (facts.note, at, sale.internal_id),
+            )
+            if sale.is_open:
+                connection.execute(
+                    "UPDATE inventory_items SET sold_at = ? WHERE internal_id = ?",
+                    (_sold_at(facts.sold_on), sale.inventory_internal_id),
+                )
+            names = {
+                "marketplace": "marketplace",
+                "sold_on": "sale date",
+                "price_cents": "price",
+                "buyer_shipping_cents": "shipping the buyer paid",
+                "note": "note",
+            }
+            record_event(
+                connection,
+                sale.inventory_internal_id,
+                at=at,
+                kind="sale_edited",
+                subject_id=sale.sale_id,
+                summary=f"{sale.sale_id}: edited {', '.join(names[name] for name in changes)}",
+                changes=changes,
+            )
+        return store.get_sale(sale_id)
+
+
+def _cents(amount: Decimal | None) -> int | None:
+    return None if amount is None else int(amount.scaleb(2))
+
+
+def _stored_facts(sale: SaleRecord) -> dict[str, str | int | None]:
+    return {
+        "marketplace": sale.marketplace,
+        "sold_on": sale.sold_on,
+        "price_cents": _cents(sale.item_revenue),
+        "buyer_shipping_cents": _cents(sale.buyer_shipping),
+        "note": sale.manual_note,
+    }
+
+
+def facts_of(sale: SaleRecord) -> SaleFacts:
+    """Return the editable facts of a manual sale, for a prefilled form."""
+    return SaleFacts(**_stored_facts(sale))  # type: ignore[arg-type]

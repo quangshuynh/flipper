@@ -156,25 +156,28 @@ def test_empty_database_exports_header_only(tmp_path):
     assert _parse(inventory) == [] and _parse(sales) == []
 
 
-def test_column_order_is_stable():
-    assert [column.name for column in INVENTORY_COLUMNS][:7] == [
-        "inventory_id",
-        "title",
-        "status",
-        "quantity",
-        "acquisition_source",
-        "acquired_at",
-        "acquisition_cost_usd",
-    ]
-    assert [column.name for column in SALES_COLUMNS][-6:] == [
-        "other_adjustments_net",
-        "reconciliation_state",
-        "unconfirmed_categories",
-        "recorded_profit",
-        "realized_profit",
-        "profit_status",
-    ]
-    assert len({column.name for column in SALES_COLUMNS}) == len(SALES_COLUMNS)
+def test_new_columns_are_only_ever_added_at_the_end():
+    """A spreadsheet built on an older export refers to columns by position."""
+    released_inventory = (
+        "inventory_id,title,status,quantity,acquisition_source,acquired_at,acquisition_cost_usd,"
+        "sourcing_fuel_cost_usd,sourcing_additional_expense_usd,marketplace,marketplace_item_id,"
+        "marketplace_sku,listed_at,sold_at,sale_id,estimate_currency,"
+        "estimate_expected_resale_value,estimate_gross_profit,estimate_analyzed_at,notes"
+    ).split(",")
+    released_sales = (
+        "sale_id,inventory_id,title,marketplace,marketplace_sku,external_order_id,"
+        "external_line_item_id,quantity,acquired_at,sold_at,days_held,currency,seller_revenue,"
+        "item_revenue,buyer_shipping_revenue,acquisition_cost_usd,sourcing_travel_expense_usd,"
+        "marketplace_fees,seller_shipping_cost,refunds,other_adjustments_net,"
+        "reconciliation_state,unconfirmed_categories,recorded_profit,realized_profit,profit_status"
+    ).split(",")
+    for columns, released in (
+        (INVENTORY_COLUMNS, released_inventory),
+        (SALES_COLUMNS, released_sales),
+    ):
+        names = [column.name for column in columns]
+        assert names[: len(released)] == released
+        assert len(set(names)) == len(names)
 
 
 def test_exports_are_byte_identical_across_runs(ledger):
@@ -304,6 +307,7 @@ def test_sales_export_matches_shared_report_calculation(ledger):
                 "refunds",
                 "other_adjustments_net",
                 "sourcing_travel_expense_usd",
+                "other_item_costs_usd",
             )
         ]
         total = Decimal(row["seller_revenue"]) - Decimal(row["acquisition_cost_usd"])

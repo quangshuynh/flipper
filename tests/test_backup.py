@@ -437,9 +437,13 @@ def test_attachment_removal_in_flight_is_retried(source, tmp_path, monkeypatch):
     victim = sorted(source.attachments.iterdir())[0]
     parked = victim.with_name(".parked")
     victim.replace(parked)
-    monkeypatch.setattr(
-        service, "time", SimpleNamespace(sleep=lambda seconds: parked.replace(victim))
-    )
+
+    def put_back(_seconds):
+        # A real refusal of the final rename waits here too, when the file is already back.
+        if parked.exists():
+            parked.replace(victim)
+
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=put_back))
 
     result = create_backup(source.database, tmp_path / "out", name="retried")
 
