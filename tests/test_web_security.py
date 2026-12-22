@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 import web.app as web_app
+import web.context as web_context
 import web.security as web_security
 from backup.fingerprint import database_state
 from ebay.compliance import ACCOUNT_DELETION_PATH, create_challenge_response
@@ -48,7 +49,26 @@ EXPECTED_ROUTES = {
     ("POST", "/logout"): MUTATION,
     ("GET", "/"): READ,
     ("GET", "/inventory"): READ,
+    ("GET", "/inventory/new"): READ,
+    ("POST", "/inventory/new"): MUTATION,
+    ("POST", "/inventory/find-serial"): MUTATION,
     ("GET", "/inventory/{inventory_id}"): READ,
+    ("GET", "/inventory/{inventory_id}/edit"): READ,
+    ("POST", "/inventory/{inventory_id}/edit"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/archive"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/bring-back"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/history"): READ,
+    ("POST", "/inventory/{inventory_id}/history/{event_id}/undo"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/details"): READ,
+    ("POST", "/inventory/{inventory_id}/details"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials/{serial_key}/show"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials/{serial_key}/remove"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/costs"): READ,
+    ("POST", "/inventory/{inventory_id}/costs"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses/{expense_id}/void"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses/{expense_id}/restore"): MUTATION,
     ("POST", "/inventory/{inventory_id}/sourcing-travel"): MUTATION,
     ("POST", "/inventory/{inventory_id}/sourcing-travel/clear"): MUTATION,
     ("GET", "/inventory/{inventory_id}/attachments/{attachment_id}"): READ,
@@ -93,9 +113,23 @@ SAMPLE_PARAMETERS = {
     "sale_id": "S000001",
     "snapshot_id": "R000001",
     "dataset": "sales",
+    "event_id": "1",
+    "serial_key": "1",
+    "expense_id": "E000001",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
+    "/inventory/new": {"title": "Injected"},
+    "/inventory/{inventory_id}/edit": {"title": "Injected", "quantity": "1"},
+    "/inventory/{inventory_id}/archive": {"reason": "lost"},
+    "/inventory/{inventory_id}/details": {"category": "gpu", "brand": "Injected"},
+    "/inventory/{inventory_id}/serials": {"serial_number": "INJECTED-1"},
+    "/inventory/{inventory_id}/costs": {"price": "1.00", "all_in": "yes"},
+    "/inventory/{inventory_id}/expenses": {
+        "category": "repair",
+        "amount": "9.99",
+        "incurred_on": "2026-09-01",
+    },
     "/inventory/{inventory_id}/notes": {"notes": "attacker note"},
     "/inventory/{inventory_id}/sourcing-travel": {"round_trip_miles": "10", "fuel_cost": "5"},
     "/sales/{sale_id}/accounting": {"category": "fees", "action": "record", "amount": "9.99"},
@@ -230,6 +264,8 @@ def tripwire(monkeypatch):
         "import_listing",
     ):
         monkeypatch.setattr(web_app, name, wire)
+    # Every page opens the database through here, whichever module it lives in.
+    monkeypatch.setattr(web_context, "initialize_storage", wire)
     return wire
 
 
@@ -340,6 +376,7 @@ def test_signed_in_cross_origin_mutations_are_rejected_before_domain_code(
     wire = Tripwire()
     for name in ("_store", "_discovery", "research_store", "_live_order_review"):
         monkeypatch.setattr(web_app, name, wire)
+    monkeypatch.setattr(web_context, "initialize_storage", wire)
 
     response = hosted.client.post(
         _concrete(route[1]),

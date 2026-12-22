@@ -1,0 +1,72 @@
+"""The frame around every page about one item: finding it, its tabs, and messages for a form."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastapi import HTTPException, Request
+
+from inventory.errors import InventoryValidationError, RecordNotFoundError
+from inventory.store import InventoryNotFoundError, InventoryRecord, InventoryStore
+from web.context import render
+
+IN_STOCK = ("acquired", "listed")
+
+# What a service raises when the owner has to correct something. The text of each says what.
+CORRECTABLE = (InventoryValidationError, RecordNotFoundError)
+
+
+@dataclass(frozen=True)
+class Tab:
+    key: str
+    label: str
+    path: str  # below /inventory/Q0001
+
+
+TABS = (
+    Tab("overview", "Overview", ""),
+    Tab("details", "Details", "/details"),
+    Tab("costs", "Costs", "/costs"),
+    Tab("research", "Research", "/research"),
+    Tab("pricing", "Pricing", "/pricing"),
+    Tab("listing", "Listing text", "/listing"),
+    Tab("selling", "Selling", "/selling"),
+    Tab("history", "History", "/history"),
+)
+
+
+def find_item(store: InventoryStore, inventory_id: str) -> InventoryRecord:
+    """Return the item of a page address, or answer that there is no such page."""
+    try:
+        return store.get(inventory_id)
+    except InventoryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Inventory item not found") from exc
+
+
+def item_page(request: Request, record: InventoryRecord, tab: str, template: str, **context):
+    """Render one tab of an item. Messages come from the address unless the caller has one."""
+    query = request.query_params
+    return render(
+        request,
+        f"item/{template}.html",
+        section="inventory",
+        title=f"{record.inventory_id} {record.title}",
+        record=record,
+        tab=tab,
+        tabs=TABS,
+        in_stock=record.status in IN_STOCK,
+        **{
+            "message": query.get("message", ""),
+            "error_message": query.get("error_message", ""),
+            **context,
+        },
+    )
+
+
+def explain(error: Exception) -> str:
+    """Turn the text of an error into a sentence for the page."""
+    text = str(error).strip()
+    if not text:
+        return "That did not work. Nothing was changed."
+    text = text[0].upper() + text[1:]
+    return text if text.endswith((".", "!", "?")) else f"{text}."

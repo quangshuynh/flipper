@@ -1,0 +1,67 @@
+{% extends "item/frame.html" %}
+{% import "partials/values.html" as v %}
+{% import "partials/forms.html" as f with context %}
+{% set page = '/inventory/' ~ record.inventory_id %}
+{% block actions %}<div class="page-actions"><a class="button secondary" href="{{ page }}/edit">Edit item</a><a class="button secondary" href="/inventory/new?like={{ record.inventory_id }}">Add another like it</a></div>{% endblock %}
+{% block item %}
+<section class="next-step" aria-label="Next step"><p>{{ step.text }}</p>{% if step.actions %}<div class="form-actions">{% for text, address in step.actions %}<a class="button {{ 'accent' if loop.first else 'secondary' }}" href="{{ address }}">{{ text }}</a>{% endfor %}</div>{% endif %}</section>
+
+<section class="figures" aria-label="Money">{% for figure in figures %}<a href="{{ figure.path }}"{% if figure.tone %} class="is-{{ figure.tone }}"{% endif %}><span>{{ figure.question }}</span><strong>{% if figure.amount %}{{ figure.amount }}{% else %}{{ v.unknown(figure.missing) }}{% endif %}</strong><small>{{ figure.note }}</small></a>{% endfor %}</section>
+
+<div class="detail-grid is-uneven">
+<section class="panel" aria-labelledby="what-title">
+<div class="panel-head"><h2 id="what-title">What it is</h2><a class="button secondary small" href="{{ page }}/details">{{ 'Edit details' if details else 'Describe it' }}</a></div>
+{% for attachment in attachments if attachment.media_type.startswith('image/') %}{% if loop.first %}<a class="inventory-photo-lead" href="{{ page }}/attachments/{{ attachment.attachment_id }}"><img src="{{ page }}/attachments/{{ attachment.attachment_id }}" alt="{{ attachment.original_filename }}" width="480" height="240"></a>{% endif %}{% endfor %}
+{% if details %}<dl class="detail-list">
+<div><dt>Category</dt><dd>{{ kind }}</dd></div>
+{% if details.brand or details.model %}<div><dt>Brand and model</dt><dd>{{ [details.brand, details.model]|select|join(' ') }}</dd></div>{% endif %}
+{% if details.part_number %}<div><dt>Part number</dt><dd>{{ details.part_number }}</dd></div>{% endif %}
+{% for label, text in specifications %}<div><dt>{{ label }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+<div><dt>Condition</dt><dd>{% if details.condition %}{{ conditions[details.condition] }}{% else %}{{ v.unknown('Not recorded') }}{% endif %}{% if details.cosmetic_grade %}<small>Looks: {{ grades[details.cosmetic_grade]|lower }}</small>{% endif %}</dd></div>
+{% if details.included %}<div><dt>Included</dt><dd>{{ details.included|join(', ') }}</dd></div>{% endif %}
+{% if details.missing %}<div><dt>Missing</dt><dd>{{ details.missing|join(', ') }}</dd></div>{% endif %}
+{% if warranty and warranty[0] != 'unknown' %}<div><dt>Warranty</dt><dd>{{ warranty[1] }}</dd></div>{% endif %}
+</dl>
+{% if details.condition_notes %}<p class="preserve note-content">{{ details.condition_notes }}</p>{% endif %}
+{% else %}<p class="muted">Nothing is recorded about the product yet. The category decides what Flipper asks: a graphics card has memory and power connectors, a drive has health and hours.</p>{% endif %}
+</section>
+
+<div class="stack">
+<section class="panel" aria-labelledby="from-title">
+<h2 id="from-title">Where it came from</h2>
+<dl class="detail-list">
+<div><dt>Bought from</dt><dd>{% if record.source %}{{ record.source }}{% else %}{{ v.unknown() }}{% endif %}</dd></div>
+<div><dt>Bought on</dt><dd>{% if record.acquired_at %}{{ record.acquired_at }}{% else %}{{ v.unknown() }}{% endif %}</dd></div>
+<div><dt>{{ 'Held for' if record.status != 'archived' else 'Held' }}</dt><dd>{% if row.days_held is not none %}{{ row.days_held }} {{ 'day' if row.days_held == 1 else 'days' }}{% elif record.status == 'archived' %}Until {{ record.archived_at[:10] if record.archived_at else 'an unknown date' }}{% else %}{{ v.unknown() }}{% endif %}</dd></div>
+{% if record.quantity != 1 %}<div><dt>Quantity</dt><dd>{{ record.quantity }}</dd></div>{% endif %}
+{% if record.listed_at %}<div><dt>Listed since</dt><dd>{{ record.listed_at[:10] }}</dd></div>{% endif %}
+{% if record.marketplace %}<div><dt>Linked marketplace</dt><dd>{{ record.marketplace }}{% if record.marketplace_item_id %}<small>Listing {{ record.marketplace_item_id }}</small>{% endif %}</dd></div>{% endif %}
+{% if record.marketplace_sku %}<div><dt>SKU</dt><dd>{{ record.marketplace_sku }}</dd></div>{% endif %}
+{% if row.linked_sale_id %}<div><dt>Sale</dt><dd><a href="/sales/{{ row.linked_sale_id }}">{{ row.linked_sale_id }}</a></dd></div>{% endif %}
+</dl>
+</section>
+
+<section class="panel" aria-labelledby="notes-title"><div class="panel-head"><h2 id="notes-title">Notes</h2>{% if not edit_notes %}<a class="button secondary small" href="{{ page }}?edit_notes=true#notes-title">{{ 'Edit' if record.notes else 'Add note' }}</a>{% endif %}</div>
+{% if edit_notes %}<form class="stacked-form" method="post" action="{{ page }}/notes"><label>Notes for yourself. They never appear in a listing.<textarea name="notes" maxlength="5000" rows="5">{{ record.notes }}</textarea></label><div class="form-actions"><button type="submit">Save notes</button><a class="button secondary" href="{{ page }}">Cancel</a></div></form>
+{% elif record.notes %}<p class="preserve note-content">{{ record.notes }}</p>{% else %}<p class="muted">No notes</p>{% endif %}</section>
+
+<section class="panel" aria-labelledby="recent-title"><div class="panel-head"><h2 id="recent-title">Latest changes</h2><a class="button secondary small" href="{{ page }}/history">All {{ event_count }} entries</a></div>
+<ol class="timeline is-short">{% for event in recent %}<li><div><p>{{ event.summary }}</p><time datetime="{{ event.occurred_at }}">{{ event.occurred_at|moment }}</time></div></li>{% endfor %}</ol></section>
+</div>
+</div>
+
+<section class="panel" aria-labelledby="files-title"><h2 id="files-title">Photos and files</h2>
+{% if attachments %}<div class="attachment-grid">{% for attachment in attachments %}<article>{% if attachment.media_type.startswith('image/') %}<a href="{{ page }}/attachments/{{ attachment.attachment_id }}"><img src="{{ page }}/attachments/{{ attachment.attachment_id }}" alt="{{ attachment.original_filename }}" width="220" height="160" loading="lazy"></a>{% endif %}<h3><a href="{{ page }}/attachments/{{ attachment.attachment_id }}">{{ attachment.original_filename }}</a></h3><p class="muted">{{ attachment.category|replace('_', ' ')|capitalize }}, {{ attachment.byte_size|filesizeformat }}</p><small class="muted">Added {{ attachment.created_at[:10] }}</small></article>{% endfor %}</div>{% else %}<p class="muted">No photos or files yet.</p>{% endif %}
+<p class="muted">Add one on this computer with <code>python main.py inventory attach {{ record.inventory_id }} photo.jpg</code></p></section>
+
+{% if linked_snapshots or valuation %}<section class="panel" aria-labelledby="decision-title"><h2 id="decision-title">Before you bought it</h2>
+{% for snapshot in linked_snapshots %}<p><a href="/deals/history/{{ snapshot.snapshot_id }}"><strong>Open Decision vs. Outcome</strong></a><br><span class="muted">{{ snapshot.title }}, saved {{ snapshot.saved_at[:10] }}</span></p>{% endfor %}
+{% if valuation %}<h3>Baseline valuation</h3><dl class="detail-list"><div><dt>Estimated on</dt><dd>{{ valuation.analyzed_at }}</dd></div><div><dt>Estimated resale</dt><dd>{{ valuation.expected_resale_value|money(valuation.currency) }}</dd></div><div><dt>Estimated gross profit</dt><dd>{{ valuation.estimated_gross_profit|money(valuation.currency) }}</dd></div><div><dt>Deal score</dt><dd>{{ valuation.deal_score }}</dd></div><div><dt>Pricing method</dt><dd>{{ valuation.pricing_method or 'Unavailable' }}</dd></div>{% if valuation_comparison and valuation_comparison.comparison %}<div><dt>Resale estimate error</dt><dd>{{ valuation_comparison.comparison.resale_error|money(valuation_comparison.comparison.currency) }}</dd></div>{% endif %}</dl><p class="muted">A snapshot from that day. Later prices do not change it.</p>{% endif %}
+</section>{% endif %}
+
+{% if in_stock %}<details class="panel put-away"><summary>Take it out of stock without selling it</summary>
+<form class="form" method="post" action="{{ page }}/archive"><p class="muted">For something you keep, give away, or lose. Its costs and history stay, and you can bring it back.</p>
+<div class="field-row">{{ f.choice('archive', 'reason', 'What happened', archive_reasons.items(), blank='Choose a reason', required=true, hint='Thrown away and lost count as a loss of what the item cost. The other reasons do not.') }}{{ f.field('archive', 'note', 'Note', maxlength=500, optional=true) }}</div>
+<div class="form-actions"><button class="button secondary" type="submit">Archive item</button></div></form></details>
+{% elif record.status == 'archived' %}<section class="panel" aria-labelledby="archived-title"><div class="panel-head"><div><h2 id="archived-title">{{ archive_reason }}</h2>{% if record.archive_note %}<p>{{ record.archive_note }}</p>{% endif %}</div><form method="post" action="{{ page }}/bring-back"><button class="button secondary" type="submit">Bring back to stock</button></form></div></section>{% endif %}
+{% endblock %}

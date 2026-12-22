@@ -1,0 +1,470 @@
+"""Inventory: the list, adding an item, its overview, its history, and putting it away."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
+
+from hardware.catalog import CATEGORIES, UnknownCategoryError, category, describe
+from inventory.archive import ARCHIVE_REASONS, archive_item, archive_reason_label, bring_back
+from inventory.corrections import ItemCorrections
+from inventory.details import (
+    CONDITIONS,
+    COSMETIC_GRADES,
+    ItemDetailsRepository,
+    same_product,
+    warranty_state,
+)
+from inventory.events import ItemEventNotFoundError, ItemHistory
+from inventory.intake import add_item, parse_new_item, parse_quantity
+from inventory.store import (
+    AttachmentNotFoundError,
+    AttachmentValidationError,
+    InventoryNotFoundError,
+    InventoryRecord,
+    InventoryStore,
+)
+from marketplace.listings import MarketplaceListings
+from marketplace.offers import Offers
+from marketplace.pricing import ItemPricing
+from reports.service import inventory_report, load_sale_row, valuation_accuracy_report
+from research.prospects import ProspectNotFoundError, Prospects
+from research.values import ItemValues
+from web.context import (
+    local_today,
+    open_attachments,
+    open_store,
+    post_fields,
+    redirect,
+    render,
+    submitted_forms,
+    today,
+)
+from web.history_text import history_entries
+from web.item_page import CORRECTABLE, explain, find_item, item_page
+from web.item_summary import item_figures
+from web.next_step import next_step
+
+router = APIRouter()
+
+# The list can be sorted by facts of the item itself. Unknown values always come last.
+_SORTS = {
+    "acquired_desc": "Newest first",
+    "acquired_asc": "Oldest first",
+    "cost_desc": "Highest cost",
+    "cost_asc": "Lowest cost",
+    "age_desc": "Held the longest",
+    "q_asc": "Q-number, lowest first",
+    "q_desc": "Q-number, highest first",
+}
+
+
+@router.get("/inventory", response_class=HTMLResponse)
+def inventory_page(
+    request: Request,
+    status: str = "",
+    search: str = "",
+    sort: str = "acquired_desc",
+    linkage: str = "",
+    kind: str = "",
+):
+    store = open_store()
+    every_row = inventory_report(store.list(), store.list_sales(), today=today()).rows
+    described = ItemDetailsRepository(store).by_item()
+    rows = list(every_row)
+    if status:
+        rows = [row for row in rows if row.record.status == status]
+    if kind:
+        rows = [
+            row
+            for row in rows
+            if (found := described.get(row.record.internal_id)) is not None
+            and found.category == kind
+        ]
+    if search:
+        rows = [
+            row
+            for row in rows
+            if _matches(search, row.record, described.get(row.record.internal_id))
+        ]
+    if linkage == "linked":
+        rows = [row for row in rows if row.record.marketplace_item_id]
+    elif linkage == "unlinked":
+        rows = [row for row in rows if not row.record.marketplace_item_id]
+    selected_sort = sort if sort in _SORTS else "acquired_desc"
+    rows = _sorted(rows, selected_sort)
+    active: dict[int, list] = {}
+    for listing in MarketplaceListings(store).list(active_only=True):
+        active.setdefault(listing.inventory_internal_id, []).append(listing)
+    return render(
+        request,
+        "inventory.html",
+        section="inventory",
+        title="Inventory",
+        rows=rows,
+        total=len(every_row),
+        details=described,
+        values=ItemValues(store).current_by_item(),
+        listings=active,
+        kinds={spec.key: spec for spec in CATEGORIES},
+        conditions=CONDITIONS,
+        status=status,
+        search=search,
+        sort=selected_sort,
+        sorts=_SORTS,
+        kind=kind,
+        linkage=linkage if linkage in {"linked", "unlinked"} else "",
+        attachment_counts=store.attachment_counts(),
+        message=request.query_params.get("message", ""),
+        error_message=request.query_params.get("error_message", ""),
+    )
+
+
+def _matches(search: str, record: InventoryRecord, details) -> bool:
+    texts = [record.inventory_id, record.marketplace_sku or "", record.title]
+    if details is not None:
+        texts += [f"{details.brand} {details.model}", details.part_number]
+    needle = search.casefold()
+    return any(needle in text.casefold() for text in texts)
+
+
+def _sorted(rows: list, sort: str) -> list:
+    if sort in {"q_asc", "q_desc"}:
+        return sorted(rows, key=lambda row: row.record.internal_id, reverse=sort == "q_desc")
+
+    def fact(row):
+        if sort.startswith("cost"):
+            return row.record.cost_basis.recorded
+        return row.days_held if sort == "age_desc" else row.record.acquired_at
+
+    known = [row for row in rows if fact(row) is not None]
+    known.sort(key=lambda row: (fact(row), row.record.internal_id), reverse=sort.endswith("desc"))
+    return known + [row for row in rows if fact(row) is None]
+
+
+@router.post("/inventory/find-serial")
+async def find_serial(request: Request):
+    """Tell which item a serial number belongs to.
+
+    This is a form of its own because the search field is part of the address, and addresses are
+    kept in browser histories and server logs.
+    """
+    fields = await post_fields(request)
+    found = ItemDetailsRepository(open_store()).find_serial(fields.get("serial_number", ""))
+    if len(found) == 1:
+        return redirect(
+            f"/inventory/{found[0]}/details#serials",
+            message=f"That serial number belongs to {found[0]}.",
+        )
+    if found:
+        return redirect(
+            "/inventory", message=f"That serial number is recorded for {', '.join(found)}."
+        )
+    return redirect("/inventory", error_message="No item has that serial number.")
+
+
+# Adding an item
+
+
+def _render_new_item(request: Request, values: dict[str, str], **context):
+    return render(
+        request,
+        "item_new.html",
+        section="inventory",
+        title="Add an item",
+        values=values,
+        kinds=[(spec.key, spec.label) for spec in CATEGORIES],
+        conditions=CONDITIONS,
+        **{"error_message": "", "prospect": None, **context},
+    )
+
+
+@router.get("/inventory/new", response_class=HTMLResponse)
+def new_item_form(request: Request, like: str = ""):
+    """Show the form, filled in from an earlier item when the owner bought another one of it."""
+    values = {"acquired_on": local_today().isoformat()}
+    if like:
+        store = open_store()
+        model = find_item(store, like)
+        details = ItemDetailsRepository(store).get(model.inventory_id)
+        values |= {
+            "title": model.title,
+            "source": model.source or "",
+            "acquired_on": model.acquired_at or "",
+            "category": details.category if details is not None else "",
+            "like": model.inventory_id,
+        }
+    return _render_new_item(request, values)
+
+
+@router.post("/inventory/new")
+async def new_item(request: Request):
+    fields = await post_fields(request)
+    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+        return earlier
+    store = open_store()
+    prospect_id = fields.get("prospect", "")
+    try:
+        item = parse_new_item(fields, now=store.now())
+        if fields.get("like"):
+            model = ItemDetailsRepository(store).get(fields["like"])
+            item = replace(item, details=same_product(model, item.details))
+        record = add_item(store, item, prospect_id=prospect_id or None)
+    except (*CORRECTABLE, InventoryNotFoundError) as exc:
+        return _render_new_item(
+            request,
+            fields,
+            prospect=_prospect(store, prospect_id),
+            error_message=explain(exc),
+            status_code=400,
+        )
+    return submitted_forms.remember(
+        fields.get("form_token", ""),
+        redirect(f"/inventory/{record.inventory_id}/details", message=_added(record)),
+    )
+
+
+def _prospect(store: InventoryStore, prospect_id: str):
+    if not prospect_id:
+        return None
+    try:
+        return Prospects(store).get(prospect_id)
+    except ProspectNotFoundError:
+        return None
+
+
+def _added(record: InventoryRecord) -> str:
+    missing = record.cost_basis.missing
+    unknown = f" Still unknown: {', '.join(missing)}." if missing else ""
+    return f"{record.inventory_id} added.{unknown}"
+
+
+# One item
+
+
+@router.get("/inventory/{inventory_id}", response_class=HTMLResponse)
+def overview(request: Request, inventory_id: str, edit_notes: bool = False):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    row = inventory_report([record], store.list_sales(), today=today()).rows[0]
+    sale_row = None
+    if row.linked_sale_id:
+        sale_row = load_sale_row(store, store.get_sale(row.linked_sale_id))
+    details = ItemDetailsRepository(store).get(record.inventory_id)
+    plan = ItemPricing(store).plan(record.inventory_id)
+    value = ItemValues(store).current(record.inventory_id)
+    listings = MarketplaceListings(store).list(record.inventory_id)
+    offers = Offers(store).list(record.inventory_id)
+    draft = store.get_listing_draft(record.inventory_id)
+    valuation = store.baseline_valuation(record.inventory_id)
+    history = ItemHistory(store).list(record.inventory_id)
+    return item_page(
+        request,
+        record,
+        "overview",
+        "overview",
+        row=row,
+        step=next_step(
+            record,
+            details=details,
+            plan=plan,
+            value=value,
+            listings=listings,
+            offers=offers,
+            has_listing_text=draft is not None and bool(draft.title or draft.description),
+            sale=sale_row,
+            today=today(),
+        ),
+        figures=item_figures(
+            record, plan=plan, value=value, listings=listings, sale=sale_row, today=today()
+        ),
+        details=details,
+        specifications=_specifications(details),
+        kind=_kind_label(details),
+        conditions=CONDITIONS,
+        warranty=warranty_state(details, today=local_today()) if details is not None else None,
+        grades=COSMETIC_GRADES,
+        archive_reason=archive_reason_label(record.archive_reason),
+        archive_reasons=ARCHIVE_REASONS,
+        edit_notes=edit_notes,
+        attachments=open_attachments(store).list(record.inventory_id),
+        recent=history[:4],
+        event_count=len(history),
+        valuation=valuation,
+        valuation_comparison=(
+            next(
+                (
+                    result
+                    for result in valuation_accuracy_report(store).rows
+                    if result.inventory.internal_id == record.internal_id
+                ),
+                None,
+            )
+            if valuation is not None
+            else None
+        ),
+        linked_snapshots=store.list_research_snapshots(record.inventory_id),
+    )
+
+
+def _specifications(details) -> tuple[tuple[str, str], ...]:
+    if details is None:
+        return ()
+    try:
+        return describe(category(details.category), details.attributes)
+    except UnknownCategoryError:
+        return ()
+
+
+def _kind_label(details) -> str:
+    if details is None:
+        return ""
+    try:
+        return category(details.category).label
+    except UnknownCategoryError:
+        return details.category
+
+
+@router.get("/inventory/{inventory_id}/edit", response_class=HTMLResponse)
+def edit_item_form(request: Request, inventory_id: str):
+    record = find_item(open_store(), inventory_id)
+    return item_page(
+        request,
+        record,
+        "overview",
+        "edit",
+        values={
+            "title": record.title,
+            "source": record.source or "",
+            "acquired_at": record.acquired_at or "",
+            "quantity": str(record.quantity),
+            "notes": record.notes,
+            "marketplace": record.marketplace or "",
+            "marketplace_item_id": record.marketplace_item_id or "",
+            "marketplace_sku": record.marketplace_sku or "",
+        },
+    )
+
+
+@router.post("/inventory/{inventory_id}/edit")
+async def edit_item(request: Request, inventory_id: str):
+    fields = await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    # A field that was not on the form is left alone.
+    given: dict[str, object] = {name: fields[name] for name in ("title", "notes") if name in fields}
+    # An unknown source or date stays unknown while its field stays blank.
+    for name, stored in (("source", record.source), ("acquired_at", record.acquired_at)):
+        if name in fields and (fields[name] or stored):
+            given[name] = fields[name]
+    for name in ("marketplace", "marketplace_item_id", "marketplace_sku"):
+        if name in fields:
+            given[name] = fields[name] or None
+    try:
+        if "quantity" in fields:
+            given["quantity"] = parse_quantity(fields["quantity"])
+        store.update(record.inventory_id, **given)
+    except CORRECTABLE as exc:
+        return item_page(
+            request,
+            record,
+            "overview",
+            "edit",
+            values=fields,
+            error_message=explain(exc),
+            status_code=400,
+        )
+    return redirect(f"/inventory/{record.inventory_id}", message="Changes saved.")
+
+
+@router.post("/inventory/{inventory_id}/notes")
+async def inventory_notes_update(request: Request, inventory_id: str):
+    fields = await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    try:
+        store.update(record.inventory_id, notes=fields.get("notes", ""))
+    except CORRECTABLE as exc:
+        return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
+    return redirect(f"/inventory/{record.inventory_id}", message="Notes saved.")
+
+
+@router.post("/inventory/{inventory_id}/archive")
+async def archive(request: Request, inventory_id: str):
+    fields = await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    try:
+        archive_item(
+            store,
+            record.inventory_id,
+            reason=fields.get("reason", ""),
+            note=fields.get("note", ""),
+        )
+    except CORRECTABLE as exc:
+        return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
+    return redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} archived.")
+
+
+@router.post("/inventory/{inventory_id}/bring-back")
+async def bring_back_item(request: Request, inventory_id: str):
+    await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    try:
+        bring_back(store, record.inventory_id)
+    except CORRECTABLE as exc:
+        return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
+    return redirect(
+        f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} is back in stock."
+    )
+
+
+@router.get("/inventory/{inventory_id}/history", response_class=HTMLResponse)
+def history(request: Request, inventory_id: str):
+    store = open_store()
+    record = find_item(store, inventory_id)
+    details = ItemDetailsRepository(store).get(record.inventory_id)
+    return item_page(
+        request,
+        record,
+        "history",
+        "history",
+        entries=history_entries(
+            ItemHistory(store).list(record.inventory_id),
+            details.category if details is not None else "",
+        ),
+        undoable=ItemCorrections(store).undoable(record.inventory_id),
+    )
+
+
+@router.post("/inventory/{inventory_id}/history/{event_id}/undo")
+async def undo_edit(request: Request, inventory_id: str, event_id: int):
+    await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    path = f"/inventory/{record.inventory_id}/history"
+    try:
+        text = ItemCorrections(store).undo(record.inventory_id, event_id)
+    except (*CORRECTABLE, ItemEventNotFoundError) as exc:
+        return redirect(path, error_message=explain(exc))
+    return redirect(path, message=text if text.endswith(".") else f"{text}.")
+
+
+@router.get("/inventory/{inventory_id}/attachments/{attachment_id}", response_class=FileResponse)
+def inventory_attachment(inventory_id: str, attachment_id: str):
+    """Serve only a database-owned attachment resolved inside Flipper's local root."""
+    store = open_store()
+    service = open_attachments(store)
+    try:
+        attachment = store.get_attachment(attachment_id, inventory_id=inventory_id)
+        path = service.path_for(attachment)
+    except (AttachmentNotFoundError, AttachmentValidationError) as exc:
+        raise HTTPException(status_code=404, detail="Attachment not found") from exc
+    return FileResponse(
+        path,
+        media_type=attachment.media_type,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )

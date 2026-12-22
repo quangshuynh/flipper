@@ -154,7 +154,7 @@ def test_numeric_fields_hint_the_right_phone_keyboard(monkeypatch, tmp_path):
     )
     detail = client.get(created.headers["location"].split("?", 1)[0]).text
     new_form = client.get("/deals/opportunities/new").text
-    inventory = client.get(f"/inventory/{item.inventory_id}").text
+    costs = client.get(f"/inventory/{item.inventory_id}/costs").text
 
     # Integer day counts get the numeric keypad; money keeps a decimal keypad.
     assert 'name="minimum_sale_days" value="" inputmode="numeric"' in detail
@@ -162,10 +162,10 @@ def test_numeric_fields_hint_the_right_phone_keyboard(monkeypatch, tmp_path):
     assert 'name="expected_resale" value="" inputmode="decimal"' in detail
     assert 'name="acquisition_cost" required inputmode="decimal"' in detail
     assert 'name="base_price" required inputmode="decimal"' in new_form
-    assert 'name="travel_minutes" inputmode="numeric"' in inventory
-    assert 'name="fuel_cost" inputmode="decimal"' in inventory
+    assert 'name="travel_minutes" inputmode="numeric"' in costs
+    assert 'name="fuel_cost" inputmode="decimal"' in costs
     # Browser hints never switch money to type="number" (no float semantics in the browser).
-    for page in (detail, new_form, inventory):
+    for page in (detail, new_form, costs):
         assert 'type="number"' not in page
     assert 'name="currency" value="USD" required minlength="3" maxlength="3" ' in new_form
     assert 'autocapitalize="characters"' in new_form
@@ -182,7 +182,7 @@ def test_dense_tables_scroll_inside_named_focusable_regions(monkeypatch, tmp_pat
     ):
         page = client.get(path).text
         assert f'class="panel table-wrap" tabindex="0" aria-label="{label}"' in page, path
-    assert '<td class="nowrap">2026-08-01</td>' in client.get("/inventory").text
+    assert '<td class="nowrap" data-label="Bought">2026-08-01</td>' in client.get("/inventory").text
     assert '<td class="nowrap">2026-09-01</td>' in client.get("/sales").text
     assert ".table-wrap{overflow-x:auto;padding:0}" in APP_CSS
     assert ".table-wrap :is(th,td):first-child{position:sticky;left:0" in APP_CSS
@@ -211,7 +211,7 @@ def test_destructive_actions_are_separated_and_keep_confirmation(monkeypatch, tm
     client, store = _client(monkeypatch, tmp_path)
     item, _ = _seed(store)
 
-    page = client.get(f"/inventory/{item.inventory_id}").text
+    page = client.get(f"/inventory/{item.inventory_id}/costs").text
 
     assert (
         f'<form class="separated-action" method="post" '

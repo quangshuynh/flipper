@@ -318,7 +318,7 @@ def test_web_application_starts_and_empty_states(monkeypatch, tmp_path):
     assert dashboard.status_code == 200
     assert "Active inventory" in dashboard.text
     assert "No sales yet" in dashboard.text
-    assert "No matching inventory" in inventory.text
+    assert "Your inventory is empty" in inventory.text
     assert "No sales found" in sales.text
     assert "No sales data available" in analytics.text
 
@@ -447,9 +447,8 @@ def test_inventory_actual_sourcing_travel_web_flow_and_origin(monkeypatch, tmp_p
     item = store.add(
         title="Travel item", source="estate", acquired_at="2026-09-01", acquisition_cost="20"
     )
-    assert (
-        "No actual sourcing travel recorded" in client.get(f"/inventory/{item.inventory_id}").text
-    )
+    costs = f"/inventory/{item.inventory_id}/costs"
+    assert "No actual sourcing travel recorded" in client.get(costs).text
     rejected = client.post(
         f"/inventory/{item.inventory_id}/sourcing-travel",
         data={"fuel_cost": "3"},
@@ -664,8 +663,8 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
     assert "Final realized profit, margin, and ROI are unavailable" in detail.text
     assert "provisional" in listing.text and "100.0% margin" in listing.text
     assert "missing categories unknown" in listing.text
-    assert "Recorded profit (provisional)" in inventory.text
-    assert "Final realized profit and ROI are unavailable" in inventory.text
+    assert "The profit is provisional until then." in inventory.text
+    assert "Provisional, some costs are unknown" in inventory.text
     assert "Recorded profit (includes provisional)" in dashboard.text
     assert "Fully reconciled realized profit" in dashboard.text
 
@@ -811,7 +810,7 @@ def test_inventory_detail_and_controlled_attachment_serving(monkeypatch, tmp_pat
     unknown = client.get(f"/inventory/{first.inventory_id}/attachments/unknown")
 
     assert detail.status_code == 200
-    assert "Attachments" in detail.text
+    assert "Photos and files" in detail.text
     assert "private receipt photo.jpg" in detail.text
     assert str(tmp_path) not in detail.text
     assert attachment.stored_filename not in detail.text

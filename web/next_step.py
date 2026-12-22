@@ -1,0 +1,150 @@
+"""One sentence about where an item stands, and the action that usually comes next.
+
+Reselling has a natural order: describe the item, find out what it is worth, set a price, write the
+listing, answer offers, and record the sale. This picks the first step that is still open. It only
+points somewhere. Every other tab stays available, because real items skip steps.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from inventory.amounts import format_money
+from inventory.details import ItemDetails
+from inventory.store import InventoryRecord
+from marketplace.listings import ListingRecord
+from marketplace.offers import OfferRecord
+from marketplace.pricing import PricingPlan
+from reports.service import ProfitState, SaleReportRow
+from research.values import ValueRecord
+
+
+@dataclass(frozen=True)
+class NextStep:
+    """What to read and what to do. Each action is a button text and an address."""
+
+    text: str
+    actions: tuple[tuple[str, str], ...] = ()
+
+
+def next_step(
+    record: InventoryRecord,
+    *,
+    details: ItemDetails | None,
+    plan: PricingPlan,
+    value: ValueRecord | None,
+    listings: Sequence[ListingRecord],
+    offers: Sequence[OfferRecord],
+    has_listing_text: bool,
+    sale: SaleReportRow | None,
+    today: date,
+) -> NextStep:
+    """Work out the next step from what is recorded, without guessing at anything else."""
+    page = f"/inventory/{record.inventory_id}"
+    if record.status == "sold":
+        return _after_sale(record, sale)
+    if record.status == "archived":
+        return NextStep("Out of stock. Its costs and history are kept.")
+
+    waiting = [offer for offer in offers if offer.undecided]
+    accepted = next((offer for offer in offers if offer.agreed_cents is not None), None)
+    active = [listing for listing in listings if listing.active]
+    record_sale = ("Record the sale", f"{page}/selling#record-sale")
+    if accepted is not None:
+        return NextStep(
+            f"You agreed on {format_money(accepted.agreed_cents)} on {accepted.label}. "
+            "Record the sale once you have been paid.",
+            (record_sale,),
+        )
+    if waiting:
+        best = max(waiting, key=lambda offer: offer.amount_cents)
+        highest = f"{format_money(best.amount_cents)} on {best.label}"
+        return NextStep(
+            f"An offer of {highest} is waiting for an answer."
+            if len(waiting) == 1
+            else f"{len(waiting)} offers are waiting for an answer. The highest is {highest}.",
+            (("Answer the offer", f"{page}/selling#offers"), record_sale),
+        )
+    if active:
+        return NextStep(
+            f"{_where_listed(active, today)} No offer is waiting.",
+            (record_sale, ("Add an offer", f"{page}/selling#offers")),
+        )
+    if record.status == "listed":
+        return NextStep(
+            "This item is marked as listed, but it is not recorded where.",
+            (("Add the listing", f"{page}/selling#listings"), record_sale),
+        )
+    return _before_listing(
+        page, details=details, plan=plan, value=value, has_listing_text=has_listing_text
+    )
+
+
+def _before_listing(
+    page: str,
+    *,
+    details: ItemDetails | None,
+    plan: PricingPlan,
+    value: ValueRecord | None,
+    has_listing_text: bool,
+) -> NextStep:
+    prepare = ("Prepare listing", f"{page}/listing")
+    listed = ("It is listed already", f"{page}/selling#listings")
+    if details is None or details.condition is None:
+        return NextStep(
+            "Say what it is and what condition it is in. Research, the listing text, and the "
+            "photo checklist all build on that.",
+            (("Describe the item", f"{page}/details"), prepare),
+        )
+    if plan.inputs.asking_price_cents is None and value is None:
+        return NextStep(
+            "Find out what others were sold for before you set a price.",
+            (("Research the price", f"{page}/research"), prepare),
+        )
+    if plan.inputs.asking_price_cents is None:
+        return NextStep(
+            f"Worth about {format_money(value.value_cents)}. Decide what to ask for it.",
+            (("Set a price", f"{page}/pricing"), prepare),
+        )
+    if not has_listing_text:
+        return NextStep(
+            f"Your asking price is {format_money(plan.inputs.asking_price_cents)}. "
+            "Next comes the text for the listing.",
+            (prepare, listed),
+        )
+    return NextStep(
+        "Ready to sell. Copy the text to a marketplace, then note where it is listed.",
+        (prepare, listed),
+    )
+
+
+def _where_listed(active: Sequence[ListingRecord], today: date) -> str:
+    places = [
+        f"on {listing.label} for {format_money(listing.asking_price_cents)}" for listing in active
+    ]
+    days = max(listing.days_listed(today) for listing in active)
+    since = "since today" if days == 0 else f"for {days} {'day' if days == 1 else 'days'}"
+    return f"Listed {' and '.join(places)}, {since}."
+
+
+def _after_sale(record: InventoryRecord, sale: SaleReportRow | None) -> NextStep:
+    if sale is None:
+        return NextStep(
+            "Marked as sold, but no sale is recorded, so the profit is unknown.",
+            (("Record the sale", f"/inventory/{record.inventory_id}/selling#record-sale"),),
+        )
+    address = f"/sales/{sale.sale.sale_id}"
+    if sale.profit_state is ProfitState.REALIZED:
+        return NextStep("Sold, and every cost is confirmed.", (("Open the sale", address),))
+    if sale.unknown_costs:
+        return NextStep(
+            f"Sold, but these costs are still unknown: {', '.join(sale.unknown_costs)}. "
+            "The profit is provisional until then.",
+            (("Complete the costs", f"{address}?edit_accounting=true#accounting"),),
+        )
+    return NextStep(
+        "Sold. The profit cannot be worked out from what is recorded.",
+        (("Open the sale", address),),
+    )

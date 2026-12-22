@@ -1,0 +1,19 @@
+{% extends "item/frame.html" %}
+{% block item %}
+<section class="panel" aria-labelledby="history-title">
+<div class="panel-head"><div><h2 id="history-title">What happened to {{ record.inventory_id }}</h2><p>Newest first. Nothing is ever removed from this list, and undoing an edit adds an entry of its own.</p></div></div>
+<ol class="timeline">
+{% for entry in entries %}{% set event = entry.event %}
+<li id="event-{{ event.event_id }}"{% if event.reverted_by_event_id %} class="is-undone"{% endif %}>
+<div><p>{{ event.summary }}{% if event.reverted_by_event_id %} <span class="badge unknown">Undone</span>{% endif %}</p>
+{% if entry.lines %}<dl class="changes">{% for line in entry.lines %}<div><dt>{{ line.label }}</dt><dd>{% if line.before %}<del>{{ line.before }}</del> {% endif %}{% if line.after %}<ins>{{ line.after }}</ins>{% else %}<em>cleared</em>{% endif %}</dd></div>{% endfor %}</dl>{% endif %}
+<time datetime="{{ event.occurred_at }}">{{ event.occurred_at|moment }}</time></div>
+{% if event.event_id in undoable %}<form method="post" action="/inventory/{{ record.inventory_id }}/history/{{ event.event_id }}/undo"><button class="button secondary small" type="submit">Undo this edit</button></form>{% endif %}
+</li>
+{% else %}
+<li><div><p>No history was kept for this item before Flipper recorded changes.</p></div></li>
+{% endfor %}
+</ol>
+<p class="muted">Costs, sales, returns, listings, and offers can be taken back where you recorded them: void a cost or a sale, cancel a return, reopen a listing or an offer.</p>
+</section>
+{% endblock %}

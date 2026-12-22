@@ -2728,7 +2728,7 @@ class InventoryStore:
                 at=self._utc_now(),
                 kind="attachment_added",
                 subject_id=attachment_id,
-                summary=f"Attached {category} file {original_filename}",
+                summary=f"Added {category.replace('_', ' ')} {original_filename}",
             )
             connection.commit()
         except Exception:
@@ -2801,7 +2801,7 @@ class InventoryStore:
                 at=self._utc_now(),
                 kind="attachment_removed",
                 subject_id=attachment_id,
-                summary=f"Removed {record.category} file {record.original_filename}",
+                summary=(f"Removed {record.category.replace('_', ' ')} {record.original_filename}"),
             )
             connection.commit()
         except Exception:

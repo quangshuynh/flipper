@@ -1,0 +1,179 @@
+"""The figures at the top of an item: what it cost, what it is worth, the price, and the result.
+
+They answer the owner's questions in the order they come up. A figure that depends on something
+unknown says so instead of showing a number, and an estimate is never worded like a result.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from inventory.amounts import format_money
+from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
+from inventory.store import InventoryRecord
+from marketplace.listings import ListingRecord
+from marketplace.pricing import PricingPlan
+from reports.portfolio import STALE_VALUE_DAYS
+from reports.service import ProfitState, SaleReportRow
+from research.values import ValueRecord
+from web.context import money
+
+
+@dataclass(frozen=True)
+class Figure:
+    """One question with its answer. Without an amount, ``missing`` stands in its place."""
+
+    question: str
+    amount: str
+    note: str
+    path: str
+    missing: str = ""
+    tone: str = ""
+
+
+def item_figures(
+    record: InventoryRecord,
+    *,
+    plan: PricingPlan,
+    value: ValueRecord | None,
+    listings: Sequence[ListingRecord],
+    sale: SaleReportRow | None,
+    today: date,
+) -> tuple[Figure, ...]:
+    """Choose the figures that matter for where the item stands."""
+    page = f"/inventory/{record.inventory_id}"
+    paid = _paid(record, page)
+    if record.status == "sold":
+        return (paid,) if sale is None else (paid, *_sold(sale))
+    if record.status == "archived":
+        return (paid, *_archived(record, page))
+    active = [listing for listing in listings if listing.active]
+    price = active[0].asking_price_cents if active else plan.inputs.asking_price_cents
+    return (
+        paid,
+        _worth(value, page, today),
+        _asking(active, price, page),
+        _would_earn(plan, price, page),
+    )
+
+
+def _paid(record: InventoryRecord, page: str) -> Figure:
+    basis = record.cost_basis
+    if basis.recorded is None:
+        return Figure("You paid", "", "Add the price to see any profit", f"{page}/costs", "Unknown")
+    if basis.missing:
+        note = f"Still unknown: {', '.join(basis.missing)}"
+    elif basis.recorded != basis.purchase_price:
+        note = f"{money(basis.purchase_price)} plus what was added to it"
+    else:
+        note = "Everything recorded so far"
+    return Figure("You paid", money(basis.recorded), note, f"{page}/costs")
+
+
+def _worth(value: ValueRecord | None, page: str, today: date) -> Figure:
+    path = f"{page}/research"
+    if value is None:
+        return Figure("It is worth", "", "Compare it with sold ones", path, "Not researched")
+    age = (today - value.valued_on).days
+    parts = []
+    if value.range_low_cents is not None and value.range_high_cents is not None:
+        low, high = format_money(value.range_low_cents), format_money(value.range_high_cents)
+        parts.append(f"Between {low} and {high}")
+    parts.append(f"{value.label}, {value.valued_on}")
+    if age > STALE_VALUE_DAYS:
+        parts.append(f"{age} days old, so check it again")
+    return Figure("It is worth about", format_money(value.value_cents), ". ".join(parts), path)
+
+
+def _asking(active: Sequence[ListingRecord], price: int | None, page: str) -> Figure:
+    if active:
+        others = [
+            f"{format_money(listing.asking_price_cents)} on {listing.label}"
+            for listing in active[1:]
+        ]
+        note = f"On {active[0].label}{f', and {", ".join(others)}' if others else ''}"
+        return Figure(
+            "You ask", format_money(active[0].asking_price_cents), note, f"{page}/selling"
+        )
+    if price is None:
+        return Figure("You ask", "", "Work out a price", f"{page}/pricing", "No price yet")
+    return Figure("You plan to ask", format_money(price), "Not listed yet", f"{page}/pricing")
+
+
+def _would_earn(plan: PricingPlan, price: int | None, page: str) -> Figure:
+    path = f"{page}/pricing"
+    outcome = plan.at(price)
+    if outcome is None:
+        return Figure("You would earn", "", "Needs an asking price", path, "Not known yet")
+    if outcome.profit_cents is None:
+        needs = plan.missing or ("what you paid",)
+        return Figure("You would earn", "", f"Needs {', '.join(needs)}", path, "Not known yet")
+    note = "Estimated, after fees and shipping"
+    if plan.unknown_costs:
+        note = f"At most. Still unknown: {', '.join(plan.unknown_costs)}"
+    if outcome.profit_cents < 0:
+        return Figure(
+            "You would lose", format_money(-outcome.profit_cents), note, path, tone="loss"
+        )
+    return Figure("You would earn", format_money(outcome.profit_cents), note, path)
+
+
+def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
+    sale = row.sale
+    path = f"/sales/{sale.sale_id}"
+    sold = Figure(
+        "It sold for",
+        money(sale.gross_amount, sale.currency),
+        f"On {sale.marketplace}, {sale.sold_on}",
+        path,
+    )
+    cost = _selling_cost(row, path)
+    if row.economics is None:
+        needs = (
+            "Needs what you paid"
+            if row.cost_basis.recorded is None
+            else f"Flipper does not convert {sale.currency}"
+        )
+        return sold, cost, Figure("You earned", "", needs, path, "Not known yet")
+    profit = row.economics.recorded_profit
+    final = row.profit_state is ProfitState.REALIZED
+    note = "Final, every cost is confirmed" if final else "Provisional, some costs are unknown"
+    question = "You lost" if profit < 0 else "You earned"
+    tone = "loss" if profit < 0 else "profit"
+    earned = Figure(
+        question,
+        money(abs(profit), sale.currency),
+        note,
+        path,
+        tone=tone if final else "provisional",
+    )
+    return sold, cost, earned
+
+
+def _selling_cost(row: SaleReportRow, path: str) -> Figure:
+    question = "Selling it cost you"
+    selling = row.reducing_costs - row.increasing_credits
+    unknown = ", ".join(name for name in row.unknown_costs if name not in row.cost_basis.missing)
+    if unknown and not selling:
+        # Nothing was recorded, which is not the same as a sale without costs.
+        return Figure(question, "", f"Still unknown: {unknown}", path, "Unknown")
+    note = f"Without {unknown}, still unknown" if unknown else "Fees, shipping, and refunds"
+    return Figure(question, money(selling, row.sale.currency), note, path)
+
+
+def _archived(record: InventoryRecord, page: str) -> tuple[Figure, ...]:
+    left = Figure(
+        "It left your stock",
+        (record.archived_at or "")[:10],
+        archive_reason_label(record.archive_reason),
+        f"{page}/history",
+        "Date not recorded",
+    )
+    if record.archive_reason not in WRITE_OFF_REASONS:
+        return (left,)
+    lost = record.cost_basis.recorded
+    if lost is None:
+        return left, Figure("You lost", "", "Needs what you paid", f"{page}/costs", "Unknown")
+    return left, Figure("You lost", money(lost), "What it had cost", f"{page}/costs", tone="loss")

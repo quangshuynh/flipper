@@ -34,7 +34,7 @@
       {% if request.state.signed_in %}<form class="sidebar-signout" method="post" action="/logout"><button class="button secondary" type="submit">Sign out</button></form>{% endif %}
     </aside>
     <main id="content">
-      <header class="page-header"><div><p class="eyebrow">Resale operations</p><h1>{{ title }}</h1></div>{% block actions %}{% endblock %}</header>
+      <header class="page-header {%- block header_class %}{% endblock %}"><div>{% block kicker %}<p class="eyebrow">Resale operations</p>{% endblock %}<h1>{% block heading %}{{ title }}{% endblock %}</h1></div>{% block actions %}{% endblock %}</header>
       {% block content %}{% endblock %}
     </main>
   </div>

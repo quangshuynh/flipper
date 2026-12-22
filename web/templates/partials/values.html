@@ -1,0 +1,12 @@
+{# How amounts and unknown facts look everywhere. A missing amount never looks like zero. #}
+
+{% macro unknown(text='Unknown') %}<span class="unknown-value">{{ text }}</span>{% endmacro %}
+
+{% macro usd(amount, missing='Unknown') %}{% if amount is none %}{{ unknown(missing) }}{% else %}{{ amount|money }}{% endif %}{% endmacro %}
+
+{% macro cents(amount, missing='Unknown') %}{% if amount is none %}{{ unknown(missing) }}{% else %}{{ amount|cents }}{% endif %}{% endmacro %}
+
+{# A result can be a gain or a loss. The word says which, so color is never the only sign. #}
+{% macro result(amount, gain='profit', loss='loss') %}{% if amount is none %}{{ unknown() }}{% elif amount < 0 %}<span class="money-loss">{{ (-amount)|money }} {{ loss }}</span>{% elif amount == 0 %}Breaks even{% else %}<span class="money-profit">{{ amount|money }} {{ gain }}</span>{% endif %}{% endmacro %}
+
+{% macro result_cents(amount, gain='profit', loss='loss') %}{% if amount is none %}{{ unknown() }}{% elif amount < 0 %}<span class="money-loss">{{ (-amount)|cents }} {{ loss }}</span>{% elif amount == 0 %}Breaks even{% else %}<span class="money-profit">{{ amount|cents }} {{ gain }}</span>{% endif %}{% endmacro %}

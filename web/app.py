@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.concurrency import run_in_threadpool
@@ -70,8 +70,6 @@ from inventory.listing_prep import (
     pricing_evidence,
 )
 from inventory.store import (
-    AttachmentNotFoundError,
-    AttachmentValidationError,
     InventoryNotFoundError,
     InventoryValidationError,
     InventoryStore,
@@ -79,7 +77,6 @@ from inventory.store import (
     ListingDraftValidationError,
     ResearchSnapshotNotFoundError,
     ResearchSnapshotValidationError,
-    SourcingTravelValidationError,
     SaleCostValidationError,
     SaleNotFoundError,
 )
@@ -107,6 +104,7 @@ from web.context import (
     today as _today,
 )
 from web.passwords import verify_password
+from web.routes import item_costs, item_details, items
 
 load_dotenv(ROOT / ".env")
 
@@ -120,6 +118,8 @@ app.router.routes[:] = [
 app.mount("/static", StaticFiles(directory=ROOT / "web" / "static"), name="static")
 # One central, deny-by-default boundary in front of every route; see web/security.py.
 app.middleware("http")(web_security.security_middleware)
+for pages in (items, item_details, item_costs):
+    app.include_router(pages.router)
 research_store = EphemeralResearchStore()
 RESEARCH_COOKIE = "flipper_research"
 
@@ -576,140 +576,6 @@ def dashboard(request: Request):
     )
 
 
-@app.get("/inventory", response_class=HTMLResponse)
-def inventory_page(
-    request: Request,
-    status: str = "",
-    search: str = "",
-    sort: str = "acquired_desc",
-    linkage: str = "",
-):
-    store = _store()
-    report = inventory_report(store.list(), store.list_sales(), today=_today())
-    rows = list(report.rows)
-    if status:
-        rows = [row for row in rows if row.record.status == status]
-    if search:
-        needle = search.casefold()
-        rows = [
-            row
-            for row in rows
-            if needle in row.record.inventory_id.casefold()
-            or needle in (row.record.marketplace_sku or "").casefold()
-            or needle in row.record.title.casefold()
-        ]
-    if linkage == "linked":
-        rows = [row for row in rows if row.record.marketplace_item_id]
-    elif linkage == "unlinked":
-        rows = [row for row in rows if not row.record.marketplace_item_id]
-    sorters = {
-        "acquired_desc": lambda row: (
-            row.record.acquired_at is not None,
-            row.record.acquired_at or "",
-            row.record.internal_id,
-        ),
-        "acquired_asc": lambda row: (
-            row.record.acquired_at is None,
-            row.record.acquired_at or "",
-            row.record.internal_id,
-        ),
-        "cost_desc": lambda row: (
-            row.record.acquisition_cost_cents is not None,
-            row.record.acquisition_cost_cents or 0,
-            row.record.internal_id,
-        ),
-        "cost_asc": lambda row: (
-            row.record.acquisition_cost_cents is None,
-            row.record.acquisition_cost_cents or 0,
-            row.record.internal_id,
-        ),
-        "age_desc": lambda row: (row.days_held if row.days_held is not None else -1),
-        "q_asc": lambda row: row.record.internal_id,
-        "q_desc": lambda row: row.record.internal_id,
-    }
-    selected_sort = sort if sort in sorters else "acquired_desc"
-    rows.sort(key=sorters[selected_sort], reverse=selected_sort.endswith("desc"))
-    return _render(
-        request,
-        "inventory.html",
-        section="inventory",
-        title="Inventory",
-        rows=rows,
-        status=status,
-        search=search,
-        sort=selected_sort,
-        linkage=linkage if linkage in {"linked", "unlinked"} else "",
-        attachment_counts=store.attachment_counts(),
-    )
-
-
-@app.get("/inventory/{inventory_id}", response_class=HTMLResponse)
-def inventory_detail(request: Request, inventory_id: str, edit_notes: bool = False):
-    store = _store()
-    try:
-        record = store.get(inventory_id)
-    except InventoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Inventory item not found") from exc
-    report = inventory_report([record], store.list_sales(), today=_today())
-    row = report.rows[0]
-    sale_row = None
-    if row.linked_sale_id:
-        sale_row = load_sale_row(store, store.get_sale(row.linked_sale_id))
-    valuation = store.baseline_valuation(record.inventory_id)
-    return _render(
-        request,
-        "inventory_detail.html",
-        section="inventory",
-        title=record.inventory_id,
-        row=row,
-        edit_notes=edit_notes,
-        sale_row=sale_row,
-        valuation=valuation,
-        valuation_comparison=(
-            next(
-                (
-                    result
-                    for result in valuation_accuracy_report(store).rows
-                    if result.inventory.internal_id == record.internal_id
-                ),
-                None,
-            )
-            if valuation is not None
-            else None
-        ),
-        attachments=_attachments(store).list(record.inventory_id),
-        sourcing_travel=store.get_sourcing_travel(record.inventory_id),
-        linked_snapshots=store.list_research_snapshots(record.inventory_id),
-    )
-
-
-@app.post("/inventory/{inventory_id}/sourcing-travel")
-async def inventory_sourcing_travel_save(request: Request, inventory_id: str):
-    fields = await _post_fields(request)
-    try:
-        _store().set_sourcing_travel(
-            inventory_id,
-            round_trip_miles=fields.get("round_trip_miles"),
-            fuel_cost=fields.get("fuel_cost"),
-            additional_expense=fields.get("additional_expense"),
-            travel_minutes=fields.get("travel_minutes"),
-            note=fields.get("note", ""),
-        )
-    except (InventoryNotFoundError, SourcingTravelValidationError) as exc:
-        return _redirect(f"/inventory/{inventory_id}", error_message=str(exc))
-    return _redirect(f"/inventory/{inventory_id}", message="Actual sourcing travel saved.")
-
-
-@app.post("/inventory/{inventory_id}/sourcing-travel/clear")
-async def inventory_sourcing_travel_clear(request: Request, inventory_id: str):
-    await _post_fields(request)
-    try:
-        _store().clear_sourcing_travel(inventory_id)
-    except (InventoryNotFoundError, SourcingTravelValidationError) as exc:
-        return _redirect(f"/inventory/{inventory_id}", error_message=str(exc))
-    return _redirect(f"/inventory/{inventory_id}", message="Actual sourcing travel cleared.")
-
-
 _LISTING_FIELDS = (
     "title",
     "description",
@@ -831,23 +697,6 @@ async def listing_prep_save(request: Request, inventory_id: str):
             request, inventory_id, values=values, error_message=str(exc), status_code=400
         )
     return _redirect(f"/inventory/{inventory_id}/listing", message="Listing draft saved.")
-
-
-@app.get("/inventory/{inventory_id}/attachments/{attachment_id}", response_class=FileResponse)
-def inventory_attachment(inventory_id: str, attachment_id: str):
-    """Serve only a database-owned attachment resolved inside Flipper's local root."""
-    store = _store()
-    service = _attachments(store)
-    try:
-        attachment = store.get_attachment(attachment_id, inventory_id=inventory_id)
-        path = service.path_for(attachment)
-    except (AttachmentNotFoundError, AttachmentValidationError) as exc:
-        raise HTTPException(status_code=404, detail="Attachment not found") from exc
-    return FileResponse(
-        path,
-        media_type=attachment.media_type,
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
 
 
 @app.get("/sales", response_class=HTMLResponse)
@@ -1552,18 +1401,6 @@ async def comparable_add(request: Request, item_id: str):
         secure=request.state.secure_cookies,
     )
     return response
-
-
-@app.post("/inventory/{inventory_id}/notes")
-async def inventory_notes_update(request: Request, inventory_id: str):
-    fields = await _post_fields(request)
-    try:
-        record = _store().update(inventory_id, notes=fields.get("notes", ""))
-    except InventoryNotFoundError:
-        return _redirect("/inventory", error_message="Inventory item was not found.")
-    except InventoryValidationError as exc:
-        return _redirect(f"/inventory/{inventory_id}", error_message=str(exc))
-    return _redirect(f"/inventory/{record.inventory_id}", message="Notes saved.")
 
 
 @app.post("/deals/ebay/{item_id}/comparables/{comparable_id}/edit")

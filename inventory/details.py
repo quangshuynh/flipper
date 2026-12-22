@@ -222,6 +222,26 @@ def details_from_facts(facts: Mapping[str, Scalar | list[str]]) -> ItemDetails:
     return ItemDetails(attributes=attributes, **values)
 
 
+def same_product(model: ItemDetails | None, unit: ItemDetails) -> ItemDetails:
+    """Describe another unit of a product that is already described.
+
+    The brand, the model, and what a listing title says about it are the same for every unit.
+    Condition, test results, accessories, and warranty belong to one unit and are never copied.
+    """
+    if model is None or model.category != unit.category:
+        return unit
+    in_titles = {
+        entry.key for entry in _category_or_blank(model.category).attributes if entry.title_format
+    }
+    return replace(
+        unit,
+        brand=model.brand,
+        model=model.model,
+        part_number=model.part_number,
+        attributes={key: value for key, value in model.attributes.items() if key in in_titles},
+    )
+
+
 def warranty_state(details: ItemDetails, *, today: date) -> tuple[str, str]:
     """Return what holds today: "unknown" or a key of ``WARRANTY_STATUSES``, and one sentence.
 

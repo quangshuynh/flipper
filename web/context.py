@@ -1,17 +1,20 @@
 """What every page of the web app shares: storage, templates, forms, and redirects.
 
-Pages import from here, so that a module with pages never has to import the application itself.
+Pages live in ``web/app.py`` and in the modules under ``web/routes``. They all import from here, so
+no route module has to import the application itself.
 """
 
 from __future__ import annotations
 
 import os
 import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
+from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -26,6 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=ROOT / "web" / "templates")
 
 FORM_LIMIT_BYTES = 16_384
+# Item details, listing texts, and pasted spreadsheets hold more text than an ordinary form, and
+# each character outside plain ASCII takes up to twelve bytes in this encoding.
+TEXT_FORM_LIMIT_BYTES = 262_144
 
 
 # Storage
@@ -71,6 +77,11 @@ def today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+def local_today() -> date:
+    """The day on the owner's calendar, which is what a date field should start with."""
+    return date.today()
+
+
 # How values look
 
 
@@ -107,11 +118,18 @@ def cents_input(value: int | None) -> str:
     return "" if value is None else f"{Decimal(value).scaleb(-2):.2f}"
 
 
+def _moment(value: str) -> str:
+    """A stored moment without its seconds. Every stored moment is in UTC."""
+    return f"{value[:10]} {value[11:16]} UTC" if len(value) > 15 else value
+
+
 templates.env.filters["money"] = money
 templates.env.filters["money2"] = _money_two_places
 templates.env.filters["percent"] = _percent
 templates.env.filters["snapshot_money"] = _snapshot_money
 templates.env.filters["cents"] = _cents
+templates.env.filters["cents_input"] = cents_input
+templates.env.filters["moment"] = _moment
 
 
 @pass_context
@@ -160,3 +178,37 @@ def redirect(path: str, **params: str) -> RedirectResponse:
     path, _, anchor = path.partition("#")
     target = f"{path}?{urlencode(params)}" if params else path
     return RedirectResponse(f"{target}#{anchor}" if anchor else target, status_code=303)
+
+
+class SubmittedForms:
+    """Where each recently submitted form led, so that a double click records something once.
+
+    Forms that create a record carry a random token. A second submission with the same token goes
+    to the page the first one led to. Tokens are kept in memory only: after a restart an old form
+    simply works again.
+    """
+
+    LIMIT = 500
+
+    def __init__(self) -> None:
+        self._targets: OrderedDict[str, str] = OrderedDict()
+
+    def new_token(self) -> str:
+        return uuid4().hex
+
+    def remember(self, token: str, response: RedirectResponse) -> RedirectResponse:
+        """Keep where a form led. Call this only once the record is stored."""
+        if token:
+            self._targets[token[:64]] = response.headers["location"]
+            while len(self._targets) > self.LIMIT:
+                self._targets.popitem(last=False)
+        return response
+
+    def earlier(self, token: str) -> RedirectResponse | None:
+        """The answer the same form got before, or ``None`` when it is new."""
+        target = self._targets.get(token[:64]) if token else None
+        return None if target is None else RedirectResponse(target, status_code=303)
+
+
+submitted_forms = SubmittedForms()
+templates.env.globals["form_token"] = submitted_forms.new_token

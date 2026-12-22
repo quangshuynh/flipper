@@ -1,0 +1,364 @@
+"""What the overview of an item says: its figures, its next step, and its history in words."""
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import pytest
+
+from inventory.archive import archive_item
+from inventory.costs import CostLedger, parse_purchase_costs
+from inventory.details import ItemDetailsRepository, parse_details, same_product
+from inventory.events import ItemHistory
+from inventory.intake import add_item, parse_new_item
+from inventory.store import InventoryStore
+from marketplace.listings import MarketplaceListings
+from marketplace.offers import Offers
+from marketplace.pricing import ItemPricing, parse_pricing
+from reports.service import load_sale_row
+from research.values import ItemValues
+from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
+from web.context import SubmittedForms, redirect
+from web.history_text import history_entries
+from web.item_summary import item_figures
+from web.next_step import next_step
+
+TODAY = date(2026, 12, 22)
+NO_EXTRAS = {"buyer_shipping": "0", "other_costs": "0"}
+
+
+@pytest.fixture
+def store(tmp_path):
+    store = InventoryStore(
+        tmp_path / "summary.db", clock=lambda: datetime(2026, 12, 22, 15, tzinfo=timezone.utc)
+    )
+    store.initialize()
+    return store
+
+
+def _add(store, **fields):
+    fields = {"title": "RTX 4080", "price": "560", "all_in": "yes", **fields}
+    return add_item(store, parse_new_item(fields, now=store.now())).inventory_id
+
+
+def _facts(store, number="Q0001"):
+    record = store.get(number)
+    sale = next((sale for sale in store.list_sales() if sale.inventory_id == number), None)
+    row = None if sale is None else load_sale_row(store, sale)
+    listings = MarketplaceListings(store).list(number)
+    shared = {
+        "plan": ItemPricing(store).plan(number),
+        "value": ItemValues(store).current(number),
+        "listings": listings,
+        "sale": row,
+        "today": TODAY,
+    }
+    draft = store.get_listing_draft(number)
+    step = next_step(
+        record,
+        details=ItemDetailsRepository(store).get(number),
+        offers=Offers(store).list(number),
+        has_listing_text=draft is not None and bool(draft.title or draft.description),
+        **shared,
+    )
+    return item_figures(record, **shared), step
+
+
+def _figure(store, question, number="Q0001"):
+    figures, _ = _facts(store, number)
+    return next(figure for figure in figures if figure.question == question)
+
+
+def _first_action(store, number="Q0001"):
+    _, step = _facts(store, number)
+    return step.actions[0]
+
+
+def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
+    page = f"/inventory/{_add(store)}"
+    assert _first_action(store) == ("Describe the item", f"{page}/details")
+
+    ItemDetailsRepository(store).save(
+        "Q0001", parse_details({"category": "gpu", "condition": "used_tested"})
+    )
+    assert _first_action(store) == ("Research the price", f"{page}/research")
+
+    ItemValues(store).set_own("Q0001", value="775", valued_on="2026-12-20")
+    assert _first_action(store) == ("Set a price", f"{page}/pricing")
+    assert "Worth about USD 775.00." in _facts(store)[1].text
+
+    ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "789.99"}))
+    assert _first_action(store) == ("Prepare listing", f"{page}/listing")
+
+    listings = MarketplaceListings(store)
+    listed = listings.start("Q0001", platform="ebay", asking_price="789.99", listed_on="2026-12-21")
+    text = _facts(store)[1].text
+    assert text == "Listed on eBay for USD 789.99, for 1 day. No offer is waiting."
+
+    offers = Offers(store)
+    offer = offers.receive(
+        "Q0001", amount="730", received_on="2026-12-21", listing_id=listed.listing_id
+    )
+    assert _first_action(store) == ("Answer the offer", f"{page}/selling#offers")
+    assert "An offer of USD 730.00 on eBay is waiting" in _facts(store)[1].text
+    offers.receive("Q0001", amount="745", received_on="2026-12-22", platform="facebook")
+    assert "2 offers are waiting for an answer. The highest is USD 745.00 on Facebook" in (
+        _facts(store)[1].text
+    )
+
+    offers.decide(offer.offer_id, "accepted", decided_on="2026-12-22")
+    assert "You agreed on USD 730.00 on eBay." in _facts(store)[1].text
+    assert _first_action(store) == ("Record the sale", f"{page}/selling#record-sale")
+
+    sale = ManualSales(store).record(
+        "Q0001",
+        parse_sale_facts(
+            {"marketplace": "ebay", "sold_on": "2026-12-22", "price": "730", "buyer_shipping": "0"},
+            now=store.now(),
+        ),
+        parse_selling_costs({"fees": "99.68"}),
+        listing_id=listed.listing_id,
+    )
+    step = _facts(store)[1]
+    assert "still unknown" in step.text and "provisional" in step.text
+    assert step.actions[0] == (
+        "Complete the costs",
+        f"/sales/{sale.sale_id}?edit_accounting=true#accounting",
+    )
+
+
+def test_an_item_marked_listed_by_an_older_version_asks_where_it_is_listed(store):
+    _add(store)
+    store.transition_status("Q0001", "listed")
+    assert _first_action(store) == ("Add the listing", "/inventory/Q0001/selling#listings")
+
+
+def test_figures_never_show_a_number_that_depends_on_something_unknown(store):
+    _add(store, price="", all_in="")
+    assert _figure(store, "You paid").missing == "Unknown"
+    assert _figure(store, "It is worth").missing == "Not researched"
+    assert _figure(store, "You ask").missing == "No price yet"
+    assert _figure(store, "You would earn").amount == ""
+
+    ItemPricing(store).save(
+        "Q0001",
+        parse_pricing(
+            {
+                "asking_price": "700",
+                "fee_rate_percent": "10",
+                "fixed_fee": "0",
+                "shipping_cost": "15",
+                **NO_EXTRAS,
+            }
+        ),
+    )
+    unknown = _figure(store, "You would earn")
+    assert (unknown.amount, unknown.missing) == ("", "Not known yet")
+
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="560", all_in=False, tax="", shipping="0")
+    )
+    earn = _figure(store, "You would earn")
+    assert earn.amount == "USD 55.00"
+    assert earn.note == "At most. Still unknown: purchase tax"
+    assert _figure(store, "You paid").note == "Still unknown: purchase tax"
+
+
+def test_a_price_below_cost_is_worded_as_a_loss(store):
+    _add(store)
+    ItemPricing(store).save(
+        "Q0001",
+        parse_pricing(
+            {
+                "asking_price": "500",
+                "fee_rate_percent": "0",
+                "fixed_fee": "0",
+                "shipping_cost": "0",
+                **NO_EXTRAS,
+            }
+        ),
+    )
+    lose = _figure(store, "You would lose")
+    assert (lose.amount, lose.tone) == ("USD 60.00", "loss")
+
+
+def test_an_old_value_asks_to_be_checked_again(store):
+    _add(store, acquired_on="2026-05-01")
+    ItemValues(store).set_own("Q0001", value="775", valued_on="2026-06-01", low="700", high="820")
+    worth = _figure(store, "It is worth about")
+    assert worth.note == (
+        "Between USD 700.00 and USD 820.00. Your own judgement, 2026-06-01. "
+        "204 days old, so check it again"
+    )
+
+
+def test_a_sold_item_shows_its_result_and_whether_it_is_final(store):
+    _add(store, acquired_on="2026-11-02")
+    ManualSales(store).record(
+        "Q0001",
+        parse_sale_facts(
+            {
+                "marketplace": "local",
+                "sold_on": "2026-12-01",
+                "price": "700",
+                "buyer_shipping": "0",
+            },
+            now=store.now(),
+        ),
+        parse_selling_costs({"fees": "0", "shipping_cost": "0", "nothing_else": "yes"}),
+    )
+    earned = _figure(store, "You earned")
+    assert (earned.amount, earned.tone) == ("USD 140.00", "profit")
+    assert earned.note == "Final, every cost is confirmed"
+
+    _add(store, title="Cooler", acquired_on="2026-11-02")
+    ManualSales(store).record(
+        "Q0002",
+        parse_sale_facts(
+            {"marketplace": "ebay", "sold_on": "2026-12-01", "price": "500", "buyer_shipping": "0"},
+            now=store.now(),
+        ),
+        parse_selling_costs({"fees": "", "shipping_cost": "12"}),
+    )
+    lost = _figure(store, "You lost", "Q0002")
+    assert (lost.amount, lost.tone) == ("USD 72.00", "provisional")
+    assert "marketplace fees" in _figure(store, "Selling it cost you", "Q0002").note
+
+
+def test_selling_costs_that_nobody_recorded_are_unknown_and_not_zero(store):
+    _add(store, acquired_on="2026-11-02")
+    facts = {
+        "marketplace": "facebook",
+        "sold_on": "2026-12-01",
+        "price": "700",
+        "buyer_shipping": "0",
+    }
+    ManualSales(store).record(
+        "Q0001",
+        parse_sale_facts(facts, now=store.now()),
+        parse_selling_costs({"fees": "", "shipping_cost": ""}),
+    )
+    cost = _figure(store, "Selling it cost you")
+    assert (cost.amount, cost.missing) == ("", "Unknown")
+    assert cost.note.startswith("Still unknown: marketplace fees")
+
+
+def test_a_sale_in_another_currency_shows_no_profit(store):
+    _add(store, acquired_on="2026-11-02")
+    store.update("Q0001", marketplace="ebay", marketplace_sku="Q0001")
+    store.import_sale(
+        inventory_id="Q0001",
+        marketplace="ebay",
+        external_order_id="made-up-order",
+        external_line_item_id="1",
+        marketplace_sku="Q0001",
+        quantity=1,
+        gross_amount=Decimal("700.00"),
+        currency="CAD",
+        sold_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    earned = _figure(store, "You earned")
+    assert (earned.amount, earned.note) == ("", "Flipper does not convert CAD")
+
+
+@pytest.mark.parametrize(("reason", "loses"), [("lost", True), ("disposed", True), ("kept", False)])
+def test_only_a_write_off_counts_as_a_loss(store, reason, loses):
+    _add(store)
+    archive_item(store, "Q0001", reason=reason)
+    figures, step = _facts(store)
+    assert ("You lost" in [figure.question for figure in figures]) is loses
+    assert step.actions == ()
+
+
+def test_history_words_every_edit_like_the_forms(store):
+    _add(store)
+    store.update("Q0001", title="RTX 4080 FE", source="Facebook")
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", parse_details({"category": "gpu", "attr:memory_gb": "16"}))
+    details.save(
+        "Q0001",
+        parse_details({"category": "gpu", "attr:memory_gb": "24", "condition": "used_tested"}),
+    )
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="550", all_in=False, tax="4", shipping="")
+    )
+    store.set_sourcing_travel("Q0001", round_trip_miles="38", fuel_cost="5.2")
+    store.clear_sourcing_travel("Q0001")
+
+    lines = {
+        (line.label, line.before, line.after)
+        for entry in history_entries(ItemHistory(store).list("Q0001"), "gpu")
+        for line in entry.lines
+    }
+    assert ("Title", "RTX 4080", "RTX 4080 FE") in lines
+    assert ("Video memory", "16 GB", "24 GB") in lines
+    assert ("Condition", "", "Used, tested working") in lines
+    assert any(before == "USD 560.00" and after == "USD 550.00" for _, before, after in lines)
+    assert ("Fuel", "", "USD 5.20") in lines and ("Fuel", "USD 5.20", "") in lines
+    # Nothing internal shows through: no field names, no raw choices, no cents.
+    for label, before, after in lines:
+        assert "_" not in label + before + after, (label, before, after)
+
+
+def test_history_names_a_specification_like_the_category_it_had_at_the_time(store):
+    _add(store)
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", parse_details({"category": "gpu", "attr:memory_gb": "16"}))
+    details.save("Q0001", parse_details({"category": "computer", "attr:memory_gb": "32"}))
+    details.save("Q0001", parse_details({"category": "computer", "attr:memory_gb": "64"}))
+
+    entries = history_entries(ItemHistory(store).list("Q0001"), "computer")
+    labels = [line.label for entry in entries for line in entry.lines if line.after.endswith(" GB")]
+    assert labels == ["Memory", "Memory", "Video memory"]
+
+
+def test_another_unit_shares_the_product_and_nothing_about_its_own_state():
+    model = parse_details(
+        {
+            "category": "ssd",
+            "brand": "Samsung",
+            "model": "9100 PRO",
+            "part_number": "MZ-VAP2T0",
+            "attr:capacity_gb": "2 TB",
+            "attr:health_percent": "97",
+            "condition": "used_tested",
+            "included:Heatsink": "on",
+            "warranty_status": "active",
+        }
+    )
+    unit = parse_details({"category": "ssd", "condition": "new"})
+
+    copy = same_product(model, unit)
+    assert (copy.brand, copy.model, copy.part_number) == ("Samsung", "9100 PRO", "MZ-VAP2T0")
+    assert "capacity_gb" in copy.attributes and "health_percent" not in copy.attributes
+    assert (copy.condition, copy.included, copy.warranty_status) == ("new", (), None)
+    assert same_product(None, unit) == unit
+    assert same_product(model, parse_details({"category": "cpu"})).brand == ""
+
+
+def test_a_submitted_form_leads_to_the_same_page_and_is_forgotten_in_time():
+    forms = SubmittedForms()
+    token = forms.new_token()
+    assert forms.earlier(token) is None
+    assert forms.earlier("") is None
+
+    answer = forms.remember(token, redirect("/inventory/Q0001/costs#added", message="Saved."))
+    assert answer.headers["location"] == "/inventory/Q0001/costs?message=Saved.#added"
+    again = forms.earlier(token)
+    assert (again.status_code, again.headers["location"]) == (303, answer.headers["location"])
+
+    forms.remember("", answer)
+    assert forms.earlier("") is None, "a form without a token is never taken for another one"
+    for _ in range(SubmittedForms.LIMIT):
+        forms.remember(forms.new_token(), answer)
+    assert forms.earlier(token) is None
+
+
+def test_the_cost_of_an_item_includes_what_was_added_to_it(store):
+    _add(store)
+    CostLedger(store).add_expense(
+        "Q0001", category="repair", amount="12.40", incurred_on="2026-12-03"
+    )
+    paid = _figure(store, "You paid")
+    assert paid.amount == "USD 572.40"
+    assert paid.note == "USD 560.00 plus what was added to it"
+    assert store.get("Q0001").cost_basis.recorded == Decimal("572.40")

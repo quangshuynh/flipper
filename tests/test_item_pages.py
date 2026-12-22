@@ -1,0 +1,509 @@
+"""The pages of one item, used the way a browser uses them."""
+
+import html
+import re
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from hardware.catalog import CATEGORIES
+from inventory.costs import CostLedger
+from inventory.details import ItemDetailsRepository, parse_details
+from inventory.events import ItemHistory
+from inventory.intake import add_item, parse_new_item
+from inventory.store import InventoryStore
+from marketplace.listings import MarketplaceListings
+from research.evidence import Comparables, parse_comparable
+from research.prospects import Prospects
+from tests.web_client import local_client
+from web.app import app
+from web.item_page import TABS
+
+SERIAL = "SN-4080-FE-00137"
+
+
+@pytest.fixture
+def browser(monkeypatch, tmp_path):
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "items.db"))
+    return local_client(app, follow_redirects=False)
+
+
+@pytest.fixture
+def store(browser, tmp_path):
+    return InventoryStore(tmp_path / "items.db")
+
+
+def _text(response) -> str:
+    """What a person reads: the page without its markup."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", response.text)).split())
+
+
+def _token(page) -> str:
+    return re.search(r'name="form_token" value="([0-9a-f]+)"', page.text)[1]
+
+
+def _press(browser, path, **fields):
+    """Send a form the way a browser does, which names its encoding even when it has no fields."""
+    encoded = {"Content-Type": "application/x-www-form-urlencoded"}
+    return browser.post(path, data=fields, headers=encoded)
+
+
+def _follow(browser, response):
+    assert response.status_code == 303, response.text[:400]
+    return browser.get(response.headers["location"].partition("#")[0])
+
+
+def _add(store, title="RTX 4080", *, paid=None, **fields):
+    """Add an item with what the test needs. ``paid`` is everything it cost."""
+    cost = {} if paid is None else {"price": paid, "all_in": "yes"}
+    item = parse_new_item({"title": title, **cost, **fields}, now=store.now())
+    return add_item(store, item).inventory_id
+
+
+# Adding an item
+
+
+def test_a_title_is_enough_to_add_an_item_and_nothing_else_is_made_up(browser, store):
+    page = browser.get("/inventory/new")
+    answer = browser.post("/inventory/new", data={"title": "360mm AIO cooler"})
+
+    assert "Only a title is required." in page.text
+    assert answer.headers["location"].startswith("/inventory/Q0001/details?message=")
+    assert "Q0001 added. Still unknown: purchase price, purchase tax, inbound shipping." in _text(
+        _follow(browser, answer)
+    )
+    record = store.get("Q0001")
+    assert (record.title, record.source, record.acquired_at) == ("360mm AIO cooler", None, None)
+    assert record.acquisition_cost_cents is None
+    overview = _text(browser.get("/inventory/Q0001"))
+    assert "You paid Unknown Add the price to see any profit" in overview
+    assert "USD 0.00" not in overview
+
+
+def test_blank_tax_and_shipping_stay_unknown_unless_the_price_is_everything_paid(browser, store):
+    browser.post("/inventory/new", data={"title": "Ryzen 7 7700X", "price": "165"})
+    browser.post("/inventory/new", data={"title": "RTX 4080", "price": "560", "all_in": "yes"})
+    browser.post(
+        "/inventory/new",
+        data={"title": "T700 4TB", "price": "310", "tax": "24.80", "shipping": "0"},
+    )
+
+    assert store.get("Q0001").cost_basis.missing == ("purchase tax", "inbound shipping")
+    assert store.get("Q0002").cost_basis.complete
+    assert store.get("Q0003").cost_basis.recorded == Decimal("334.80")
+    listing = _text(browser.get("/inventory"))
+    assert "USD 165.00 Purchase tax, inbound shipping unknown" in listing
+    assert "USD 334.80" in listing
+
+
+def test_a_double_click_adds_one_item(browser, store):
+    fields = {"title": "Ryzen 7 7700X", "form_token": _token(browser.get("/inventory/new"))}
+    first = browser.post("/inventory/new", data=fields)
+    second = browser.post("/inventory/new", data=fields)
+
+    assert first.headers["location"] == second.headers["location"]
+    assert [record.inventory_id for record in store.list()] == ["Q0001"]
+
+    # A form opened again is a new form, so the same title can be added on purpose.
+    fields["form_token"] = _token(browser.get("/inventory/new"))
+    assert "/inventory/Q0002/" in browser.post("/inventory/new", data=fields).headers["location"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        ({"title": " ", "price": "20"}, "Title is required."),
+        ({"title": "CPU", "price": "twenty"}, "must be a dollar amount"),
+        ({"title": "CPU", "price": "20", "tax": "1", "all_in": "yes"}, "everything you paid"),
+        ({"title": "CPU", "acquired_on": "2099-01-01"}, "future"),
+        ({"title": "CPU", "category": "spaceship"}, "category"),
+    ],
+)
+def test_a_mistake_keeps_what_was_typed_and_stores_nothing(browser, store, fields, problem):
+    page = browser.post("/inventory/new", data={**fields, "notes": "from the garage"})
+
+    assert page.status_code == 400
+    assert 'class="notice error" role="alert"' in page.text
+    assert problem.casefold() in _text(page).casefold()
+    assert "from the garage" in page.text
+    assert store.list() == []
+
+
+def test_another_one_copies_the_product_but_not_the_unit(browser, store):
+    first = _add(store, "RTX 4080 Founders Edition", source="Facebook", acquired_on="2026-11-02")
+    ItemDetailsRepository(store).save(
+        first,
+        parse_details(
+            {
+                "category": "gpu",
+                "brand": "NVIDIA",
+                "model": "GeForce RTX 4080",
+                "attr:memory_gb": "16 GB",
+                "attr:stress_tested": "yes",
+                "condition": "used_tested",
+                "condition_notes": "Scratch on the backplate",
+                "included:Original box": "on",
+                "warranty_status": "active",
+            }
+        ),
+    )
+
+    form = browser.get(f"/inventory/new?like={first}")
+    assert "Another one of Q0001." in form.text
+    assert '<option value="gpu" selected>' in form.text
+    assert '<option value="used_tested" selected>' not in form.text
+    assert "Scratch on the backplate" not in form.text
+
+    browser.post("/inventory/new", data={"title": "RTX 4080 FE", "category": "gpu", "like": first})
+    copy = ItemDetailsRepository(store).get("Q0002")
+    assert (copy.brand, copy.model) == ("NVIDIA", "GeForce RTX 4080")
+    assert set(copy.attributes) == {"memory_gb"}
+    assert (copy.condition, copy.condition_notes, copy.included) == (None, "", ())
+    assert copy.warranty_status is None
+    # Another category means another product, so nothing is copied.
+    browser.post("/inventory/new", data={"title": "Case", "category": "case", "like": first})
+    assert ItemDetailsRepository(store).get("Q0003").brand == ""
+
+
+def test_buying_a_prospect_moves_its_research_and_can_happen_once(browser, store):
+    prospect = Prospects(store).create(
+        {
+            "source": "facebook-marketplace",
+            "title": "RTX 4080, box included",
+            "category": "electronics",
+            "condition": "unknown",
+            "base_price": "600",
+            "currency": "USD",
+        }
+    )
+    Comparables(store).add(
+        prospect.prospect_id,
+        parse_comparable(
+            {
+                "evidence_type": "sold",
+                "price": "775",
+                "event_date": "2026-12-01",
+                "observed_date": "2026-12-02",
+                "source": "eBay",
+            },
+            today=date(2026, 12, 22),
+        ),
+    )
+
+    fields = {"title": "RTX 4080", "price": "560", "prospect": prospect.prospect_id}
+    assert browser.post("/inventory/new", data=fields).status_code == 303
+    again = browser.post("/inventory/new", data=fields)
+
+    moved = Comparables(store).list("Q0001")
+    assert [row.comparable().price.amount for row in moved] == [Decimal("775.00")]
+    assert Prospects(store).get(prospect.prospect_id).status == "bought"
+    assert again.status_code == 400
+    assert [record.inventory_id for record in store.list()] == ["Q0001"]
+
+
+# The list
+
+
+def test_the_list_filters_and_sorts_by_what_is_recorded(browser, store):
+    _add(store, "Card", paid="560", acquired_on="2026-11-02")
+    _add(store, "Chip", paid="165", acquired_on="2026-12-12")
+    _add(store, "Cooler")
+    details = ItemDetailsRepository(store)
+    details.save(
+        "Q0001",
+        parse_details({"category": "gpu", "model": "GeForce RTX 4080", "part_number": "900-1G136"}),
+    )
+    details.save("Q0002", parse_details({"category": "cpu", "condition": "used_tested"}))
+
+    def shown(query=""):
+        page = browser.get(f"/inventory{query}")
+        assert page.status_code == 200
+        return re.findall(r'class="q-chip">(Q\d+)<', page.text)
+
+    assert shown() == ["Q0002", "Q0001", "Q0003"]
+    assert shown("?kind=gpu") == ["Q0001"]
+    assert shown("?search=rtx%204080") == ["Q0001"]
+    assert shown("?search=900-1g136") == ["Q0001"]
+    assert shown("?search=q0003") == ["Q0003"]
+    # Unknown amounts and dates come last in both directions.
+    assert shown("?sort=cost_asc") == ["Q0002", "Q0001", "Q0003"]
+    assert shown("?sort=cost_desc") == ["Q0001", "Q0002", "Q0003"]
+    assert shown("?sort=age_desc") == ["Q0001", "Q0002", "Q0003"]
+    assert shown("?sort=nonsense") == ["Q0002", "Q0001", "Q0003"]
+    nothing = browser.get("/inventory?status=sold")
+    assert "No item matches these filters" in nothing.text
+    assert "Your inventory is empty" not in nothing.text
+
+
+def test_an_empty_inventory_points_at_the_first_step(browser):
+    page = browser.get("/inventory")
+
+    assert "Your inventory is empty" in page.text
+    assert 'href="/inventory/new">Add an item</a>' in page.text
+    assert 'class="filters"' not in page.text
+
+
+# One item
+
+
+@pytest.mark.parametrize(
+    "tab", [tab for tab in TABS if tab.key in {"overview", "details", "costs", "history"}]
+)
+def test_each_tab_opens_marks_itself_and_answers_404_for_a_missing_item(browser, store, tab):
+    _add(store)
+    page = browser.get(f"/inventory/Q0001{tab.path}")
+
+    assert page.status_code == 200
+    assert f'href="/inventory/Q0001{tab.path}" aria-current="page">{tab.label}</a>' in page.text
+    assert page.text.count("<h1") == 1
+    assert browser.get(f"/inventory/Q0099{tab.path}").status_code == 404
+
+
+def test_the_overview_answers_the_four_questions_and_names_the_next_step(browser, store):
+    _add(store, "RTX 4080", source="Facebook", paid="560", acquired_on="2026-11-02")
+
+    fresh = _text(browser.get("/inventory/Q0001"))
+    assert "You paid USD 560.00 Everything recorded so far" in fresh
+    assert "It is worth Not researched" in fresh
+    assert "You ask No price yet" in fresh
+    assert "You would earn Not known yet Needs an asking price" in fresh
+    assert "Say what it is and what condition it is in." in fresh
+    assert "Bought from Facebook" in fresh
+
+    MarketplaceListings(store).start(
+        "Q0001", platform="facebook", asking_price="700", listed_on="2026-12-01"
+    )
+    listed = _text(browser.get("/inventory/Q0001"))
+    assert "You ask USD 700.00 On Facebook Marketplace" in listed
+    assert "Listed on Facebook Marketplace for USD 700.00" in listed
+    assert "Not known yet Needs selling fees" in listed
+
+
+def test_editing_keeps_unknown_facts_unknown_and_writes_history(browser, store):
+    _add(store, "RTX 4080", notes="first")
+    page = browser.get("/inventory/Q0001/edit")
+    assert 'value="RTX 4080"' in page.text
+
+    answer = browser.post(
+        "/inventory/Q0001/edit",
+        data={"title": "RTX 4080 FE", "source": "", "acquired_at": "", "notes": "first"},
+    )
+    assert "Changes saved." in _follow(browser, answer).text
+    record = store.get("Q0001")
+    assert (record.title, record.source, record.acquired_at) == ("RTX 4080 FE", None, None)
+    assert record.quantity == 1
+
+    browser.post("/inventory/Q0001/edit", data={"title": "RTX 4080 FE", "source": "Facebook"})
+    assert store.get("Q0001").source == "Facebook"
+    assert store.get("Q0001").notes == "first", "a field that was not sent is left alone"
+
+    refused = browser.post("/inventory/Q0001/edit", data={"title": "New name", "source": ""})
+    assert refused.status_code == 400
+    assert 'value="New name"' in refused.text
+    assert store.get("Q0001").title == "RTX 4080 FE"
+    history = _text(browser.get("/inventory/Q0001/history"))
+    assert "Title : RTX 4080 RTX 4080 FE" in history or "Title RTX 4080 RTX 4080 FE" in history
+
+
+def test_an_edit_can_be_undone_once_from_the_history(browser, store):
+    _add(store, "RTX 4080")
+    store.update("Q0001", title="RTX 4070")
+    event = ItemHistory(store).list("Q0001")[0]
+    page = browser.get("/inventory/Q0001/history")
+    action = f'action="/inventory/Q0001/history/{event.event_id}/undo"'
+    assert page.text.count(action) == 1
+
+    undone = _follow(browser, _press(browser, f"/inventory/Q0001/history/{event.event_id}/undo"))
+    assert store.get("Q0001").title == "RTX 4080"
+    assert action not in undone.text
+    assert ">Undone</span>" in undone.text
+
+    again = _follow(browser, _press(browser, f"/inventory/Q0001/history/{event.event_id}/undo"))
+    assert 'class="notice error"' in again.text
+    assert store.get("Q0001").title == "RTX 4080"
+    unknown = _follow(browser, _press(browser, "/inventory/Q0001/history/999/undo"))
+    assert 'class="notice error"' in unknown.text
+
+
+def test_putting_an_item_away_and_bringing_it_back(browser, store):
+    _add(store, "Dead drive", paid="40", acquired_on="2026-11-02")
+    refused = _follow(browser, browser.post("/inventory/Q0001/archive", data={"reason": ""}))
+    assert 'class="notice error"' in refused.text
+    assert store.get("Q0001").status == "acquired"
+
+    fields = {"reason": "disposed", "note": "No longer detected"}
+    away = _follow(browser, browser.post("/inventory/Q0001/archive", data=fields))
+    assert "Q0001 archived." in away.text
+    assert "You lost USD 40.00 What it had cost" in _text(away)
+    assert "Take it out of stock without selling it" not in away.text
+
+    back = _follow(browser, _press(browser, "/inventory/Q0001/bring-back"))
+    assert "Q0001 is back in stock." in back.text
+    assert store.get("Q0001").status == "acquired"
+
+
+# Details and serial numbers
+
+
+@pytest.mark.parametrize("spec", CATEGORIES, ids=lambda spec: spec.key)
+def test_every_category_asks_its_own_questions(browser, store, spec):
+    _add(store)
+    page = browser.get(f"/inventory/Q0001/details?category={spec.key}")
+
+    assert page.status_code == 200
+    assert f'<input type="hidden" name="category" value="{spec.key}">' in page.text
+    for attribute in spec.attributes:
+        assert f'name="attr:{attribute.key}"' in page.text
+    for accessory in spec.accessories:
+        assert html.escape(accessory, quote=False).replace("'", "&#39;") in page.text
+    ids = re.findall(r'\sid="([^"]+)"', page.text)
+    assert len(ids) == len(set(ids)), "every id has to be unique"
+    assert set(re.findall(r'<label for="([^"]+)"', page.text)) <= set(ids)
+    # Looking at another category's questions saves nothing.
+    assert ItemDetailsRepository(store).get("Q0001") is None
+
+
+def test_details_are_saved_shown_and_corrected(browser, store):
+    _add(store, "RTX 4080")
+    fields = {
+        "category": "gpu",
+        "brand": "NVIDIA",
+        "model": "GeForce RTX 4080",
+        "attr:memory_gb": "16",
+        "condition": "used_tested",
+        "cosmetic_grade": "good",
+        "condition_notes": "Light scratch on the backplate <b>",
+        "included:Original box": "on",
+        "missing": "Support bracket",
+        "warranty_status": "active",
+        "warranty_expires_on": "2099-01-01",
+    }
+    saved = _follow(browser, browser.post("/inventory/Q0001/details", data=fields))
+
+    text = _text(saved)
+    for shown in ("Details saved.", "Graphics card (GPU)", "16 GB", "Used, tested working"):
+        assert shown in text
+    assert "Light scratch on the backplate &lt;b&gt;" in saved.text
+    assert "Support bracket" in text
+    unchanged = browser.post("/inventory/Q0001/details", data=fields)
+    assert "Nothing was changed." in _follow(browser, unchanged).text
+
+    refused = browser.post(
+        "/inventory/Q0001/details", data={**fields, "attr:memory_gb": "sixteen", "brand": "ASUS"}
+    )
+    assert refused.status_code == 400
+    assert 'value="sixteen"' in refused.text and 'value="ASUS"' in refused.text
+    assert ItemDetailsRepository(store).get("Q0001").brand == "NVIDIA"
+
+
+def test_a_serial_number_is_shown_only_when_asked_and_never_put_in_an_address(browser, store):
+    _add(store)
+    saved = browser.post(
+        "/inventory/Q0001/serials", data={"serial_number": SERIAL, "label": "Card"}
+    )
+    assert SERIAL not in saved.headers["location"]
+    assert "00137" not in saved.headers["location"]
+    key = ItemDetailsRepository(store).serials("Q0001")[0].key
+
+    for path in ("", "/details", "/history", "/costs", "/listing"):
+        assert SERIAL not in browser.get(f"/inventory/Q0001{path}").text, path
+    for path in ("/inventory", "/exports/inventory.csv", f"/inventory?search={SERIAL[:6]}"):
+        assert SERIAL not in browser.get(path).text, path
+
+    shown = _press(browser, f"/inventory/Q0001/serials/{key}/show")
+    assert shown.status_code == 200
+    assert SERIAL in shown.text
+    assert shown.headers["cache-control"] == "no-store"
+    assert browser.get(f"/inventory/Q0001/serials/{key}/show").status_code == 405
+    # The key of one item's serial number does not open it through another item.
+    _add(store, "Other")
+    assert _press(browser, f"/inventory/Q0002/serials/{key}/show").status_code == 404
+
+    double = _follow(
+        browser, browser.post("/inventory/Q0001/serials", data={"serial_number": SERIAL})
+    )
+    assert "already recorded" in double.text and SERIAL not in double.text
+    assert _press(browser, f"/inventory/Q0001/serials/{key}/remove").status_code == 303
+    assert ItemDetailsRepository(store).serials("Q0001") == []
+
+
+def test_a_returned_unit_is_found_by_its_serial_number(browser, store):
+    _add(store, "Card")
+    _add(store, "Chip")
+    ItemDetailsRepository(store).add_serial("Q0002", SERIAL)
+
+    found = browser.post("/inventory/find-serial", data={"serial_number": SERIAL.lower()})
+    assert found.headers["location"].startswith("/inventory/Q0002/details?message=")
+    assert SERIAL.lower() not in found.headers["location"].lower()
+    ItemDetailsRepository(store).add_serial("Q0001", SERIAL)
+    both = _follow(browser, browser.post("/inventory/find-serial", data={"serial_number": SERIAL}))
+    assert "That serial number is recorded for Q0001, Q0002." in both.text
+    for nothing in ("other", ""):
+        answer = browser.post("/inventory/find-serial", data={"serial_number": nothing})
+        assert "No item has that serial number." in _follow(browser, answer).text
+
+
+# Costs
+
+
+def test_costs_add_up_on_the_receipt_and_say_what_is_missing(browser, store):
+    _add(store, "Ryzen 9 9950X", acquired_on="2026-12-01")
+    fields = {"price": "420.00", "tax": "33.60"}
+    page = _follow(browser, browser.post("/inventory/Q0001/costs", data=fields))
+    assert "Known so far USD 453.60" in _text(page)
+    assert "Still unknown: inbound shipping. Profit stays provisional until you enter it" in _text(
+        page
+    )
+
+    browser.post("/inventory/Q0001/costs", data={**fields, "shipping": "0"})
+    token = _token(browser.get("/inventory/Q0001/costs"))
+    repair = {
+        "category": "repair",
+        "amount": "18.25",
+        "incurred_on": "2026-12-03",
+        "note": "Straightened pins",
+        "form_token": token,
+    }
+    for _ in range(2):
+        added = browser.post("/inventory/Q0001/expenses", data=repair)
+        assert "added+as+E000001" in added.headers["location"]
+    browser.post(
+        "/inventory/Q0001/expenses",
+        data={"category": "seller_refund", "amount": "20", "incurred_on": "2026-12-04"},
+    )
+    text = _text(browser.get("/inventory/Q0001/costs"))
+    assert "Total USD 451.85" in text
+    assert "USD 18.25" in text and "USD -20.00" in text and "Straightened pins" in text
+
+    void = browser.post("/inventory/Q0001/expenses/E000001/void", data={"reason": "wrong item"})
+    assert "Total USD 433.60" in _text(_follow(browser, void))
+    assert "voided: wrong item" in _text(browser.get("/inventory/Q0001/costs"))
+    restored = _follow(browser, _press(browser, "/inventory/Q0001/expenses/E000001/restore"))
+    assert "Total USD 451.85" in _text(restored)
+
+
+def test_a_wrong_cost_is_explained_and_changes_nothing(browser, store):
+    _add(store, "Ryzen 9 9950X", paid="420")
+    bad_price = browser.post("/inventory/Q0001/costs", data={"price": "4,20", "all_in": "yes"})
+    assert bad_price.status_code == 400
+    assert 'value="4,20"' in bad_price.text
+    assert store.get("Q0001").acquisition_cost_cents == 42_000
+
+    bad_expense = browser.post(
+        "/inventory/Q0001/expenses",
+        data={"category": "repair", "amount": "-5", "incurred_on": "2026-12-03"},
+    )
+    assert bad_expense.status_code == 400
+    assert 'value="-5"' in bad_expense.text
+    assert CostLedger(store).list_expenses("Q0001") == []
+
+
+def test_an_expense_is_only_reached_through_its_own_item(browser, store):
+    _add(store, "Card")
+    _add(store, "Chip")
+    CostLedger(store).add_expense("Q0001", category="repair", amount="9", incurred_on="2026-12-03")
+
+    refused = _follow(browser, _press(browser, "/inventory/Q0002/expenses/E000001/void"))
+    assert 'class="notice error"' in refused.text
+    assert CostLedger(store).get_expense("E000001").voided_at is None

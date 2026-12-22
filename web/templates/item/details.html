@@ -1,0 +1,46 @@
+{% extends "item/frame.html" %}
+{% import "partials/forms.html" as f with context %}
+{% set page = '/inventory/' ~ record.inventory_id %}
+{% macro answer(attribute) %}{% set name = 'attr:' ~ attribute.key %}{% set value = values.get(name, '') %}{% set label = attribute.label ~ (' (' ~ attribute.unit ~ ')' if attribute.unit else '') %}
+{% if attribute.kind == 'choice' %}{{ f.choice('details', name, label, attribute.choices, value, 'Not recorded', attribute.hint) }}
+{% elif attribute.kind == 'yes_no' %}{{ f.choice('details', name, label, [('yes', 'Yes'), ('no', 'No')], value, 'Not recorded', attribute.hint) }}
+{% elif attribute.kind == 'capacity' %}{{ f.field('details', name, label, value, attribute.hint or 'Such as 512 GB or 2 TB', suggestions=attribute.suggestions) }}
+{% else %}{{ f.field('details', name, label, value, attribute.hint, {'integer': 'numeric', 'decimal': 'decimal'}.get(attribute.kind, 'text'), suggestions=attribute.suggestions) }}{% endif %}{% endmacro %}
+{% block item %}
+<div class="stack narrow">
+<form class="panel category-form" method="get" action="{{ page }}/details"><div class="field"><label for="kind">Category</label><select id="kind" name="category" aria-describedby="kind-hint">{% for entry in categories %}<option value="{{ entry.key }}"{% if entry.key == spec.key %} selected{% endif %}>{{ entry.label }}</option>{% endfor %}</select><p class="field-hint" id="kind-hint">Another category asks different questions. Nothing changes until you save.</p></div><button class="button secondary" type="submit">Show its questions</button></form>
+
+<form class="panel form" method="post" action="{{ page }}/details">
+<input type="hidden" name="category" value="{{ spec.key }}">
+<fieldset><legend>{{ spec.label }}</legend>
+<div class="field-row">{{ f.field('details', 'brand', 'Brand', values.get('brand', ''), maxlength=60) }}{{ f.field('details', 'model', 'Model', values.get('model', ''), maxlength=120) }}{{ f.field('details', 'part_number', 'Part number', values.get('part_number', ''), maxlength=60) }}</div>
+{% if spec.attributes %}<div class="field-row">{% for attribute in spec.attributes %}{{ answer(attribute) }}{% endfor %}</div>{% endif %}
+<p class="field-hint">Leave blank what you have not checked. Flipper never fills in a specification for you.</p>
+</fieldset>
+
+<fieldset><legend>Condition</legend>
+<div class="field-row">{{ f.choice('details', 'condition', 'Condition', conditions.items(), values.get('condition', ''), 'Not recorded') }}{{ f.choice('details', 'cosmetic_grade', 'How it looks', grades.items(), values.get('cosmetic_grade', ''), 'Not recorded') }}</div>
+{{ f.area('details', 'condition_notes', 'What a buyer should know', values.get('condition_notes', ''), 'Scratches, bent pins, noise, what you tested and how. This goes into the listing text.', maxlength=2000) }}
+{% if spec.checks %}<details><summary>What to check on this kind of item</summary><ul class="checklist">{% for entry in spec.checks %}<li>{{ entry }}</li>{% endfor %}</ul></details>{% endif %}
+</fieldset>
+
+<fieldset><legend>What comes with it</legend>
+{% if spec.accessories %}<div class="check-grid">{% for name in spec.accessories %}{{ f.check('details', 'included:' ~ name, name, values.get('included:' ~ name) == 'on', value='on') }}{% endfor %}</div>{% endif %}
+<div class="field-row">{{ f.area('details', 'included_other', 'Also included', values.get('included_other', ''), 'One per line', rows=3) }}{{ f.area('details', 'missing', 'Missing', values.get('missing', ''), 'One per line. The listing text names these.', rows=3) }}</div>
+</fieldset>
+
+<fieldset><legend>Warranty</legend>
+<div class="field-row">{{ f.choice('details', 'warranty_status', 'Warranty', warranties.items(), values.get('warranty_status', ''), 'Not recorded') }}{{ f.field('details', 'warranty_expires_on', 'Ends on', values.get('warranty_expires_on', ''), kind='date') }}{{ f.choice('details', 'warranty_transferable', 'Moves to the next owner', [('yes', 'Yes'), ('no', 'No')], values.get('warranty_transferable', ''), 'Not recorded') }}</div>
+{{ f.area('details', 'warranty_note', 'Warranty note', values.get('warranty_note', ''), maxlength=500, rows=2) }}
+</fieldset>
+<div class="form-actions"><button type="submit">Save details</button><a class="button secondary" href="{{ page }}">Cancel</a></div>
+</form>
+
+<section class="panel" id="serials" aria-labelledby="serials-title">
+<h2 id="serials-title">Serial numbers</h2>
+<p class="muted">Kept in your own database to prove which unit you sold. They stay hidden here, and never appear in listing texts, history, reports, or exports.</p>
+{% if serials %}<ul class="serials">{% for serial in serials %}<li><div><code>{% if shown_key == serial.key %}{{ shown_number }}{% else %}{{ serial.masked }}{% endif %}</code>{% if serial.label %} <span class="muted">{{ serial.label }}</span>{% endif %}</div><div class="card-actions">{% if shown_key == serial.key %}<a class="button secondary small" href="{{ page }}/details#serials">Hide</a>{% else %}<form method="post" action="{{ page }}/serials/{{ serial.key }}/show#serials"><button class="button secondary small" type="submit">Show</button></form>{% endif %}<form method="post" action="{{ page }}/serials/{{ serial.key }}/remove"><button class="button secondary small" type="submit">Remove</button></form></div></li>{% endfor %}</ul>{% endif %}
+<form class="form" method="post" action="{{ page }}/serials">{{ f.token() }}<div class="field-row">{{ f.field('serial', 'serial_number', 'Serial number', hint=spec.serial_hint, maxlength=100, required=true) }}{{ f.field('serial', 'label', 'What it belongs to', placeholder='Drive 1', maxlength=60, optional=true) }}</div><div class="form-actions"><button class="button secondary" type="submit">Save serial number</button></div></form>
+</section>
+</div>
+{% endblock %}
