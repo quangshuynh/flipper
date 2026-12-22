@@ -259,7 +259,9 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     assert "provisional profit: at most USD " in output
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(database))
     client = local_client(app)
-    assert "Baseline valuation" in client.get(f"/inventory/{item.inventory_id}").text
+    overview = client.get(f"/inventory/{item.inventory_id}").text
+    assert "Baseline valuation" in overview
+    assert re.search(r"<dt>Estimated on</dt><dd>\d{4}-\d\d-\d\d \d\d:\d\d UTC</dd>", overview)
     detail = client.get(f"/sales/{sale.sale_id}").text
     assert "Estimate vs actual" in detail
     assert "incomplete" in detail
