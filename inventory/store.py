@@ -577,6 +577,10 @@ class InventoryStore:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
+        # What is removed, such as a serial number, is overwritten too. It would otherwise stay
+        # readable in the database file and in every later backup. This has to hold for every write,
+        # because SQLite also leaves a copy of a row behind when it moves the row to another page.
+        connection.execute("PRAGMA secure_delete = ON")
         return connection
 
     def initialize(self) -> None:

@@ -432,11 +432,11 @@ class ItemDetailsRepository:
             return _serial_row(connection, item, serial_key)["serial_number"]
 
     def remove_serial(self, inventory_id: str, serial_key: int) -> None:
-        """Erase one serial number. It cannot be restored, because history does not have it."""
+        """Erase one serial number. It cannot be restored, because history does not have it.
+
+        The store overwrites what it deletes, so no later backup has it either.
+        """
         with self._store.transaction() as connection:
-            # Overwrite the bytes too. They would otherwise stay readable in the database file and
-            # in every later backup.
-            connection.execute("PRAGMA secure_delete = ON")
             item = self._store.item_row(connection, inventory_id)
             row = _serial_row(connection, item, serial_key)
             connection.execute(

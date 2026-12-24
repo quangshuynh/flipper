@@ -78,6 +78,11 @@ else that you record:
   unless you tick **Include serial numbers**.
 - A [backup](../operations/backup-boundary.md) contains it, because a backup is a complete copy.
   Keep backups private.
+- **Remove** erases it from your records, and nothing brings it back. The backups that you make from
+  then on do not have it any more. A backup from before still has it, and so does an export for
+  which you ticked **Include serial numbers**. Delete those if the number has to be gone. As with
+  everything that is deleted on a computer, special tools may find traces until the disk uses the
+  space again.
 
 An item can have several serial numbers, such as the two modules of a memory kit. Say what each one
 belongs to.

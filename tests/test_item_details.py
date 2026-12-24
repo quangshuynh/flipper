@@ -557,6 +557,23 @@ def test_a_serial_number_stays_in_its_table(store, repository):
     assert all((event.changes, event.subject_id) == ({}, None) for event in recorded)
 
 
+def test_removed_serial_numbers_leave_nothing_behind(tmp_path):
+    """SQLite moves rows to other pages while a table grows, and would leave copies behind."""
+    store = InventoryStore(tmp_path / "records" / "inventory.db", reuse_schema_check=True)
+    store.add(title="Lot", source="Shop", acquired_at="2026-11-01", acquisition_cost="150.00")
+    repository = ItemDetailsRepository(store)
+    numbers = [f"SNX{number:04d}ZT{number * 7919:09d}" for number in range(100)]
+    records = [repository.add_serial("Q0001", number) for number in numbers]
+    assert all(number.encode() in store.path.read_bytes() for number in numbers)
+
+    for record in records:
+        repository.remove_serial("Q0001", record.key)
+
+    assert list(store.path.parent.iterdir()) == [store.path], "no journal stays either"
+    left = store.path.read_bytes()
+    assert [number for number in numbers if number.encode() in left] == []
+
+
 def test_no_error_repeats_the_serial_number(store, repository):
     repository.add_serial("Q0001", SERIAL)
     before = rows(store)
