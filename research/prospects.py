@@ -56,7 +56,9 @@ PROSPECT_NOTE_MAX = 2_000
 PROSPECT_SOURCES: dict[str, str] = {
     SourceIdentity.FACEBOOK_MARKETPLACE.value: "Facebook Marketplace",
     SourceIdentity.EBAY.value: "eBay",
+    SourceIdentity.HARDWARESWAP.value: "r/hardwareswap",
     SourceIdentity.MERCARI.value: "Mercari",
+    SourceIdentity.SWAPPA.value: "Swappa",
     SourceIdentity.CRAIGSLIST.value: "Craigslist",
     SourceIdentity.LOCAL.value: "Local seller",
     SourceIdentity.ESTATE_SALE.value: "Estate sale",

@@ -459,6 +459,13 @@ def test_the_deal_views_get_the_observed_price(prospects, comparables):
         "Facebook Marketplace",
         SourceIdentity.FACEBOOK_MARKETPLACE,
     )
+    for name, identity in (
+        ("r/hardwareswap", SourceIdentity.HARDWARESWAP),
+        ("Swappa", SourceIdentity.SWAPPA),
+        ("A shop in town", SourceIdentity.OTHER),
+    ):
+        named = comparables.add("P0001", sold(source=name)).comparable()
+        assert (named.source, named.source_identity) == (name, identity)
     unnamed = comparables.add("P0001", sold(source="")).comparable()
     assert (unnamed.source, unnamed.source_identity) == (
         "Marketplace not recorded",

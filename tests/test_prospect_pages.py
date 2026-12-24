@@ -510,6 +510,17 @@ def test_buying_one_asks_what_was_paid_and_takes_the_research_along(browser, sto
     assert plan.selling.seller_shipping_cents == 18_00
 
 
+@pytest.mark.parametrize(
+    ("source", "name"), [("hardwareswap", "r/hardwareswap"), ("swappa", "Swappa")]
+)
+def test_the_marketplaces_for_hardware_can_be_chosen(browser, source, name):
+    offered = browser.get("/deals/opportunities/new").text
+    assert f'<option value="{source}">{name}</option>' in offered
+    page = _watch(browser, source=source)
+    assert f"Found on {name}" in _text(browser.get(page))
+    assert f'value="{name}"' in browser.get("/inventory/new?prospect=P0001").text
+
+
 def test_planned_buying_costs_are_named_and_never_copied(browser, store):
     page = _watch(browser)
     trip = {

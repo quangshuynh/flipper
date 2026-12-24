@@ -90,6 +90,7 @@ _COUNTS = {
 _STARTS_AT_ZERO = ("travel_cost", "other_acquisition_cost", "other_selling_cost")
 _PRIVATE_SELLERS = (
     SourceIdentity.FACEBOOK_MARKETPLACE.value,
+    SourceIdentity.HARDWARESWAP.value,
     SourceIdentity.CRAIGSLIST.value,
     SourceIdentity.LOCAL.value,
 )

@@ -94,6 +94,16 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "name"), [("hardwareswap", "r/hardwareswap"), ("swappa", "Swappa")]
+)
+def test_a_find_among_enthusiasts_keeps_where_it_was_found(flipper, source, name):
+    added = flipper(f'prospects add --title "RTX 3080" --source {source} --asking-price 300')
+    assert f"| {name} |" in added
+    flipper("prospects buy P0001 --cost 300")
+    assert flipper.store.get("Q0001").source == name
+
+
 def test_the_help_says_that_a_lot_is_priced_as_a_whole(flipper):
     _, output, _ = flipper.run("comparables add --help")
     assert "what a buyer paid, for a lot the price of the whole lot" in " ".join(output.split())

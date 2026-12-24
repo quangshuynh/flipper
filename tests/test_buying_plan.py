@@ -323,7 +323,15 @@ def test_a_new_plan_starts_with_visible_zeros_and_names_the_rest(store):
 
 @pytest.mark.parametrize(
     ("source", "tax"),
-    [("facebook-marketplace", "0.00"), ("craigslist", "0.00"), ("mercari", ""), ("other", "")],
+    [
+        ("facebook-marketplace", "0.00"),
+        ("craigslist", "0.00"),
+        ("hardwareswap", "0.00"),
+        ("local", "0.00"),
+        ("mercari", ""),
+        ("swappa", ""),
+        ("other", ""),
+    ],
 )
 def test_private_sellers_are_expected_to_charge_no_tax(store, source, tax):
     plan = BuyingPlans(store).get(_prospect(store, source=source))

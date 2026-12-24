@@ -50,8 +50,10 @@ Stable category slugs are separate from display labels:
 | `gift-cards-coupons` | Gift Cards & Coupons |
 | `specialty-services` | Specialty Services |
 
-Named sources are eBay, Facebook Marketplace, Mercari, Craigslist, estate sale, local seller, and
-somewhere else. They only say where you found something.
+Named sources are eBay, Facebook Marketplace, r/hardwareswap, Mercari, Swappa, Craigslist, estate
+sale, local seller, and somewhere else. They say where you found something, and with private sellers
+the tax of a [possible purchase](../guides/possible-purchases.md#what-is-unknown-stays-unknown)
+starts at zero.
 
 ## Exact expected economics
 

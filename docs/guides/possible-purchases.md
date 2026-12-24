@@ -69,8 +69,9 @@ amount, which helps before you make an offer.
 A blank field is unknown, and 0 is a known zero. As long as something is missing, there is no limit,
 and Flipper names what it still needs. A few fields start with a zero that you can see and change:
 the trip, other buying costs, and other selling costs, and also the tax for something found on
-Facebook Marketplace, on Craigslist, or with a local seller. The fees and what you want to earn are
-taken over from the last possible purchase that you planned, and the page says from which one.
+Facebook Marketplace, on r/hardwareswap, on Craigslist, or with a local seller. The fees and what
+you want to earn are taken over from the last possible purchase that you planned, and the page says
+from which one.
 
 **Tax at the asking price** is an amount. If you pay less than the seller asks, the tax falls with
 the price, so the limit counts it as a share of the price.

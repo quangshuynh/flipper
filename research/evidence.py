@@ -177,8 +177,9 @@ class ComparableRecord(ComparableInput):
 
 def _source_identity(marketplace: str) -> SourceIdentity:
     """Recognize a typed name such as "Facebook Marketplace"; anything else is another source."""
+    name = marketplace.casefold().removeprefix("r/")  # the name of a community on Reddit
     try:
-        return SourceIdentity("-".join(marketplace.casefold().split()))
+        return SourceIdentity("-".join(name.split()))
     except ValueError:
         return SourceIdentity.OTHER
 
