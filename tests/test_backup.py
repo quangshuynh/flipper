@@ -27,6 +27,7 @@ from backup.service import (
     verify_restored,
 )
 from inventory.attachments import AttachmentService
+from inventory.profile import mark_as_demo
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
 from tests.schema_helpers import database_at_version
 
@@ -548,6 +549,88 @@ def test_backup_output_inside_source_tree_is_refused(source, tmp_path, inside):
     with pytest.raises(BackupError, match="must be outside"):
         create_backup(source.database, tmp_path / inside)
     assert not (tmp_path / "data" / "attachments" / "deeper").exists()
+
+
+# A demo keeps its backups to itself
+
+
+@pytest.fixture
+def demo(tmp_path):
+    """An empty demo, in a folder of its own like every demo."""
+    store = InventoryStore(tmp_path / "demo" / "inventory.db")
+    store.initialize()
+    with store.transaction() as connection:
+        mark_as_demo(connection)
+    return store.path
+
+
+def test_a_backup_says_whether_its_records_are_examples(source, demo, tmp_path):
+    real = create_backup(source.database, tmp_path / "backups", name="real")
+    example = create_backup(demo, tmp_path / "backups", name="demo")
+
+    assert real.manifest["demonstration_data"] is False
+    assert example.manifest["demonstration_data"] is True
+    assert not service.is_demo_backup(real.path, real.manifest)
+    assert service.is_demo_backup(example.path, example.manifest)
+    assert verify_backup(real.path).ok and verify_backup(example.path).ok
+
+
+@pytest.mark.parametrize("said", [False, "yes", None])
+def test_a_backup_that_says_the_wrong_thing_about_its_records_is_invalid(demo, tmp_path, said):
+    made = create_backup(demo, tmp_path / "backups").path
+    reseal(made, demonstration_data=said)
+    assert "demonstration_data" in "; ".join(verify_backup(made).problems)
+    with pytest.raises(RestoreError, match="demonstration_data"):
+        restore_backup(made, tmp_path / "restored")
+
+
+def test_a_backup_from_before_manifests_said_so_is_asked_itself(source, demo, tmp_path):
+    for database, expected in ((source.database, False), (demo, True)):
+        made = create_backup(database, tmp_path / "backups", name=database.parent.name).path
+        manifest = json.loads((made / "manifest.json").read_text())
+        del manifest["demonstration_data"]
+        write_manifest(made, manifest, seal=True)
+        assert verify_backup(made).ok
+        assert service.is_demo_backup(made, manifest) is expected
+
+
+def test_only_a_demo_keeps_backups_in_its_own_folder(source, demo, tmp_path):
+    folder = service.demo_backup_dir(demo)
+    assert folder == tmp_path / "demo" / "backups"
+    assert verify_backup(create_backup(demo, folder).path).ok
+    for elsewhere in ("demo", "demo/more", "demo/backups/deeper", "demo/attachments"):
+        with pytest.raises(BackupError, match="must be outside"):
+            create_backup(demo, tmp_path / elsewhere)
+
+    assert service.demo_backup_dir(source.database) is None
+    with pytest.raises(BackupError, match="must be outside"):
+        create_backup(source.database, source.data_dir / "backups")
+
+
+def test_asking_whether_a_database_is_a_demo_changes_nothing(tmp_path, monkeypatch):
+    """The page about backups asks, and it still has to help when the database is damaged."""
+    old = database_at_version(tmp_path / "old" / "inventory.db", 15, monkeypatch)
+    damaged = tmp_path / "damaged.db"
+    damaged.write_bytes(b"not a database, but as long as the header of one would be" * 20)
+    before = tree_digest(tmp_path)
+    for database in (old, damaged, tmp_path / "missing" / "inventory.db"):
+        assert service.demo_backup_dir(database) is None
+    assert tree_digest(tmp_path) == before
+
+
+def test_restoring_a_demo_says_that_the_records_are_examples(source, demo, tmp_path, capsys):
+    said = {}
+    for database in (source.database, demo):
+        made = create_backup(database, tmp_path / "backups", name=database.parent.name).path
+        target = tmp_path / f"{database.parent.name} restored"
+        assert cli.main(["backup", "restore", str(made), "--destination", str(target)]) == 0
+        said[database] = capsys.readouterr().out
+
+    assert "example" not in said[source.database]
+    assert "point FLIPPER_DATA_DIR at this directory" in said[source.database]
+    # Nobody is told to run Flipper on invented records.
+    assert "These are the example records of a demo, not your own." in said[demo]
+    assert "FLIPPER_DATA_DIR" not in said[demo]
 
 
 def test_missing_source_is_not_created(tmp_path):

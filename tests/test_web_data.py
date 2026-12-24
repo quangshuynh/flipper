@@ -24,6 +24,7 @@ from backup import service
 from backup.portable import verify_export
 from backup.service import verify_backup
 from inventory.attachments import AttachmentService
+from inventory.profile import mark_as_demo
 from inventory.store import InventoryStore
 from reports.records_check import RecordsBusyError
 from sales.recording import ManualSales, SaleFacts, SellingCosts
@@ -400,6 +401,57 @@ def test_anything_else_in_the_folder_is_ignored(browser, backups):
     assert page.status_code == 200
     assert _listed(page) == [real.name]
     assert "older one" not in _text(page)
+
+
+# A demo
+
+
+@pytest.fixture
+def demo(browser, tmp_path, monkeypatch):
+    """A demo beside the real records, opened with the owner's own settings for everything else."""
+    store = InventoryStore(tmp_path / "data" / "demo" / "inventory.db")
+    store.initialize()
+    with store.transaction() as connection:
+        mark_as_demo(connection)
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(store.path))
+    monkeypatch.setenv("FLIPPER_BACKUP_DIR", str(tmp_path / "backups"))
+    return store.path.parent
+
+
+def test_a_demo_keeps_its_backups_in_its_own_folder(browser, demo, backups):
+    mine = _put_backup(backups, NOW - timedelta(days=3))
+
+    page = _follow(browser, _back_up(browser))
+
+    assert _names(demo / "backups") == [NAME] and _names(backups) == [mine.name]
+    assert _listed(page) == [NAME]
+    text = _text(page)
+    assert f"{demo / 'backups'} This folder belongs to the demo and is deleted with it." in text
+    # Neither of these would do the owner any good, and the second would replace real records.
+    assert "FLIPPER_BACKUP_DIR" not in text
+    assert "To switch to the restored records" not in text
+    assert "The restored records are examples too, so there is nothing to switch to." in text
+
+
+@pytest.mark.parametrize("said", [True, False])
+def test_a_backup_of_a_demo_is_never_taken_for_one_of_the_owners(
+    browser, demo, backups, monkeypatch, tmp_path, said
+):
+    """Somebody can move one there, and an earlier version put them there itself."""
+    made = service.create_backup(demo / "inventory.db", backups, name="of the demo").path
+    if not said:
+        manifest = json.loads((made / "manifest.json").read_text(encoding="utf-8"))
+        del manifest["demonstration_data"]
+        (made / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "data" / "inventory.db"))
+
+    page = browser.get("/settings/data")
+    assert "There is no backup yet." in _text(page) and _listed(page) == []
+
+    mine = _put_backup(backups, NOW - timedelta(days=40))
+    page = browser.get("/settings/data")
+    assert _listed(page) == [mine.name] and "of the demo" not in page.text
+    assert "The newest backup is 40 days old." in _text(page)
 
 
 @pytest.mark.parametrize(

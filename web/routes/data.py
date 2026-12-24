@@ -26,9 +26,12 @@ from backup.service import (
     BackupError,
     BackupResult,
     create_backup,
+    demo_backup_dir,
+    is_demo_backup,
     verify_backup,
 )
 from reports.records_check import Finding, RecordsBusyError, check_records
+from storage_config import StorageConfig
 from web.context import open_store, post_fields, redirect, render, storage, submitted_forms
 from web.item_page import explain
 
@@ -62,6 +65,7 @@ class Backup:
     path: Path
     created: datetime
     size: int
+    of_demo: bool
 
 
 def _read_backup(folder: Path) -> Backup | None:
@@ -76,18 +80,31 @@ def _read_backup(folder: Path) -> Backup | None:
         # Copied halfway, or emptied by hand. Only a full check reads the content.
         if (folder / DATABASE_FILENAME).stat().st_size != database_size:
             return None
+        of_demo = is_demo_backup(folder, manifest)
     except (KeyError, OSError, OverflowError, TypeError, ValueError):
         return None
-    return Backup(folder, created, size)
+    return Backup(folder, created, size, of_demo)
 
 
-def _backups_in(folder: Path) -> list[Backup]:
-    """Every backup in the folder, newest first. This reads manifests and hashes nothing."""
+def _backup_folder(settings: StorageConfig) -> tuple[Path, bool]:
+    """Where these records are backed up to, and whether they are the examples of a demo."""
+    folder = demo_backup_dir(settings.inventory_database)
+    return (settings.backup_dir, False) if folder is None else (folder, True)
+
+
+def _backups_in(folder: Path, *, of_demo: bool) -> list[Backup]:
+    """Every backup of such records in the folder, newest first. This hashes nothing.
+
+    A backup of a demo never stands among those of real records. Whoever took it for the newest
+    one would believe that their own records are safe.
+    """
     found = [
         backup
         for entry in folder.iterdir()
         # A dot in front marks a backup that is still being written, or never got finished.
-        if not entry.name.startswith(".") and (backup := _read_backup(entry)) is not None
+        if not entry.name.startswith(".")
+        and (backup := _read_backup(entry)) is not None
+        and backup.of_demo == of_demo
     ]
     return sorted(found, key=lambda backup: backup.created, reverse=True)
 
@@ -117,12 +134,12 @@ def _restore_command(backup: Backup, database: Path) -> str:
 
 
 def _page(request: Request, *, status_code: int = 200, **context):
-    """Show the page. It never opens the database, so it still helps when that is damaged."""
+    """Show the page. It needs nothing from the database, so it helps when that is damaged."""
     settings = storage()
-    folder = settings.backup_dir
+    folder, of_demo = _backup_folder(settings)
     backups, unreadable = [], ""
     try:
-        backups = _backups_in(folder)
+        backups = _backups_in(folder, of_demo=of_demo)
     except OSError as exc:
         # A missing folder on a drive that is there is simply waiting for its first backup.
         if not (isinstance(exc, FileNotFoundError) and Path(folder.anchor).exists()):
@@ -135,6 +152,7 @@ def _page(request: Request, *, status_code: int = 200, **context):
         section="settings",
         title="Your data",
         folder=folder,
+        of_demo=of_demo,
         unreadable=unreadable,
         newest=newest,
         days=age.days if newest else None,
@@ -182,10 +200,11 @@ def _back_up(request: Request, fields: Mapping[str, str]):
         if (earlier := submitted_forms.earlier(fields)) is not None:
             return earlier
         settings = storage()
+        folder, _of_demo = _backup_folder(settings)
         try:
-            made = _make_backup(settings.backup_dir, settings.attachment_root)
+            made = _make_backup(folder, settings.attachment_root)
         except (BackupError, OSError) as exc:
-            reason = _why(exc, settings.backup_dir)
+            reason = _why(exc, folder)
             return _page(request, error_message=f"No backup was made. {reason}", status_code=503)
         return submitted_forms.remember(fields, redirect("/settings/data", message=_stored(made)))
 

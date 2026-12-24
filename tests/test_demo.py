@@ -20,6 +20,7 @@ import pytest
 
 import main
 from backup.fingerprint import database_state
+from backup.service import create_backup
 from deals.outcomes import build_decision_outcome
 from demo import cli, pictures, server, service
 from demo.builder import build_records
@@ -528,6 +529,9 @@ def _link_folder(link: Path, target: Path) -> None:
         ("FLIPPER_ATTACHMENT_ROOT", "folder"),
         ("FLIPPER_ATTACHMENT_ROOT", "folder/files"),
         ("FLIPPER_ATTACHMENT_ROOT", "."),
+        ("FLIPPER_BACKUP_DIR", "folder"),
+        ("FLIPPER_BACKUP_DIR", "folder/backups"),
+        ("FLIPPER_BACKUP_DIR", "."),
     ],
 )
 def test_the_place_for_real_records_is_refused_even_while_it_is_empty(
@@ -545,7 +549,8 @@ def test_the_places_used_without_any_setting_are_refused(tmp_path, monkeypatch, 
         monkeypatch.setattr(service, "REPOSITORY_ROOT", tmp_path)
     else:
         monkeypatch.chdir(tmp_path)
-    for folder in (tmp_path, tmp_path / "data", tmp_path / "data" / "attachments"):
+    for place_of_records in (".", "data", "data/attachments", "backups"):
+        folder = tmp_path / place_of_records
         with pytest.raises(DemoError, match="is where Flipper keeps your real records"):
             create_demo(folder, today=TODAY)
     assert _contents(tmp_path) == {}
@@ -600,6 +605,80 @@ def test_an_existing_demo_is_replaced_only_on_request(tmp_path, quick):
     assert len(InventoryStore(demo.database).list()) == 2
     assert len(list(demo.attachments.iterdir())) == 1
     assert {path.name for path in tmp_path.iterdir()} == {"demo", "mine.png"}
+
+
+def test_the_backups_of_a_demo_are_deleted_together_with_it(tmp_path, quick):
+    demo = create_demo(tmp_path / "demo", today=TODAY)
+    for number in ("first", "second"):
+        made = create_backup(demo.database, demo.backups, name=number)
+        assert made.manifest["attachments"]["count"] == 1
+    before = _contents(tmp_path)
+    with pytest.raises(DemoError, match="add --replace"):
+        create_demo(demo.folder, today=TODAY)
+    assert _contents(tmp_path) == before
+
+    again = create_demo(demo.folder, today=TODAY, replace=True)
+
+    assert again.leftover is None
+    assert {path.name for path in tmp_path.iterdir()} == {"demo"}
+    assert {path.name for path in demo.folder.iterdir()} == {"inventory.db", "attachments"}
+
+
+def _a_real_backup(demo, tmp_path):
+    _real_database(tmp_path / "mine" / "inventory.db")
+    create_backup(tmp_path / "mine" / "inventory.db", tmp_path / "moved", name="mine")
+    (tmp_path / "moved" / "mine").rename(demo.backups / "mine")
+    return demo.backups / "mine"
+
+
+def _a_file_beside_the_backups(demo, tmp_path):
+    (demo.backups / "letter.txt").write_text("mine", encoding="utf-8")
+    return demo.backups / "letter.txt"
+
+
+def _a_file_in_a_backup(demo, tmp_path):
+    (demo.backups / "made" / "attachments" / "mine.png").write_bytes(b"mine")
+    return demo.backups / "made"
+
+
+def _a_changed_file_in_a_backup(demo, tmp_path):
+    [picture] = (demo.backups / "made" / "attachments").iterdir()
+    picture.write_bytes(b"mine")
+    return demo.backups / "made"
+
+
+def _a_link_to_backups_elsewhere(demo, tmp_path):
+    demo.backups.rename(tmp_path / "elsewhere")
+    _link_folder(demo.backups, tmp_path / "elsewhere")
+    return demo.backups
+
+
+def _a_link_to_files_elsewhere(demo, tmp_path):
+    (demo.backups / "made" / "attachments").rename(tmp_path / "elsewhere")
+    _link_folder(demo.backups / "made" / "attachments", tmp_path / "elsewhere")
+    return demo.backups / "made"
+
+
+@pytest.mark.parametrize(
+    "put",
+    [
+        _a_real_backup,
+        _a_file_beside_the_backups,
+        _a_file_in_a_backup,
+        _a_changed_file_in_a_backup,
+        _a_link_to_backups_elsewhere,
+        _a_link_to_files_elsewhere,
+    ],
+)
+def test_only_the_backups_of_a_demo_are_deleted_with_it(tmp_path, quick, put):
+    demo = create_demo(tmp_path / "demo", today=TODAY)
+    create_backup(demo.database, demo.backups, name="made")
+    stranger = put(demo, tmp_path)
+    before = _contents(tmp_path)
+    with pytest.raises(DemoError, match="does not belong to the demo, so nothing was") as refused:
+        create_demo(demo.folder, today=TODAY, replace=True)
+    assert str(stranger) in str(refused.value)
+    assert _contents(tmp_path) == before
 
 
 @pytest.mark.parametrize("existing", [False, True])

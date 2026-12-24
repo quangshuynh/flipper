@@ -82,6 +82,7 @@ flipper-backup-YYYYMMDD-HHMMSS/
 | `format`, `format_version` | `flipper-backup`, `1` |
 | `created_at` | UTC capture time |
 | `flipper_schema_version`, `schema_migrations` | Captured schema version and full migration list |
+| `demonstration_data` | `true` for the invented records of a [demo](../guides/demo.md), else `false`. Older backups lack it |
 | `database` | Filename, SHA-256, and size of the database file |
 | `logical_fingerprint` | Algorithm name and SHA-256 (see below) |
 | `table_row_counts` | Row count of every table |
@@ -109,7 +110,8 @@ The command resolves storage the same way as every other command (`--database`,
 `FLIPPER_INVENTORY_DB`, `FLIPPER_DATA_DIR`, attachment settings). It then:
 
 1. Refuses an output inside the database directory or the attachment directory. A backup should
-   never capture itself, and one disk failure should not destroy both copies.
+   never capture itself, and one disk failure should not destroy both copies. Only a demo keeps its
+   backups in its own directory, so that they never lie among yours.
 2. Opens the source **read-only** and takes a consistent snapshot through SQLite's online backup API
    in a single step. The snapshot is exactly one committed state. Concurrent readers are unaffected.
    A concurrent writer waits briefly for the read lock, and an uncommitted write is not captured.
@@ -142,6 +144,7 @@ never modifies the backup, because the database is opened read-only and immutabl
 - the database exists and its size and SHA-256 match;
 - SQLite `integrity_check` and `foreign_key_check` pass;
 - the schema version and `schema_migrations` match the manifest and are contiguous;
+- the database says the same as the manifest about whether its records are those of a demo;
 - every table's row count, the Q/S/C counters, and the logical fingerprint match;
 - the manifest's attachment list equals the database's attachment records, and every file exists
   with the recorded size and SHA-256;
@@ -205,7 +208,7 @@ Restore never overwrites or retires an existing database, changes configuration,
 the result, migrates it, or starts a server. In-place replacement and a `--force` option are
 deliberately not provided. To use a restored directory, set `FLIPPER_DATA_DIR` (or
 `FLIPPER_INVENTORY_DB`) yourself. Only do that when it is meant to become the single authoritative
-copy.
+copy. If the backup is one of a demo, `backup restore` says so instead of naming these settings.
 
 ## Verifying a restored instance
 

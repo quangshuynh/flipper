@@ -15,6 +15,8 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -28,7 +30,9 @@ from backup.fingerprint import (
     open_read_only,
     read_state,
 )
+from inventory.profile import holds_demo
 from inventory.store import CURRENT_SCHEMA_VERSION
+from storage_config import BACKUPS_DIRNAME
 
 BACKUP_FORMAT = "flipper-backup"
 BACKUP_FORMAT_VERSION = 1
@@ -36,6 +40,7 @@ MANIFEST_FILENAME = "manifest.json"
 DATABASE_FILENAME = "flipper_inventory.db"
 ATTACHMENTS_DIRNAME = "attachments"
 CHECKSUM_KEY = "manifest_sha256"
+DEMO_KEY = "demonstration_data"
 CAPTURE_ATTEMPTS = 3
 # Waits before retrying a refused rename, about three seconds in total.
 RENAME_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
@@ -254,6 +259,35 @@ def _snapshot_database(source: Path, target: Path) -> None:
     _fsync_file(target)
 
 
+def _is_demo_database(database: Path, *, immutable: bool = False) -> bool:
+    """Ask the file itself and change nothing. One that cannot be read is taken for a real one."""
+    try:
+        with closing(open_read_only(database, immutable=immutable)) as connection:
+            return holds_demo(connection)
+    except (OSError, sqlite3.Error):
+        return False
+
+
+def demo_backup_dir(database: str | Path) -> Path | None:
+    """Where a demo keeps its backups, or ``None`` for the owner's own records.
+
+    It is in the folder of the demo, whatever the settings say. So the backups are deleted together
+    with the demo, and none of them ever lies among the owner's.
+    """
+    database = Path(os.path.abspath(database))
+    return database.parent / BACKUPS_DIRNAME if _is_demo_database(database) else None
+
+
+def is_demo_backup(backup: str | Path, manifest: Mapping) -> bool:
+    """Whether a backup holds the invented records of a demo.
+
+    Its manifest says so. One from before manifests did is asked for the mark in its database.
+    """
+    if DEMO_KEY in manifest:
+        return manifest[DEMO_KEY] is True
+    return _is_demo_database(Path(backup) / DATABASE_FILENAME, immutable=True)
+
+
 def create_backup(
     database: str | Path,
     output_dir: str | Path,
@@ -276,11 +310,13 @@ def create_backup(
     root = Path(attachment_root) if attachment_root is not None else database.parent / "attachments"
     output_dir = Path(output_dir)
     resolved_output = output_dir.resolve()
+    demo_folder = demo_backup_dir(database)
+    allowed = None if demo_folder is None else demo_folder.resolve()
     for protected, label in (
         (database.parent.resolve(), "the database directory"),
         (root.resolve(), "the attachment directory"),
     ):
-        if _within(resolved_output, protected):
+        if _within(resolved_output, protected) and resolved_output != allowed:
             raise BackupError(
                 f"backup output must be outside {label} so a backup is never captured into its "
                 "own source and one disk failure cannot destroy both"
@@ -313,6 +349,7 @@ def create_backup(
                 "created_at": created.isoformat().replace("+00:00", "Z"),
                 "flipper_schema_version": state.schema_version,
                 "schema_migrations": state.schema_versions,
+                DEMO_KEY: state.is_demo,
                 "database": {
                     "filename": DATABASE_FILENAME,
                     "sha256": database_sha256,
@@ -465,6 +502,7 @@ def _validate_manifest(manifest: dict) -> None:
         isinstance(versions, list) and all(_is_int(v) for v in versions),
         "schema_migrations is missing",
     )
+    _require(isinstance(manifest.get(DEMO_KEY, False), bool), f"{DEMO_KEY} is malformed")
     database = manifest.get("database")
     _require(isinstance(database, dict), "database section is missing")
     _require(database.get("filename") == DATABASE_FILENAME, "database filename is unexpected")
@@ -619,6 +657,8 @@ def _database_problems(
         problems.append("Q/S/C counter values do not match the manifest")
     if state.fingerprint != manifest["logical_fingerprint"]["sha256"]:
         problems.append("logical fingerprint does not match the manifest")
+    if state.is_demo != manifest.get(DEMO_KEY, state.is_demo):
+        problems.append(f"{DEMO_KEY} does not match what the database says about itself")
     return problems, rows
 
 

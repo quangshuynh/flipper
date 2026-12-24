@@ -23,6 +23,7 @@ from backup.service import (
     BackupStatus,
     RestoreError,
     create_backup,
+    is_demo_backup,
     restore_backup,
     verify_backup,
     verify_restored,
@@ -1248,10 +1249,16 @@ def run_backup_command(args: argparse.Namespace) -> int:
             print(f"Restored backup into new directory: {result.destination}")
             print(f"  Logical fingerprint verified: {manifest['logical_fingerprint']['sha256']}")
             print(f"  Attachments verified: {manifest['attachments']['count']}")
-            print(
-                "  Flipper configuration was not changed; point FLIPPER_DATA_DIR at this "
-                "directory only when you intend it to become the single authoritative copy."
-            )
+            if is_demo_backup(args.backup_path, manifest):
+                print(
+                    "  These are the example records of a demo, not your own. Leave your settings "
+                    "as they are."
+                )
+            else:
+                print(
+                    "  Flipper configuration was not changed; point FLIPPER_DATA_DIR at this "
+                    "directory only when you intend it to become the single authoritative copy."
+                )
             return 0
         state = database_state(args.database_path or args.database)
         print(f"Logical fingerprint ({FINGERPRINT_ALGORITHM}): {state.fingerprint}")

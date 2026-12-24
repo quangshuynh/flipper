@@ -14,6 +14,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from inventory.profile import holds_demo
+
 FINGERPRINT_ALGORITHM = "flipper-logical-v1"
 COUNTER_TABLES = {
     "q_number": "inventory_id_sequence",
@@ -30,6 +32,7 @@ class DatabaseState:
     table_row_counts: dict[str, int]
     schema_versions: list[int]
     counters: dict[str, int | None]
+    is_demo: bool
 
     @property
     def schema_version(self) -> int:
@@ -153,7 +156,7 @@ def _counters(connection: sqlite3.Connection) -> dict[str, int | None]:
 
 
 def read_state(connection: sqlite3.Connection) -> DatabaseState:
-    """Read fingerprint, row counts, migrations, and counters in one read transaction."""
+    """Read fingerprint, row counts, migrations, counters, and the mark of a demo at once."""
     connection.execute("BEGIN")
     try:
         versions = _schema_versions(connection)
@@ -163,6 +166,7 @@ def read_state(connection: sqlite3.Connection) -> DatabaseState:
             table_row_counts=counts,
             schema_versions=versions,
             counters=_counters(connection),
+            is_demo=holds_demo(connection),
         )
     finally:
         connection.execute("ROLLBACK")

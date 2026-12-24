@@ -75,7 +75,8 @@ Precedence:
    with nothing configured. A directory inside the database directory or the attachment directory is
    refused, because a backup must never become part of what it copies. Choose one on another drive
    if you can: a backup on the same drive does not survive that drive. `python main.py backup
-   create` ignores this setting and always needs `--output-dir`.
+   create` ignores this setting and always needs `--output-dir`. A [demo](../guides/demo.md) ignores
+   it too, and keeps its backups in its own folder.
 4. Credentials: `keyring` uses the operating system credential store. `file` stores the seller
    refresh token in `FLIPPER_DATA_DIR/credentials/ebay-seller.json` and requires `FLIPPER_DATA_DIR`.
 

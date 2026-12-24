@@ -16,16 +16,23 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from backup.fingerprint import open_read_only
+from backup.service import is_demo_backup, verify_backup
 from demo.builder import build_records
 from inventory.profile import DEMO, profile_mode
 from inventory.store import InventoryStore
 from reports.records_check import check_records
-from storage_config import StorageConfig, StorageConfigurationError, resolve_storage
+from storage_config import (
+    BACKUPS_DIRNAME,
+    StorageConfig,
+    StorageConfigurationError,
+    resolve_storage,
+)
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FOLDER = REPOSITORY_ROOT / "data" / "demo"
@@ -59,6 +66,10 @@ class Demo:
     def attachments(self) -> Path:
         return self.folder / ATTACHMENTS_NAME
 
+    @property
+    def backups(self) -> Path:
+        return self.folder / BACKUPS_DIRNAME
+
 
 def create_demo(folder: str | Path, *, today: date, replace: bool = False) -> Demo:
     """Build a demonstration in ``folder``, as somebody would have left it on ``today``.
@@ -68,8 +79,8 @@ def create_demo(folder: str | Path, *, today: date, replace: bool = False) -> De
     """
     demo = Demo(Path(folder).resolve())  # links are followed, so the checks see the real place
     _refuse_real_storage(demo.folder)
-    old_files = _files_of_demo(demo)
-    if old_files and not replace:
+    old_contents = _contents_of_demo(demo)
+    if old_contents and not replace:
         raise DemoError(
             f"there is already a demo in {demo.folder}; add --replace to delete it and build a "
             "new one"
@@ -78,7 +89,7 @@ def create_demo(folder: str | Path, *, today: date, replace: bool = False) -> De
     staging = _hidden_sibling(demo.folder, "partial")
     try:
         _build(Demo(staging), today)
-        return _put_in_place(staging, demo, old_files)
+        return _put_in_place(staging, demo, old_contents)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -98,7 +109,7 @@ def _refuse_real_storage(folder: Path) -> None:
     for real in _real_storage():
         database = real.inventory_database.resolve()
         attachments = (real.attachment_root or database.parent / "attachments").resolve()
-        own_places = [attachments]
+        own_places = [attachments, real.backup_dir.resolve()]
         if real.credential_file is not None:
             own_places.append(real.credential_file.parent.resolve())
         if database.is_relative_to(folder) or any(
@@ -122,33 +133,54 @@ def _real_storage() -> list[StorageConfig]:
         ) from exc
 
 
-def _files_of_demo(demo: Demo) -> list[Path]:
-    """Return the files of the demonstration that is already there, or none for a free folder."""
+def _contents_of_demo(demo: Demo) -> list[Path]:
+    """Return everything the demonstration that is already there consists of, if there is one.
+
+    Each folder comes after its own contents, so the list can be deleted in this order.
+    """
     folder = demo.folder
     if not folder.exists():
         return []
     if not folder.is_dir():
         raise DemoError(f"{folder} is a file; choose a folder")
-    entries = list(folder.iterdir())
-    if not entries:
+    if not any(folder.iterdir()):
         return []
     if not demo.database.is_file():
         raise DemoError(f"{folder} holds files that do not belong to a demo; choose another folder")
-    known = {folder / name for name in _DATABASE_FILES} | {
+    files = {folder / name for name in _DATABASE_FILES} | {
         demo.attachments / name for name in _require_demo(demo.database)
     }
-    if demo.attachments.is_dir() and not _is_link(demo.attachments):
-        entries.remove(demo.attachments)
-        entries += demo.attachments.iterdir()
-    strangers = sorted(
-        path for path in entries if path not in known or _is_link(path) or not path.is_file()
-    )
+    contents = list(_below(folder))
+    backups = [path for path in contents if path.parent == demo.backups and _is_own_backup(path)]
+
+    def belongs(path: Path) -> bool:
+        if _is_link(path):
+            return False
+        if any(path.is_relative_to(backup) for backup in backups):
+            return True
+        return path in ((demo.attachments, demo.backups) if path.is_dir() else files)
+
+    strangers = sorted(path for path in contents if not belongs(path))
     if strangers:
         raise DemoError(
             f"{strangers[0]} does not belong to the demo, so nothing was changed; move it "
             "somewhere else first"
         )
-    return entries
+    return contents
+
+
+def _below(folder: Path) -> Iterator[Path]:
+    """Everything in a folder, each folder after its own contents. Links are not followed."""
+    for path in folder.iterdir():
+        if path.is_dir() and not _is_link(path):
+            yield from _below(path)
+        yield path
+
+
+def _is_own_backup(path: Path) -> bool:
+    """Whether this is a complete and unchanged backup of a demonstration, and nothing more."""
+    checked = verify_backup(path)
+    return checked.ok and is_demo_backup(path, checked.manifest)
 
 
 def _is_link(path: Path) -> bool:
@@ -182,9 +214,9 @@ def _build(demo: Demo, today: date) -> None:
         raise DemoError(f"the new demo contradicts itself: {first.subject} {first.text}")
 
 
-def _put_in_place(staging: Path, demo: Demo, old_files: list[Path]) -> Demo:
+def _put_in_place(staging: Path, demo: Demo, old_contents: list[Path]) -> Demo:
     """Give the finished folder its name. An old demonstration comes back if that fails."""
-    if not old_files:
+    if not old_contents:
         if demo.folder.exists():
             demo.folder.rmdir()  # it was empty, or this fails
         _rename(staging, demo.folder)
@@ -200,10 +232,12 @@ def _put_in_place(staging: Path, demo: Demo, old_files: list[Path]) -> Demo:
         raise
     try:
         # One by one, so that a file which appeared in the meantime is not deleted with them.
-        for path in old_files:
-            (aside / path.relative_to(demo.folder)).unlink(missing_ok=True)
-        if (aside / ATTACHMENTS_NAME).exists():
-            (aside / ATTACHMENTS_NAME).rmdir()
+        for path in old_contents:
+            old = aside / path.relative_to(demo.folder)
+            if old.is_dir():
+                old.rmdir()
+            else:
+                old.unlink(missing_ok=True)
         aside.rmdir()
     except OSError:
         return Demo(demo.folder, leftover=aside)

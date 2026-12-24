@@ -42,6 +42,15 @@ def profile_mode(connection: sqlite3.Connection) -> str:
     return LIVE if row is None else row[0]
 
 
+def holds_demo(connection: sqlite3.Connection) -> bool:
+    """Ask a file of any version as it is. One from before there were demos holds real records."""
+    table = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_profile'"
+    if connection.execute(table).fetchone() is None:
+        return False
+    marked = connection.execute("SELECT 1 FROM app_profile WHERE mode = ?", (DEMO,))
+    return marked.fetchone() is not None
+
+
 def mark_as_demo(connection: sqlite3.Connection) -> None:
     """Turn a new database into a demonstration, inside the caller's transaction.
 

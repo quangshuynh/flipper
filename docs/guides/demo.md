@@ -243,6 +243,10 @@ Items are in the inventory, and the sold ones on the Sales page too:
 Every page works on the demo as it does on your own records, apart from those that need eBay.
 Whatever you add, change, or delete there stays in the demo.
 
+That includes its backups. **Back up now** on the page [Your data](data-export.md) keeps them in the
+folder `backups` of the demo, and none of them ever counts as a backup of your own records. A backup
+of a demo says what it is, and so does Flipper when you restore one.
+
 Even if you open the demo with your own settings, for example by naming its database in
 `FLIPPER_INVENTORY_DB`, nothing from your eBay account is stored in it.
 
@@ -252,9 +256,10 @@ Even if you open the demo with your own settings, for example by naming its data
 python main.py demo create --replace
 ```
 
-This deletes the demo with everything you changed in it, and builds a new one that ends today. Stop
-`demo serve` first. To remove the demo for good, delete the folder `data/demo`. Nothing outside it
-belongs to the demo.
+This deletes the demo, everything you changed in it, and its backups, and builds a new one that ends
+today. Stop `demo serve` first. To remove the demo for good, delete the folder `data/demo`. Flipper
+puts nothing of the demo anywhere else, unless you name another folder yourself when you restore a
+backup of it, or when you make a backup or an export on the command line.
 
 ## Why it cannot touch your own records
 
@@ -262,9 +267,9 @@ The database itself says that it is a demo, and only an empty database can be ma
 Before anything is written, `demo create` looks at the folder and stops if
 
 - it holds a database that does not say it is a demo;
-- it holds any other file that the demo did not create;
-- your own database or attachments are kept there according to your settings, even if there are none
-  yet.
+- it holds any other file that the demo did not create, such as a backup of your own records;
+- your own database, attachments, or backups are kept there according to your settings, even if
+  there are none yet.
 
 `--replace` does not change that. It only allows deleting a demo that is already there.
 
