@@ -73,7 +73,10 @@ The confidence starts high, and each of these lowers it:
 | How many sold prices are there? | Three or four | One or two |
 | How old are they? | Fewer than half are from the last 90 days | Fewer than half are from the last 180 days, or none has a date |
 | Do they agree? | The range is wider than 40% of the estimate | |
-| Do they match the condition of your item? | Fewer than half match it without an adjustment | |
+| Do they match the condition of your item? | Fewer than half match it without an adjustment | Yours is for parts or not working, and none of the others was |
+
+What working ones bring says little about a broken one, and an adjustment does not change that. As
+soon as one of the prices is from a broken one, this row is judged as for any other item.
 
 No step down is high confidence, one is medium, and two or more are low. The page always says which
 of these it was. **What this estimate leaves open** names the rest, such as sales that do not say
@@ -103,6 +106,16 @@ asking price.
 A value is never edited. A new one is a new entry with its own day, and the others stay under
 **Earlier values**. The one with the latest day counts, so a value from your old notes can be added
 at any time. After 90 days a value counts as old, and the dashboard asks you to check it.
+
+A value is for the [condition](hardware-details.md#condition) that the item was in. When the item
+turns out to be broken and you change its condition, the value from before stops counting: in the
+totals, in the unrealized profit, and on the Pricing tab. The pages say what it was for, as in "USD
+340.00 was for a tested one", until you give the item a new one. When you change the condition back,
+the old value counts again. A value from a time when no condition was entered counts for every
+condition except **For parts or not working**.
+
+While you have found prices and not chosen a value, the pages say so, as in "5 sold prices found, no
+value chosen yet".
 
 **More than it cost** compares the value with what the item cost you, before selling costs. Nobody
 has paid that difference yet. The [Pricing tab](pricing-and-fees.md) says what would be left after

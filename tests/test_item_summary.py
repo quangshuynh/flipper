@@ -16,6 +16,7 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing, parse_pricing
 from reports.item_sales import load_item_sales
+from research.evidence import Comparables, parse_comparable
 from research.values import ItemValues
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
@@ -41,6 +42,11 @@ def _add(store, **fields):
     return add_item(store, parse_new_item(fields, now=store.now())).inventory_id
 
 
+def _describe(store, condition, number="Q0001"):
+    details = parse_details({"category": "cpu", "condition": condition})
+    ItemDetailsRepository(store).save(number, details)
+
+
 def _facts(store, number="Q0001"):
     record = store.get(number)
     sales = load_item_sales(store, record)
@@ -48,6 +54,7 @@ def _facts(store, number="Q0001"):
     shared = {
         "plan": ItemPricing(store).plan(number),
         "value": ItemValues(store).current(number),
+        "why_no_value": ItemValues(store).why_none(number),
         "listings": listings,
         "sale": sales.current,
         "today": TODAY,
@@ -126,6 +133,44 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
         "Complete the costs",
         f"/sales/{sale.sale_id}?edit_accounting=true#accounting",
     )
+
+
+def test_a_value_for_another_condition_leads_back_to_research(store):
+    _add(store, price="230")
+    _describe(store, "used_tested")
+    ItemValues(store).set_own("Q0001", value="340", valued_on="2026-12-20")
+    _describe(store, "for_parts")
+
+    worth = _figure(store, "It is worth")
+    assert (worth.amount, worth.missing) == ("", "Not known yet")
+    assert (worth.note, worth.path) == (
+        "USD 340.00 was for a tested one",
+        "/inventory/Q0001/research",
+    )
+    step = _facts(store)[1]
+    assert step.text == (
+        "USD 340.00 was for a tested one. Decide what it is worth before you set a price."
+    )
+    assert step.actions[0] == ("Find its value", "/inventory/Q0001/research")
+
+
+def test_sold_prices_without_a_value_are_not_called_unresearched(store):
+    _add(store)
+    _describe(store, "used_tested")
+    for price in ("240", "250", "260"):
+        form = {"evidence_type": "sold", "price": price, "observed_date": "2026-12-20"}
+        Comparables(store).add("Q0001", parse_comparable(form, today=TODAY))
+
+    worth = _figure(store, "It is worth")
+    assert (worth.missing, worth.note) == (
+        "Not known yet",
+        "3 sold prices found, no value chosen yet",
+    )
+    step = _facts(store)[1]
+    assert step.text == (
+        "3 sold prices found, no value chosen yet. Decide what it is worth before you set a price."
+    )
+    assert step.actions[0] == ("Find its value", "/inventory/Q0001/research")
 
 
 def test_a_counter_offer_waits_for_the_buyer(store):

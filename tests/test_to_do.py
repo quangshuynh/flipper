@@ -10,6 +10,7 @@ import pytest
 
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -305,6 +306,26 @@ def test_missing_and_old_values_are_told_apart(browser, store):
 
     assert (count, detail) == (3, "1 has none, 2 are older than 90 days")
     assert sorted(_rows(browser, link)) == ["Q0001", "Q0002", "Q0003"]
+
+
+def test_a_value_for_another_condition_needs_a_new_one(browser, store):
+    item = _ready(store)
+    for condition in ("used_tested", "for_parts"):
+        details = parse_details({"category": "gpu", "condition": condition})
+        ItemDetailsRepository(store).save(item, details)
+        if condition == "used_tested":
+            ItemValues(store).set_own(item, value="340", valued_on=_ago(0))
+
+    assert _tasks(browser)["item needs a value"] == (
+        1,
+        f"{item}, USD 340.00 was for a tested one",
+        f"/inventory/{item}/research",
+    )
+
+    other = _ready(store, value_age=None)
+    count, detail, link = _tasks(browser)["items need a value"]
+    assert (count, detail) == (2, f"{item} and {other}")
+    assert sorted(_rows(browser, link)) == [item, other]
 
 
 def test_a_single_offer_is_named_with_its_amount_and_a_counter_offer_waits_for_the_buyer(

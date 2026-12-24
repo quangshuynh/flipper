@@ -9,7 +9,9 @@ import pytest
 import web.routes.results as results_pages
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import InventoryStore
+from research.evidence import Comparables, parse_comparable
 from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import SellingCosts
@@ -47,6 +49,11 @@ def store(browser, tmp_path):
     store = InventoryStore(tmp_path / "results.db", clock=clock)
     store.set_clock = lambda text: at.__setitem__(0, text)
     return store
+
+
+def _describe(store, number, condition):
+    details = parse_details({"category": "cpu", "condition": condition})
+    ItemDetailsRepository(store).save(number, details)
 
 
 def _figures(page):
@@ -166,6 +173,46 @@ def test_nothing_that_is_unknown_is_shown_as_zero(browser, store):
     assert _table(insights, 'id="money-title"') == [
         "No result | 1 | USD 90.00 | Unknown | Unknown | Unknown purchase price not entered |"
     ]
+
+
+def test_a_value_for_another_condition_is_not_added_up(browser, store):
+    store.set_clock("2026-12-20T12:00:00+00:00")
+    broken = add(store, "CPU", "230")
+    _describe(store, broken, "used_tested")
+    ItemValues(store).set_own(broken, value="340", valued_on="2026-12-19")
+    _describe(store, broken, "for_parts")
+
+    for path in ("/", "/insights"):
+        figures = _figures(browser.get(path))
+        assert figures["It is worth"] == ("Not known yet", "USD 340.00 was for a tested one")
+        assert figures["Unrealized profit"][0] == "Not known yet"
+
+    working = add(store, "GPU", "400")
+    for path in ("/", "/insights"):
+        assert _figures(browser.get(path))["They are worth"] == (
+            "Not known yet",
+            "No item has a value that counts now",
+        )
+    ItemValues(store).set_own(working, value="450", valued_on="2026-12-19")
+    figures = _figures(browser.get("/"))
+    assert figures["They are worth about"] == ("USD 450.00", "1 of 2 items have a value")
+    assert figures["Unrealized profit"][0] == "USD 50.00"
+
+
+def test_sold_prices_without_a_value_are_named_and_nothing_else_is_unresearched(browser, store):
+    first, second = add(store, "CPU", "230"), add(store, "GPU", "400")
+    assert _figures(browser.get("/"))["They are worth"] == (
+        "Not researched",
+        "No item has a value yet",
+    )
+    form = {"evidence_type": "sold", "price": "250", "observed_date": "2026-12-20"}
+    Comparables(store).add(first, parse_comparable(form, today=date(2026, 12, 20)))
+    assert _figures(browser.get("/"))["They are worth"][0] == "Not known yet"
+    archive_item(store, second, reason="lost")
+    assert _figures(browser.get("/"))["It is worth"] == (
+        "Not known yet",
+        "1 sold price found, no value chosen yet",
+    )
 
 
 def test_an_empty_shelf_with_sales_still_shows_what_was_earned(browser, store):

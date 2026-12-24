@@ -84,9 +84,12 @@ def in_currencies(amounts: Mapping[str, Decimal]) -> tuple[str, ...]:
 # What is in stock
 
 
-def stock_figures(stock: StockValue) -> tuple[Figure, ...]:
-    """What the items in stock cost, what they are worth, and the difference."""
-    return _cost(stock), _worth(stock), _unrealized(stock)
+def stock_figures(stock: StockValue, why_no_value: Mapping[int, str]) -> tuple[Figure, ...]:
+    """What the items in stock cost, what they are worth, and the difference.
+
+    ``why_no_value`` has the reason for each of them that somebody looked into without a result.
+    """
+    return _cost(stock), _worth(stock, why_no_value), _unrealized(stock)
 
 
 def _cost(stock: StockValue) -> Figure:
@@ -105,12 +108,17 @@ def _cost(stock: StockValue) -> Figure:
     return Figure(question, money(stock.cost_usd), note, "/inventory")
 
 
-def _worth(stock: StockValue) -> Figure:
+def _worth(stock: StockValue, why_no_value: Mapping[int, str]) -> Figure:
     one = stock.item_count == 1
     if stock.value_usd is None:
-        note = "Compare it with sold ones" if one else "No item has a value yet"
         question = "It is worth" if one else "They are worth"
-        return Figure(question, "", note, "/inventory?needs=value", "Not researched")
+        note = "Compare it with sold ones" if one else "No item has a value yet"
+        missing = "Not researched"
+        if why_no_value:
+            (reason, *_) = why_no_value.values()
+            note = reason if one else "No item has a value that counts now"
+            missing = "Not known yet"
+        return Figure(question, "", note, "/inventory?needs=value", missing)
     if one:
         note = "Your latest value for it"
     elif stock.unvalued_count:

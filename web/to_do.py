@@ -27,6 +27,7 @@ class Shelf:
     """What the checks look at, read once for all items. Every key is an item's internal ID."""
 
     values: Mapping[int, ValueRecord]
+    why_no_value: Mapping[int, str]  # for items that somebody looked into without a result
     files: Mapping[int, int]
     listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
     offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
@@ -38,6 +39,7 @@ def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
     unanswered = [offer for offer in Offers(store).list(undecided_only=True) if offer.needs_answer]
     return Shelf(
         values=ItemValues(store).current_by_item(),
+        why_no_value=ItemValues(store).why_none_by_item(),
         files=store.attachment_counts(),
         listings=_by_item(MarketplaceListings(store).list(active_only=True)),
         offers=_by_item(unanswered),
@@ -250,17 +252,23 @@ def _values(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
     if not items:
         return None
     old = [item for item in items if item.internal_id in shelf.values]
+    reasons = [
+        shelf.why_no_value[item.internal_id]
+        for item in items
+        if item.internal_id in shelf.why_no_value
+    ]
     if len(items) == 1:
-        detail = (
-            f"{items[0].inventory_id}, last valued on "
-            f"{shelf.values[items[0].internal_id].valued_on}"
-            if old
-            else _named(items[0])
-        )
-        text = "item needs a newer value" if old else "item has no value yet"
+        number, internal_id = items[0].inventory_id, items[0].internal_id
+        text, detail = "item has no value yet", _named(items[0])
+        if old:
+            text = "item needs a newer value"
+            detail = f"{number}, last valued on {shelf.values[internal_id].valued_on}"
+        elif reasons:
+            text, detail = "item needs a value", f"{number}, {reasons[0]}"
         return Task(1, text, detail, _place("value", items))
     if not old:
-        text, detail = "items have no value yet", _names([item.inventory_id for item in items])
+        text = "items need a value" if reasons else "items have no value yet"
+        detail = _names([item.inventory_id for item in items])
     elif len(old) == len(items):
         text = f"items have a value older than {STALE_VALUE_DAYS} days"
         detail = _names([item.inventory_id for item in items])

@@ -96,7 +96,7 @@ _TABLE_NOTES = {
     "listing_prices": "Every asking price a listing has had.",
     "manual_sales": "Which sales you entered by hand, with your note.",
     "market_comparables": "Prices of similar items that you collected.",
-    "market_values": "What you decided an item is worth, and when.",
+    "market_values": "Values you gave items, each with its day and condition.",
     "marketplace_listings": "Your listings on any marketplace.",
     "prospect_plans": "What you assumed about a possible purchase.",
     "prospects": "Items you considered buying.",

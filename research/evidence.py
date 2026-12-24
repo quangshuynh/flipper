@@ -453,6 +453,25 @@ def item_comparables(
     return _owned(connection, _ITEM_COLUMN, inventory_internal_id)
 
 
+def sold_prices_found(
+    connection: sqlite3.Connection, inventory_internal_id: int | None = None
+) -> dict[int, int]:
+    """Count the sold prices that an estimate uses, for one item or for all of them.
+
+    An item with no price at all is left out. One that only has others, such as asking prices,
+    counts zero.
+    """
+    rows = connection.execute(
+        f"""SELECT {_ITEM_COLUMN} AS item,
+            SUM(evidence_type = ? AND NOT excluded AND currency = ?) AS sold
+        FROM market_comparables
+        WHERE {_ITEM_COLUMN} = COALESCE(?, {_ITEM_COLUMN})
+        GROUP BY {_ITEM_COLUMN}""",
+        (ComparableType.SOLD.value, USD, inventory_internal_id),
+    ).fetchall()
+    return {row["item"]: row["sold"] for row in rows}
+
+
 class Comparables:
     """Keeps the prices the owner compares a prospect or an item with.
 

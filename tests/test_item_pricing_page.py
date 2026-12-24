@@ -8,6 +8,7 @@ import pytest
 
 from inventory.archive import archive_item
 from inventory.costs import CostLedger
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles, parse_profile
 from marketplace.fees import FEE_PRESETS
@@ -194,6 +195,25 @@ def test_a_value_stands_for_the_price_that_is_left_after_the_shipping(browser, s
     # Nothing is left for the item itself, so there is no price to show.
     _plan(store, asking_price="185", buyer_shipping="200")
     assert list(_ladder(browser.get(PRICING))) == ["Break even", "Your asking price"]
+
+
+def test_a_value_for_another_condition_is_no_price_to_sell_at(browser, store):
+    _add(store, paid="230")
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", parse_details({"category": "cpu", "condition": "used_tested"}))
+    _plan(store, asking_price="360")
+    ItemValues(store).set_own("Q0001", value="340", valued_on=TODAY)
+    assert _ladder(browser.get(PRICING))["What it is worth"][0] == "USD 340.00"
+
+    details.save("Q0001", parse_details({"category": "cpu", "condition": "for_parts"}))
+
+    page = browser.get(PRICING)
+    assert "What it is worth" not in _ladder(page)
+    assert (
+        "USD 340.00 was for a tested one, so there is no line for what it is worth. Find its value"
+        in _text(page)
+    )
+    assert '<a href="/inventory/Q0001/research">Find its value</a>' in page.text
 
 
 def test_a_value_has_no_price_while_the_shipping_is_unknown(browser, store):

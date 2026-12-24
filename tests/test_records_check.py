@@ -8,6 +8,7 @@ import pytest
 
 from inventory.archive import ARCHIVE_REASONS, archive_item
 from inventory.costs import CostLedger, PurchaseCosts
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
 from marketplace.listings import MarketplaceListings
@@ -71,18 +72,34 @@ def books(tmp_path_factory):
         sold_at=datetime(2026, 11, 6, tzinfo=timezone.utc),
     )
     archive_item(store, "Q0007", reason="lost")
-    # Q0008: listed twice, with a price change and an offer. Q0009: valued twice, and the value
-    # for the earlier day was entered last.
+    # Q0008: listed twice, with a price change and an offer. Its value was noted before anybody
+    # said what condition it is in. Q0009: valued twice as a tested one, with the value for the
+    # earlier day entered last, and once in between while it was broken. Q0010: broken since its
+    # value was noted. Q0011: broken, and nobody had said what condition it was in before.
     listings = MarketplaceListings(store)
     first = listings.start("Q0008", platform="ebay", asking_price="99", listed_on="2026-11-01")
     listings.reprice(first.listing_id, "95", effective_on="2026-11-08")
     listings.start("Q0008", platform="facebook", asking_price="90", listed_on="2026-11-02")
     Offers(store).receive("Q0008", amount="80", received_on="2026-11-09", platform="facebook")
     add_item(store, NewItem("Example part 9"))
-    values = ItemValues(store)
+    values, details = ItemValues(store), ItemDetailsRepository(store)
+
+    def describe(number, condition):
+        details.save(number, parse_details({"category": "gpu", "condition": condition}))
+
+    values.set_own("Q0008", value="88", valued_on="2026-12-01")
+    describe("Q0008", "open_box")
+    describe("Q0009", "used_tested")
     values.set_own("Q0009", value="70.05", valued_on="2026-12-01")
     values.set_own("Q0009", value="75.10", valued_on="2026-11-01")
-    values.set_own("Q0008", value="88", valued_on="2026-12-01")
+    describe("Q0009", "for_parts")
+    values.set_own("Q0009", value="7.50", valued_on="2026-12-02")
+    describe("Q0009", "used_tested")
+    for number, before in (("Q0010", "new"), ("Q0011", "")):
+        add_item(store, NewItem("Example part", costs=PurchaseCosts(500)))
+        describe(number, before)
+        values.set_own(number, value="1000", valued_on="2026-12-01")
+        describe(number, "for_parts")
     Prospects(store).create(
         {
             "source": "other",
@@ -113,7 +130,7 @@ def test_books_with_every_kind_of_record_agree_with_the_second_calculation(store
     result = check_records(store)
     assert result.findings == ()
     assert result.ok
-    assert (result.items, result.sales) == (9, 7)
+    assert (result.items, result.sales) == (11, 7)
 
 
 @pytest.mark.parametrize("trip", [{"fuel_cost": "1.25"}, {"round_trip_miles": "9"}, None])

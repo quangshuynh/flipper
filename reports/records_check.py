@@ -511,10 +511,19 @@ def _check_totals(
     inventory = store.list()
     months = month_results(report.rows, inventory)
     in_stock = [item.internal_id for item in inventory if item.status in {"acquired", "listed"}]
-    # The latest day comes last, so its value is the one that stays for each item.
+    # A value counts for the condition it was made for. The latest day comes last, so its value is
+    # the one that stays for each item.
     values = {
         row["inventory_internal_id"]: Fraction(row["value_cents"], 100)
-        for row in connection.execute("SELECT * FROM market_values ORDER BY valued_on, internal_id")
+        for row in connection.execute(
+            """SELECT value.* FROM market_values AS value
+            LEFT JOIN item_details AS details
+              ON details.inventory_internal_id = value.inventory_internal_id
+            WHERE details.condition IS NULL
+               OR details.condition = value.condition
+               OR (value.condition IS NULL AND details.condition != 'for_parts')
+            ORDER BY value.valued_on, value.internal_id"""
+        )
     }
     zero = Decimal(0)
     stock = stock_value(inventory, ItemValues(store).current_by_item(), today=utc_date(store.now()))

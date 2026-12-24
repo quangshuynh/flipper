@@ -19,7 +19,7 @@ from fractions import Fraction
 from deals.comparables import STALE_AFTER_DAYS, ComparableCondition, ComparableType
 from inventory.amounts import format_money
 
-METHOD_VERSION = 1  # raise this when the same observations would produce a different estimate
+METHOD_VERSION = 2  # raise this when the same observations would produce a different estimate
 
 SALES_FOR_MEDIUM = 3
 SALES_FOR_HIGH = 5
@@ -281,6 +281,15 @@ def _judge_spread(summary: PriceSummary) -> _Finding:
 
 
 def _judge_condition(sold: Sequence[Observation], condition: ComparableCondition) -> _Finding:
+    if condition is ComparableCondition.FOR_PARTS and all(
+        row.condition is not condition for row in sold
+    ):
+        # What a working one brings says next to nothing about a broken one, however much of it
+        # the owner took off.
+        return _Finding(
+            2,
+            "No sold price is for one that is broken or for parts, which usually sells for less.",
+        )
     clean = sum(row.condition is condition and not _is_adjusted(row) for row in sold)
     if clean == 0:
         return _Finding(1, "No sold price matches this item's condition without an adjustment.")

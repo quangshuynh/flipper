@@ -34,15 +34,16 @@ def _show(
     fields: dict[str, str] | None = None,
     **context,
 ) -> Response:
+    in_stock = record.status in IN_STOCK
     plan = ItemPricing(store).plan(record.inventory_id)
     value = ItemValues(store).current(record.inventory_id)
+    why_no_value = ItemValues(store).why_none(record.inventory_id) if in_stock else ""
     profiles = FeeProfiles(store)
     try:
         tried_cents = parse_usd(tried, "price to try")
     except CORRECTABLE as exc:
         tried_cents = None
         context |= {"error_message": explain(exc), "status_code": 400}
-    in_stock = record.status in IN_STOCK
     form = _form(plan, fields)
     return item_page(
         request,
@@ -51,9 +52,11 @@ def _show(
         "pricing",
         plan=plan,
         value=value,
+        why_no_value=why_no_value,
         ladder=price_ladder(
             plan,
             value=value,
+            why_no_value=why_no_value,
             listings=MarketplaceListings(store).list(record.inventory_id) if in_stock else (),
             offers=Offers(store).list(record.inventory_id) if in_stock else (),
             tried=tried_cents,

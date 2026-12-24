@@ -7,6 +7,9 @@ no evidence at all. Neither is money received: what an item really brought in is
 Nothing here is ever edited or removed. A new opinion is a new row with the day that it is for. The
 latest day gives the current value, and the earlier ones stay readable next to what the item finally
 sold for.
+
+A value counts for the condition that the item was in. What a tested one is worth says nothing about
+the same item once it is broken, so such a value is passed over until the item is tested again.
 """
 
 from __future__ import annotations
@@ -14,16 +17,22 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
+from inventory.details import details_in
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
 from research.estimate import METHOD_VERSION, Confidence, MarketEstimate
-from research.evidence import ComparableRecord, estimate_from, item_comparables
+from research.evidence import (
+    ComparableRecord,
+    estimate_from,
+    item_comparables,
+    sold_prices_found,
+)
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
@@ -35,6 +44,16 @@ VALUE_BASES: dict[str, str] = {
     OWN_JUDGEMENT: "Your own judgement",
 }
 VALUE_NOTE_MAX = 500
+
+_FOR_PARTS = "for_parts"
+# What an item in each condition is called in a sentence about its value.
+_ONE = {
+    "new": "a new one",
+    "open_box": "an open-box one",
+    "used_tested": "a tested one",
+    "used_untested": "an untested one",
+    _FOR_PARTS: "a broken one",
+}
 
 
 @dataclass(frozen=True)
@@ -59,16 +78,30 @@ class ValueRecord:
     note: str
     valued_on: date
     created_at: str
+    condition: str | None  # what the item was in by then, if anybody had said so
+    is_outdated: bool  # the item is in another condition now
 
     @property
     def label(self) -> str:
         """Say where the value comes from, to be shown wherever the value is."""
         return VALUE_BASES[self.basis]
 
+    @property
+    def mismatch(self) -> str:
+        """Say what an outdated value was for, as in "USD 340.00 was for a tested one"."""
+        if not self.is_outdated:
+            return ""
+        if self.condition is None:
+            return "noted without a condition"
+        return f"for {_ONE.get(self.condition, 'one in another condition')}"
 
-_VALUE_SELECT = """SELECT market_values.*, inventory_items.inventory_id
+
+_VALUE_SELECT = """SELECT market_values.*, inventory_items.inventory_id,
+        item_details.condition AS condition_now
     FROM market_values
-    JOIN inventory_items ON inventory_items.internal_id = market_values.inventory_internal_id"""
+    JOIN inventory_items ON inventory_items.internal_id = market_values.inventory_internal_id
+    LEFT JOIN item_details
+      ON item_details.inventory_internal_id = market_values.inventory_internal_id"""
 # A value can be entered late, for example from paper. For the same day, the last entry counts.
 _NEWEST_FIRST = "ORDER BY market_values.valued_on DESC, market_values.internal_id DESC"
 
@@ -87,7 +120,39 @@ def _value(row: sqlite3.Row) -> ValueRecord:
         note=row["note"],
         valued_on=date.fromisoformat(row["valued_on"]),
         created_at=row["created_at"],
+        condition=row["condition"],
+        is_outdated=_is_for_another(row["condition"], row["condition_now"]),
     )
+
+
+def _is_for_another(condition: str | None, now: str | None) -> bool:
+    """Whether a value was for the item in another condition than it is in now.
+
+    Not knowing one of the two contradicts nothing. Only a broken item needs a value that says so,
+    because what others pay is for working ones.
+    """
+    if now == _FOR_PARTS:
+        return condition != _FOR_PARTS
+    return None not in (condition, now) and condition != now
+
+
+def current_of(values: Iterable[ValueRecord]) -> ValueRecord | None:
+    """Return the one that counts from a history: the latest for the condition the item is in."""
+    return next((value for value in values if not value.is_outdated), None)
+
+
+def _why_none(values: Sequence[ValueRecord], sold_prices: int | None) -> str:
+    """``sold_prices`` is ``None`` while nobody has collected a price."""
+    if current_of(values) is not None:
+        return ""
+    if values:
+        return f"{format_money(values[0].value_cents)} was {values[0].mismatch}"
+    if sold_prices is None:
+        return ""
+    if sold_prices == 0:
+        return "No sold price counts yet"
+    prices = "price" if sold_prices == 1 else "prices"
+    return f"{sold_prices} sold {prices} found, no value chosen yet"
 
 
 def _history(connection: sqlite3.Connection, inventory_internal_id: int) -> list[ValueRecord]:
@@ -212,9 +277,8 @@ class ItemValues:
             )
 
     def current(self, inventory_id: str) -> ValueRecord | None:
-        """Return the value of the latest day, or ``None`` while nobody has given one."""
-        values = self.history(inventory_id)
-        return values[0] if values else None
+        """Return the value that counts, or ``None`` while there is none for its condition."""
+        return current_of(self.history(inventory_id))
 
     def history(self, inventory_id: str) -> list[ValueRecord]:
         """Return every value an item was given, the one of the latest day first."""
@@ -233,7 +297,32 @@ class ItemValues:
 
     def current_by_item(self) -> dict[int, ValueRecord]:
         """Return the current value of every item that has one, by the item's internal id."""
-        return {item: values[0] for item, values in self.by_item().items()}
+        found = {item: current_of(values) for item, values in self.by_item().items()}
+        return {item: value for item, value in found.items() if value is not None}
+
+    def why_none(self, inventory_id: str) -> str:
+        """Say why an item has no current value although somebody looked into it already.
+
+        Empty when it has one, and when there is not a single price or value to go by.
+        """
+        with self._store.reading() as connection:
+            item = self._store.item_row(connection, inventory_id)["internal_id"]
+            found = sold_prices_found(connection, item)
+            return _why_none(_history(connection, item), found.get(item))
+
+    def why_none_by_item(self) -> dict[int, str]:
+        """Say it for everything in stock that was looked into and has no current value."""
+        values = self.by_item()
+        with self._store.reading() as connection:
+            found = sold_prices_found(connection)
+            in_stock = connection.execute(
+                "SELECT internal_id FROM inventory_items WHERE status IN ('acquired', 'listed')"
+            ).fetchall()
+        reasons = {
+            item: _why_none(values.get(item, ()), found.get(item))
+            for item in (row["internal_id"] for row in in_stock)
+        }
+        return {item: reason for item, reason in reasons.items() if reason}
 
     def _day_and_note(self, valued_on: str | date, note: str) -> tuple[date, str]:
         day = parse_day(valued_on, "value date", now=self._store.now())
@@ -255,13 +344,14 @@ class ItemValues:
         valued_on: date,
         how: str,
     ) -> ValueRecord:
-        previous = next(iter(_history(connection, item["internal_id"])), None)
+        previous = current_of(_history(connection, item["internal_id"]))
+        details = details_in(connection, item["internal_id"])
         at = self._store.now()
         added = connection.execute(
             """INSERT INTO market_values (
                 inventory_internal_id, value_cents, range_low_cents, range_high_cents, basis,
-                confidence, evidence_json, note, valued_on, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                confidence, evidence_json, note, valued_on, created_at, condition
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 item["internal_id"],
                 value_cents,
@@ -273,12 +363,13 @@ class ItemValues:
                 note,
                 valued_on.isoformat(),
                 at,
+                None if details is None else details.condition,
             ),
         )
         values = _history(connection, item["internal_id"])
         recorded = next(value for value in values if value.internal_id == added.lastrowid)
         # A value for an earlier day changes nothing about what the item is worth now.
-        is_current = recorded == values[0]
+        is_current = recorded == current_of(values)
         before = {"value_cents": previous.value_cents, "basis": previous.basis} if previous else {}
         after = {"value_cents": value_cents, "basis": basis}
         record_event(

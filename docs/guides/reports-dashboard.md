@@ -16,7 +16,7 @@ those when there are several. A line disappears when nothing is left to do.
 | Items not listed yet | Items with the status **acquired**. | Listing or archiving the item |
 | Items without a purchase price | Items in stock, and items that you wrote off, because their loss is unknown without it. Something you got for free has a price, which is zero. | Entering what you paid |
 | Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them |
-| Items that need a value | Items in stock without a value, or with one that is older than 90 days. | A new value on the item's **Research** tab |
+| Items that need a value | Items in stock without a value, with one for another condition than the item is in now, or with one that is older than 90 days. | A new value on the item's **Research** tab |
 | Items without photos or files | Items in stock without an attachment. | Attaching a file; the item page shows the command |
 | Listed items that are not linked to eBay | Items listed on eBay that lack the item ID or the SKU by which Flipper recognizes them. An item that is only listed somewhere else needs no link. | Entering both |
 
@@ -30,8 +30,9 @@ checks as the dashboard, so a number and its list always agree.
 
 - **What it cost you** adds up purchase prices, sales tax, shipping, repairs, and trips. When a part
   is unknown, the note says that the amount is *at least* that, and for how many items.
-- **What it is worth** adds up the latest value of every item that has one. The note says how many
-  items have none, and how many values are older than 90 days.
+- **What it is worth** adds up the [values](prices-and-values.md#give-an-item-its-value) that you
+  gave your items. A value for another condition than the item is in now does not count. The note
+  says how many items have a value, and how many values are older than 90 days.
 - **Unrealized profit** compares the two, before selling costs. Only items with both a price and a
   value can be compared, so it is usually not the difference between the two amounts above. The note
   names the two amounts that it does compare.

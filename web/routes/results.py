@@ -56,6 +56,7 @@ def dashboard(request: Request):
     sales = load_sales_report(store)
     shelf = load_shelf(store, today=today())
     portfolio = build_portfolio(inventory, sales, shelf.values, today=today())
+    figures = stock_figures(portfolio.stock, shelf.why_no_value)
     now = _this_month()
     month = next((entry for entry in portfolio.months if entry.month == now), MonthResult(now))
     return render(
@@ -66,7 +67,7 @@ def dashboard(request: Request):
         any_items=bool(inventory),
         tasks=to_do(inventory, sales.rows, shelf),
         stock=portfolio.stock,
-        stock_figures=stock_figures(portfolio.stock) if portfolio.stock.item_count else (),
+        stock_figures=figures if portfolio.stock.item_count else (),
         total=portfolio.total,
         earned_figures=earned_figures(month, portfolio.total) if portfolio.months else (),
         recent_items=inventory[: -_RECENT - 1 : -1],
@@ -82,9 +83,11 @@ def insights_page(request: Request, range: str = "all"):
     store = open_store()
     inventory = store.list()
     sales = load_sales_report(store)
+    values = ItemValues(store)
     portfolio = build_portfolio(
-        inventory, sales, ItemValues(store).current_by_item(), today=today(), months=None
+        inventory, sales, values.current_by_item(), today=today(), months=None
     )
+    figures = stock_figures(portfolio.stock, values.why_none_by_item())
     now = _this_month()
     insights = historical_insights(store, start=start, end=end)
     valuations = valuation_accuracy_report(store)
@@ -96,7 +99,7 @@ def insights_page(request: Request, range: str = "all"):
         any_items=bool(inventory),
         any_sales=bool(sales.rows),
         stock=portfolio.stock,
-        stock_figures=stock_figures(portfolio.stock) if portfolio.stock.item_count else (),
+        stock_figures=figures if portfolio.stock.item_count else (),
         shelf=inventory_report(inventory, store.list_sales(), today=today()),
         chart=month_chart(portfolio.months[-DEFAULT_MONTHS:], now=now),
         months=month_table(portfolio, sales.rows, now=now),

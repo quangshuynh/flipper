@@ -172,10 +172,14 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
             result = profit_text(sales.result.profit, sales.result.bound)
             print(f"  {over_all(len(sales.rows))}: {result}")
 
-    value = ItemValues(store).current(record.inventory_id)
+    values = ItemValues(store)
+    value, why_none = values.current(record.inventory_id), values.why_none(record.inventory_id)
     if value is not None:
         print("Estimated value")
         print(f"  {value_line(value)}")
+    elif why_none and record.status in ACTIVE_INVENTORY_STATUSES:
+        print("Estimated value")
+        print(f"  {line(UNKNOWN, why_none)}")
 
 
 def _sale_with_result(row: SaleReportRow) -> str:

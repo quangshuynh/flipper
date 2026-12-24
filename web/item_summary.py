@@ -49,11 +49,13 @@ def item_figures(
     today: date,
     returned: Sequence[SaleReportRow] = (),
     profiles: Sequence[FeeProfile] = (),
+    why_no_value: str = "",
 ) -> tuple[Figure, ...]:
     """Choose the figures that matter for where the item stands.
 
     ``returned`` are earlier sales whose item came back. ``profiles`` are the owner's fees, for an
-    item that is listed on another marketplace than the one it was planned for.
+    item that is listed on another marketplace than the one it was planned for. ``why_no_value``
+    says why there is no value although somebody looked.
     """
     page = f"/inventory/{record.inventory_id}"
     paid = _paid(record, page)
@@ -70,7 +72,7 @@ def item_figures(
         plan = plan_there(plan, listing.platform, listing, profiles)
     return (
         paid,
-        _worth(value, page, today),
+        _worth(value, why_no_value, page, today),
         _asking(active, price, page),
         _would_earn(plan, price, page, listing),
         *earlier,
@@ -92,9 +94,11 @@ def _paid(record: InventoryRecord, page: str) -> Figure:
     return Figure("You paid", money(basis.recorded), note, f"{page}/costs")
 
 
-def _worth(value: ValueRecord | None, page: str, today: date) -> Figure:
+def _worth(value: ValueRecord | None, why_none: str, page: str, today: date) -> Figure:
     path = f"{page}/research"
     if value is None:
+        if why_none:
+            return Figure("It is worth", "", why_none, path, "Not known yet")
         return Figure("It is worth", "", "Compare it with sold ones", path, "Not researched")
     age = (today - value.valued_on).days
     parts = []

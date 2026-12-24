@@ -369,6 +369,7 @@ def _overview(
     details = ItemDetailsRepository(store).get(record.inventory_id)
     plan = ItemPricing(store).plan(record.inventory_id)
     value = ItemValues(store).current(record.inventory_id)
+    why_no_value = ItemValues(store).why_none(record.inventory_id)
     listings = MarketplaceListings(store).list(record.inventory_id)
     offers = Offers(store).list(record.inventory_id)
     valuation = store.baseline_valuation(record.inventory_id)
@@ -384,6 +385,7 @@ def _overview(
             details=details,
             plan=plan,
             value=value,
+            why_no_value=why_no_value,
             listings=listings,
             offers=offers,
             has_listing_text=bool(ListingTexts(store).by_platform(record.inventory_id)),
@@ -395,6 +397,7 @@ def _overview(
             record,
             plan=plan,
             value=value,
+            why_no_value=why_no_value,
             listings=listings,
             sale=sale_row,
             returned=sales.returned,

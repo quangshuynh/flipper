@@ -12,6 +12,7 @@ from research.estimate import Confidence, Observation, PriceSummary, estimate_ma
 TODAY = date(2026, 12, 22)
 NEW = ComparableCondition.NEW
 USED = ComparableCondition.USED_TESTED
+PARTS = ComparableCondition.FOR_PARTS
 LOW, MEDIUM, HIGH = Confidence.LOW, Confidence.MEDIUM, Confidence.HIGH
 
 
@@ -313,6 +314,30 @@ def test_confidence_falls_when_under_half_the_sales_are_a_clean_match(
 ):
     sales = [_sold()] * clean + [_sold(**mismatch)] * others
     assert _estimate(sales).confidence is confidence
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {},
+        {"adjustment_bps": -6000},
+        {"condition": NEW},
+        {"condition": ComparableCondition.UNKNOWN},
+    ],
+)
+def test_what_working_ones_bring_says_little_about_a_broken_one(other):
+    estimate = _estimate([_sold(**other)] * 5, condition=PARTS)
+    assert estimate.confidence is LOW
+    assert estimate.reasons == (
+        "No sold price is for one that is broken or for parts, which usually sells for less.",
+    )
+
+
+@pytest.mark.parametrize("adjusted", [0, -500])
+def test_one_sold_for_parts_is_enough_to_judge_a_broken_one_like_any_other(adjusted):
+    broken = _sold(condition=PARTS, adjustment_bps=adjusted)
+    assert _estimate([_sold()] * 5 + [broken], condition=PARTS).confidence is MEDIUM
+    assert _estimate([_sold(condition=PARTS)] * 5, condition=PARTS).confidence is HIGH
 
 
 @pytest.mark.parametrize("condition", [None, ComparableCondition.UNKNOWN])

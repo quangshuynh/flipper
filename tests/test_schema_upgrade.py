@@ -16,7 +16,7 @@ from inventory import migrations
 from inventory.archive import bring_back
 from inventory.corrections import ItemCorrections
 from inventory.costs import CostLedger, PurchaseCosts
-from inventory.details import ItemDetailsRepository
+from inventory.details import ItemDetailsRepository, parse_details
 from inventory.events import ItemHistory
 from inventory.migrations import CURRENT_SCHEMA_VERSION
 from inventory.store import InventoryStore
@@ -25,6 +25,7 @@ from marketplace.pricing import ItemPricing
 from reports.portfolio import load_portfolio
 from reports.records_check import check_records
 from reports.service import ProfitState, load_sale_row, load_sales_report, sales_totals
+from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from tests.schema_helpers import database_at_version
 
@@ -162,6 +163,29 @@ def test_a_return_from_before_version_24_leaves_every_cost_open(database, monkey
         ProfitState.PROVISIONAL,
         Decimal("34.49"),
     )
+
+
+def test_a_value_from_before_version_26_does_not_know_its_condition(database, monkeypatch):
+    database_at_version(database, 25, monkeypatch)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            """INSERT INTO market_values (
+                inventory_internal_id, value_cents, basis, confidence, evidence_json, valued_on,
+                created_at
+            ) SELECT internal_id, 8000, 'own_judgement', 'none', '{}', '2026-10-12',
+                '2026-10-12T10:00:00Z'
+            FROM inventory_items WHERE inventory_id = 'Q0003'"""
+        )
+    store = InventoryStore(database)
+    values, details = ItemValues(store), ItemDetailsRepository(store)
+
+    [value] = values.history("Q0003")
+    assert (value.value_cents, value.condition, value.is_outdated) == (8000, None, False)
+    # It counts, whatever the owner says about the condition, except that the item is broken.
+    for condition, counts in (("used_tested", True), ("for_parts", False)):
+        details.save("Q0003", parse_details({"category": "gpu", "condition": condition}))
+        assert (values.current("Q0003") is not None) is counts
+        assert check_records(store).ok
 
 
 def test_an_upgrade_that_fails_leaves_the_old_inventory_untouched(database, monkeypatch):

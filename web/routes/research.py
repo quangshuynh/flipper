@@ -17,7 +17,7 @@ from marketplace.pricing import ItemPricing
 from reports.portfolio import STALE_VALUE_DAYS
 from research.comparable_import import template_csv
 from research.evidence import Comparables
-from research.values import FROM_COMPARABLES, ItemValues, ValueRecord
+from research.values import FROM_COMPARABLES, ItemValues, ValueRecord, current_of
 from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
 from web.edits import EditForm
@@ -69,7 +69,7 @@ def _show(
     records = Comparables(store).list(record.inventory_id)
     found = evidence.evidence(records, subject, query=query, added=added)
     values = ItemValues(store).history(record.inventory_id)
-    value = values[0] if values else None
+    value = current_of(values)
     estimate = found["estimate"]
     cost = record.cost_basis.recorded
     return item_page(
@@ -78,7 +78,8 @@ def _show(
         "research",
         "research",
         value=value,
-        earlier_values=values[1:],
+        why_no_value=ItemValues(store).why_none(record.inventory_id),
+        earlier_values=[old for old in values if old != value],
         value_is_stale=(value is not None and (today() - value.valued_on).days > STALE_VALUE_DAYS),
         # Adopting the same estimate again on the same day would only repeat it.
         is_current=(

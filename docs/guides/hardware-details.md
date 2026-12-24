@@ -49,6 +49,9 @@ it and how it was used. It goes into the listing text word for word. Flaws have 
 on the [Listing text](listing-prep.md) tab. **What to check on this kind of item** lists what often
 goes wrong with it.
 
+When you change the condition, the [value](prices-and-values.md#give-an-item-its-value) that you
+gave the item before no longer counts, because it was for one in the old condition.
+
 ## What comes with it
 
 Tick what is included, and write down everything else, one thing per line. **Missing** is as

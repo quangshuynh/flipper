@@ -508,6 +508,17 @@ def _sent_back_to_the_seller(connection: sqlite3.Connection) -> None:
     connection.execute("ALTER TABLE item_archives_v25 RENAME TO item_archives")
 
 
+def _condition_of_a_value(connection: sqlite3.Connection) -> None:
+    """v26: what condition an item was in when it was valued, because a value counts only for that.
+
+    ``NULL`` means that nobody had said so by then. A value from before this version does not know.
+    """
+    connection.execute(
+        """ALTER TABLE market_values ADD COLUMN condition TEXT
+            CHECK (condition IS NULL OR length(condition) BETWEEN 1 AND 40)"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -519,6 +530,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (23, _buying_plans),
     (24, _costs_before_a_return),
     (25, _sent_back_to_the_seller),
+    (26, _condition_of_a_value),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

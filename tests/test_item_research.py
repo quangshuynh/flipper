@@ -377,6 +377,67 @@ def test_a_value_for_an_earlier_day_joins_the_earlier_ones(browser, store):
     assert f"Earlier values {before} Your own judgement USD 610.00" in _text(page)
 
 
+def test_a_value_for_another_condition_is_named_and_does_not_count(browser, store):
+    _add(store, paid="230")
+    _describe(store)
+    ItemValues(store).set_own("Q0001", value="340", valued_on=TODAY.isoformat())
+    _describe(store, condition="for_parts")
+
+    page = browser.get(RESEARCH)
+
+    receipt = _receipt(page)
+    assert (
+        "Not known yet USD 340.00 was for a tested one. Collect sold prices for the condition it "
+        "is in now and use the estimate, or enter your own value." in receipt
+    )
+    assert "it cost" not in receipt
+    assert f"Earlier values {TODAY} Your own judgement, for a tested one USD 340.00" in _text(page)
+
+    # A new one is for the condition that the item is in now.
+    after = _follow(
+        browser,
+        _press(browser, f"{RESEARCH}/own-value", value="95", valued_on=TODAY.isoformat()),
+    )
+    assert "USD 95.00 is now its value." in _text(after)
+    assert f"As of {TODAY} USD 95.00 Less than it cost USD 135.00" in _receipt(after)
+
+
+def test_an_estimate_can_be_used_again_once_the_condition_is_another_one(browser, store):
+    _add(store)
+    _describe(store)
+    _found(store, "690", "700", "710")
+    shown = {"shown": "70000"}
+    _press(browser, f"{RESEARCH}/value", **shown)
+    assert "This is the value you use." in _text(browser.get(RESEARCH))
+    _describe(store, condition="for_parts")
+
+    page = _text(browser.get(RESEARCH))
+    assert "USD 700.00 was for a tested one. Collect sold prices for the condition" in page
+    assert "Use USD 700.00 as its value" in page
+    assert "No sold price is for one that is broken or for parts" in page
+
+    _press(browser, f"{RESEARCH}/value", **shown)
+    assert [value.condition for value in ItemValues(store).history("Q0001")] == [
+        "for_parts",
+        "used_tested",
+    ]
+    assert "Estimated from sold prices, low confidence." in _receipt(browser.get(RESEARCH))
+
+
+def test_sold_prices_without_a_value_are_counted_beside_the_button_that_uses_them(browser, store):
+    _add(store)
+    _describe(store)
+    _found(store, "690", "700", "710")
+
+    page = browser.get(RESEARCH)
+
+    assert (
+        "Not known yet 3 sold prices found, no value chosen yet. Use the estimate or enter your "
+        "own value." in _receipt(page)
+    )
+    assert "Use USD 700.00 as its value" in _text(page)
+
+
 def test_a_wrong_own_value_is_explained_and_kept_in_the_form(browser, store):
     _add(store)
 
@@ -430,8 +491,23 @@ def test_a_sold_item_keeps_its_research_but_offers_no_forms(browser, store):
     page = browser.get(RESEARCH)
 
     assert "USD 700.00 sold" in _text(page)
+    assert "No value was recorded while you had it." in _text(page)
     assert f'action="{RESEARCH}' not in page.text
     assert f'href="{RESEARCH}/comparables/' not in page.text
+
+
+def test_a_sold_item_says_which_condition_its_value_was_for(browser, store):
+    _add(store)
+    _describe(store)
+    ItemValues(store).set_own("Q0001", value="340", valued_on=TODAY.isoformat())
+    _describe(store, condition="for_parts")
+    sold = {"marketplace": "eBay", "sold_on": TODAY.isoformat(), "price": "92"}
+    facts = parse_sale_facts({**sold, "buyer_shipping": "0"})
+    ManualSales(store).record("Q0001", facts, parse_selling_costs({}))
+
+    page = _text(browser.get(RESEARCH))
+
+    assert "Its value Not known yet USD 340.00 was for a tested one. Earlier values" in page
 
 
 # What the drawing compares the prices with

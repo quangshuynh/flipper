@@ -48,6 +48,7 @@ def price_ladder(
     plan: PricingPlan,
     *,
     value: ValueRecord | None = None,
+    why_no_value: str = "",
     listings: Sequence[ListingRecord] = (),
     offers: Sequence[OfferRecord] = (),
     tried: int | None = None,
@@ -57,7 +58,7 @@ def price_ladder(
 
     ``profiles`` are the owner's fees, for prices that belong to another marketplace than the one
     the item is planned for. ``listings`` may include ended ones, because an offer can outlive its
-    listing.
+    listing. ``why_no_value`` says why there is no value although somebody looked.
     """
     rungs: list[Rung] = []
     unreachable: list[str] = []
@@ -90,7 +91,10 @@ def price_ladder(
     if plan.inputs.asking_price_cents not in [one.asking_price_cents for one in active]:
         planned = "Your planned price" if active else "Your asking price"
         add(planned, plan.inputs.asking_price_cents)
-    if value is not None:
+    if value is None:
+        if why_no_value:
+            unreachable.append(f"{why_no_value}, so there is no line for what it is worth.")
+    else:
         # A buyer pays the value in all, so the price is what the shipping leaves of it.
         total, shipping = value.value_cents, plan.inputs.buyer_shipping_cents
         if shipping is None:

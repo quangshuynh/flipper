@@ -4,6 +4,7 @@
 {% import "partials/selling.html" as s %}
 {% set page = '/inventory/' ~ record.inventory_id %}
 {% set needs = plan.missing + (() if plan.cost_cents is not none else ('what you paid',)) %}
+{% set find_value %}{% if why_no_value %}<p><a href="{{ page }}/research">Find its value</a></p>{% endif %}{% endset %}
 {% block item %}
 <div class="with-receipt">
 <section class="receipt" aria-labelledby="receipt-title">
@@ -11,7 +12,7 @@
 <p>{{ ladder.main.label }}{% if ladder.main.note %}, {{ ladder.main.note }}{% endif %}. An estimate, not a result.{% if ladder.main.fees %} {{ ladder.main.fees }}.{% endif %}</p>
 {{ s.estimate_lines(ladder.main.outcome, plan.cost_cents, plan.unknown_costs) }}
 {{ s.estimate_notes(ladder.main.outcome, plan, page, ladder.main.fees, ladder.main.listing, is_pricing=true) }}
-{% elif in_stock %}<h2 id="receipt-title">What you would keep</h2><p>Enter an asking price to see fees, shipping, and profit line by line.</p>{% for text in ladder.unreachable %}<p>{{ text }}</p>{% endfor %}
+{% elif in_stock %}<h2 id="receipt-title">What you would keep</h2><p>Enter an asking price to see fees, shipping, and profit line by line.</p>{% for text in ladder.unreachable %}<p>{{ text }}</p>{% endfor %}{{ find_value }}
 {% else %}<h2 id="receipt-title">No price was planned</h2><p>Nothing was entered here before it left your stock.</p>{% endif %}
 </section>
 
@@ -23,7 +24,7 @@
 <td data-label="Price">{% if rung.is_target and plan.unknown_costs %}at least {% endif %}{{ rung.outcome.price_cents|cents }}</td><td data-label="You receive">{{ v.cents(rung.outcome.estimate.net_cents) }}</td>
 <td data-label="Profit">{% if plan.unknown_costs and profit %}at {{ 'most' if profit > 0 else 'least' }} {% endif %}{{ v.result_cents(profit, '') }}</td><td data-label="Return">{% if rung.outcome.roi is none %}{{ v.unknown() }}{% else %}{{ rung.outcome.roi|limited_share(rung.outcome.roi_bound) }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-{% for text in ladder.unreachable %}<p class="muted">{{ text }}</p>{% endfor %}
+{% for text in ladder.unreachable %}<p class="muted">{{ text }}</p>{% endfor %}{{ find_value }}
 {% if in_stock %}<form class="inline-form" method="get" action="{{ page }}/pricing">{{ f.money('try', 'try', 'Try another price', tried) }}<button class="button secondary" type="submit">Show result</button></form>{% endif %}
 </section>{% endif %}
 

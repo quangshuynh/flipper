@@ -323,7 +323,7 @@ def test_a_price_is_either_sold_or_asked(prospect):
 
 
 def test_a_value_is_dated_and_the_earlier_ones_stay(item):
-    assert item("inventory value Q0001") == "Q0001: RTX 3070\nCurrent value: unknown\n"
+    assert item("inventory value Q0001").startswith("Q0001: RTX 3070\nCurrent value: unknown")
     assert item(
         'inventory value Q0001 --set 250 --low 220 --high 260 --date 2026-08-01 --note "a guess"'
     ) == (
@@ -345,6 +345,43 @@ def test_a_value_is_dated_and_the_earlier_ones_stay(item):
         24025,
         25000,
     ]
+
+
+def test_a_value_for_another_condition_is_not_the_current_one(item):
+    item("inventory describe Q0001 --set category=gpu condition=used_tested")
+    item("inventory value Q0001 --set 340")
+    item("inventory price Q0001 --asking-price 360 --fee-rate 0 --fixed-fee 0 --shipping-cost 0")
+    assert "What it is worth: USD 340.00\n" in item("inventory price Q0001")
+
+    item("inventory describe Q0001 --set condition=for_parts")
+    value = f"USD 340.00 | {TODAY} | Your own judgement"
+    assert item("inventory value Q0001") == (
+        "Q0001: RTX 3070\n"
+        "Current value: unknown | USD 340.00 was for a tested one\n"
+        f"Earlier value: {value} | for a tested one\n"
+    )
+    assert item("inventory show Q0001").endswith(
+        "Estimated value\n  unknown | USD 340.00 was for a tested one\n"
+    )
+    ladder = item("inventory price Q0001")
+    assert "What it is worth: " not in ladder
+    assert (
+        "  USD 340.00 was for a tested one, so there is no line for what it is worth.\n" in ladder
+    )
+    assert "Estimated value: unknown\n" in item("reports portfolio")
+
+    assert item("inventory value Q0001 --set 95") == (
+        f"Recorded for Q0001: USD 95.00 | {TODAY} | Your own judgement\n"
+    )
+    assert f"Current value: USD 95.00 | {TODAY} | Your own judgement\n" in item(
+        "inventory value Q0001"
+    )
+
+
+def test_the_prices_found_are_named_while_no_value_is_chosen(item):
+    assert item("inventory value Q0001") == (
+        "Q0001: RTX 3070\nCurrent value: unknown | 2 sold prices found, no value chosen yet\n"
+    )
 
 
 def test_a_value_for_an_earlier_day_is_not_the_current_one(item):

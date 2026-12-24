@@ -57,7 +57,7 @@ from research.prospects import (
     ProspectRecord,
     Prospects,
 )
-from research.values import FROM_COMPARABLES, ItemValues, ValueRecord
+from research.values import FROM_COMPARABLES, ItemValues, ValueRecord, current_of
 
 _CONDITIONS = [condition.value for condition in ComparableCondition]
 _SOURCES = [source.value for source in SourceIdentity]
@@ -550,6 +550,7 @@ def value_line(value: ValueRecord) -> str:
         basis,
         _value_range(value),
         f"{(now - value.valued_on).days} days old" if is_stale(value, now) else "",
+        value.mismatch,
         value.note,
     )
 
@@ -585,16 +586,21 @@ def _value(store: InventoryStore, args: argparse.Namespace) -> None:
     elif args.note is not None:
         raise InventoryValidationError("--note needs a value, from --set or --from-comparables")
     else:
-        _print_values(record, values.history(record.inventory_id))
+        _print_values(record, values)
         return
     current = values.current(record.inventory_id)
     if current is not None and current != value:  # there is one for a later day
         print(f"Current value: {value_line(current)}")
 
 
-def _print_values(record: InventoryRecord, values: list[ValueRecord]) -> None:
+def _print_values(record: InventoryRecord, values: ItemValues) -> None:
+    history = values.history(record.inventory_id)
+    current = current_of(history)
     print(heading(record))
-    if not values:
-        print("Current value: unknown")
-    for index, value in enumerate(values):
-        print(f"{'Earlier' if index else 'Current'} value: {value_line(value)}")
+    if current is None:
+        print(f"Current value: {line(UNKNOWN, values.why_none(record.inventory_id))}")
+    else:
+        print(f"Current value: {value_line(current)}")
+    for value in history:
+        if value != current:
+            print(f"Earlier value: {value_line(value)}")

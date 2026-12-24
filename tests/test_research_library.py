@@ -10,6 +10,8 @@ import pytest
 from deals.categories import DealCategory
 from deals.comparables import MAX_COMPARABLES, ComparableCondition, ComparableType
 from deals.models import AmountStatus, Money, SourceIdentity
+from inventory.archive import archive_item
+from inventory.details import CONDITIONS, ItemDetailsRepository, parse_details
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore
@@ -113,6 +115,12 @@ def buy(store, connection, prospect_id="P0001"):
     )
     mark_bought(connection, prospect_id, inventory_internal_id=item.lastrowid, at=store.now())
     return inventory_id
+
+
+def describe(store, condition, inventory_id="Q0001"):
+    """Say what condition an item is in, or with an empty text that nobody knows."""
+    details = parse_details({"category": "gpu", "condition": condition})
+    ItemDetailsRepository(store).save(inventory_id, details)
 
 
 def events(store, inventory_id="Q0001"):
@@ -930,6 +938,119 @@ def test_a_value_for_an_earlier_day_does_not_replace_a_later_one(store, values):
     recorded = events(store)[-1]
     assert recorded.summary == "Value on 2026-06-01 set to USD 90.00 by your own judgement"
     assert recorded.changes == {}
+
+
+@pytest.mark.parametrize(
+    ("made_for", "now", "counts"),
+    [
+        ("used_tested", "used_tested", True),
+        ("used_tested", "for_parts", False),
+        ("used_untested", "used_tested", False),
+        ("for_parts", "used_tested", False),
+        ("for_parts", "for_parts", True),
+        # Nobody had said what condition it was in. That contradicts nothing unless it is broken.
+        ("", "used_tested", True),
+        ("", "for_parts", False),
+        # Nobody says what condition it is in now.
+        ("used_tested", "", True),
+        ("", "", True),
+    ],
+)
+def test_a_value_counts_for_the_condition_it_was_made_for(store, values, made_for, now, counts):
+    item = add_item(store)
+    describe(store, made_for)
+    made = values.set_own("Q0001", value="340", valued_on=TODAY)
+    assert (made.condition, made.is_outdated, made.mismatch) == (made_for or None, False, "")
+
+    describe(store, now)
+
+    [kept] = values.history("Q0001")
+    assert (kept.internal_id, kept.is_outdated) == (made.internal_id, not counts)
+    assert values.current("Q0001") == (kept if counts else None)
+    assert values.current_by_item() == ({item.internal_id: kept} if counts else {})
+
+
+def test_an_estimate_is_kept_with_the_condition_of_the_item_too(store, comparables, values):
+    add_item(store)
+    describe(store, "used_tested")
+    comparables.add("Q0001", sold("300"))
+    estimate = comparables.estimate("Q0001", condition="used_tested", today=TODAY)
+    assert values.adopt("Q0001", estimate, valued_on=TODAY).condition == "used_tested"
+    describe(store, "for_parts")
+    assert values.current("Q0001") is None
+
+
+def test_the_last_value_for_the_present_condition_counts_again(store, values):
+    """It broke, was valued as a broken one, and works again."""
+    add_item(store)
+    describe(store, "used_tested")
+    working = values.set_own("Q0001", value="340", valued_on="2026-12-01")
+    describe(store, "for_parts")
+    broken = values.set_own("Q0001", value="95", valued_on="2026-12-10")
+    assert values.current("Q0001") == broken
+    describe(store, "used_tested")
+    assert values.current("Q0001") == working
+
+    # For the item, this is a new value after the one of 340, although 95 has a later day.
+    repaired = values.set_own("Q0001", value="320", valued_on="2026-12-05")
+    assert values.current("Q0001") == repaired
+    assert [value.value_cents for value in values.history("Q0001")] == [95_00, 320_00, 340_00]
+    recorded = events(store)[-1]
+    assert recorded.summary == "Value set to USD 320.00 by your own judgement"
+    assert recorded.changes == {"value_cents": (340_00, 320_00)}
+
+
+def test_an_outdated_value_says_what_it_was_for(store, values):
+    add_item(store)
+    values.set_own("Q0001", value="1", valued_on=TODAY)
+    for condition in CONDITIONS:
+        describe(store, condition)
+        values.set_own("Q0001", value="1", valued_on=TODAY)
+    assert [value.mismatch for value in values.history("Q0001")] == [
+        "",
+        "for an untested one",
+        "for a tested one",
+        "for an open-box one",
+        "for a new one",
+        "noted without a condition",
+    ]
+    describe(store, "new")
+    assert values.history("Q0001")[0].mismatch == "for a broken one"
+
+
+def test_why_an_item_has_no_value_is_said_once_somebody_looked(store, comparables, values):
+    for _ in range(8):
+        add_item(store)
+    # Q0001 was never looked at. Q0002 to Q0004 have prices of similar ones.
+    for price in ("300", "310", "320"):
+        comparables.add("Q0002", sold(price))
+    comparables.set_excluded("M000003", True)
+    comparables.add("Q0002", asking("900"))
+    comparables.add("Q0003", sold("300"))
+    comparables.add("Q0004", asking("300"))
+    comparables.add("Q0004", sold("300", currency="EUR"))
+    # Q0005 has a value, and Q0006 had one until it broke. Q0007 and Q0008 are gone.
+    for number in ("Q0005", "Q0006", "Q0007"):
+        comparables.add(number, sold("300"))
+        describe(store, "used_tested", number)
+    for number in ("Q0005", "Q0006"):
+        values.set_own(number, value="1340", valued_on=TODAY)
+    describe(store, "for_parts", "Q0006")
+    archive_item(store, "Q0007", reason="lost")
+
+    reasons = {
+        store.get(number).internal_id: reason
+        for number, reason in {
+            "Q0002": "2 sold prices found, no value chosen yet",
+            "Q0003": "1 sold price found, no value chosen yet",
+            "Q0004": "No sold price counts yet",
+            "Q0006": "USD 1,340.00 was for a tested one",
+        }.items()
+    }
+    assert values.why_none_by_item() == reasons
+    for item in store.list():
+        if item.inventory_id != "Q0007":
+            assert values.why_none(item.inventory_id) == reasons.get(item.internal_id, "")
 
 
 @pytest.mark.parametrize(

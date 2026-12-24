@@ -42,10 +42,12 @@ def next_step(
     sale: SaleReportRow | None,
     today: date,
     open_sales: Sequence[str] = (),
+    why_no_value: str = "",
 ) -> NextStep:
     """Work out the next step from what is recorded, without guessing at anything else.
 
-    ``open_sales`` are the S-numbers of the sales of this item that count.
+    ``open_sales`` are the S-numbers of the sales of this item that count. ``why_no_value`` says why
+    there is no value although somebody looked.
     """
     page = f"/inventory/{record.inventory_id}"
     active = [listing for listing in listings if listing.active]
@@ -95,7 +97,12 @@ def next_step(
             (("Add the listing", f"{page}/selling#listings"), record_sale),
         )
     return _before_listing(
-        page, details=details, plan=plan, value=value, has_listing_text=has_listing_text
+        page,
+        details=details,
+        plan=plan,
+        value=value,
+        why_no_value=why_no_value,
+        has_listing_text=has_listing_text,
     )
 
 
@@ -122,6 +129,7 @@ def _before_listing(
     details: ItemDetails | None,
     plan: PricingPlan,
     value: ValueRecord | None,
+    why_no_value: str,
     has_listing_text: bool,
 ) -> NextStep:
     prepare = ("Prepare listing", f"{page}/listing")
@@ -133,6 +141,11 @@ def _before_listing(
             (("Describe the item", f"{page}/details"), prepare),
         )
     if plan.inputs.asking_price_cents is None and value is None:
+        if why_no_value:
+            return NextStep(
+                f"{why_no_value}. Decide what it is worth before you set a price.",
+                (("Find its value", f"{page}/research"), prepare),
+            )
         return NextStep(
             "Find out what others were sold for before you set a price.",
             (("Research the price", f"{page}/research"), prepare),

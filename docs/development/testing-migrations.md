@@ -59,9 +59,9 @@ item, owned through an explicit foreign key. It changes no existing table or row
 are exact integer cents where `NULL` means unknown, and checks keep the minimum offer at or below
 the asking price. Drafts never feed valuation or accounting.
 
-Versions 16 to 23 only add tables. Version 24 adds a column to one of those, and version 25 writes
-another one anew, with all of its rows. None of them changes what was recorded before, and they
-invent nothing for older records: what was never entered stays unknown.
+Versions 16 to 23 only add tables. Versions 24 and 26 add a column to one of those, and version 25
+writes another one anew, with all of its rows. None of them changes what was recorded before, and
+they invent nothing for older records: what was never entered stays unknown.
 
 | Version | Tables | What they hold |
 | --- | --- | --- |
@@ -75,6 +75,7 @@ invent nothing for older records: what was never entered stays unknown.
 | 23 | `prospect_plans` | What the owner assumes about a possible purchase. The most to pay is worked out from it and never stored |
 | 24 | `sale_returns` | Which costs a sale had when its item came back. If the return is cancelled, only a kind of cost that is still the same counts as confirmed again |
 | 25 | `item_archives` | Allows one more reason: the item was sent back to the seller. SQLite cannot change the check of a table, so the table is rebuilt |
+| 26 | `market_values` | Which condition an item was in when it was valued. A value counts only for that one. A value from before does not say it, and counts unless the item is for parts |
 
 Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
 Q-numbers, so their numbers are never used twice.

@@ -134,9 +134,11 @@ def _print_plan(store: InventoryStore, record: InventoryRecord, plan: PricingPla
 def _print_ladder(store: InventoryStore, record: InventoryRecord, plan: PricingPlan) -> None:
     """Print every price that matters, with the figures of the pricing page."""
     in_stock = record.status in ACTIVE_INVENTORY_STATUSES
+    values = ItemValues(store)
     ladder = price_ladder(
         plan,
-        value=ItemValues(store).current(record.inventory_id),
+        value=values.current(record.inventory_id),
+        why_no_value=values.why_none(record.inventory_id) if in_stock else "",
         listings=MarketplaceListings(store).list(record.inventory_id) if in_stock else (),
         offers=Offers(store).list(record.inventory_id) if in_stock else (),
         profiles=FeeProfiles(store).list(),
