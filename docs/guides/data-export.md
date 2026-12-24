@@ -49,8 +49,7 @@ drive has failed:
 1. On the old computer, choose **Back up now**, and copy the new backup to a USB stick or another
    drive. It is a folder, for example `flipper-backup-20261222-150405`. Record nothing more there
    from now on, because what you enter on two computers cannot be joined again.
-2. On the new computer, install Flipper as described under
-   [Requirements](../getting-started.md#requirements).
+2. On the new computer, [install Flipper](../getting-started.md#install-flipper).
 3. Choose a new folder for your records, for example `C:\my-records`, and restore the backup into
    it. Run this in the Flipper folder, with your own two paths:
 

@@ -20,18 +20,55 @@ start Flipper again.
 
 ## I want to go back to an older version
 
-An older version refuses records that a newer one has upgraded. The copy from before the upgrade
-lies beside the database and is named after the old version of the database, for example
-`flipper_inventory.before-upgrade-v15.db`:
+1. Stop Flipper, open a terminal in its folder, and activate the virtual environment as [for a
+   start](../getting-started.md#start-flipper-again). Every version has a short code, which begins
+   the lines that these commands print. The first lists the versions that you had, and the second
+   the newest that there are:
 
-1. Stop Flipper, and install the older version again.
-2. Rename `flipper_inventory.db`, for example to `flipper_inventory.newer.db`. If a crash left a
+    ```bash
+    git reflog -10
+    git log --oneline -20
+    ```
+
+2. Go to the version that you want, with its code in place of this one, and install what it needs.
+   Git answers with a long note about a "detached HEAD". It only means that you are at one fixed
+   version now.
+
+    ```bash
+    git checkout 2dfa427
+    python -m pip install -r requirements.txt
+    ```
+
+3. Start Flipper. If it opens, you are done. If it stops and says that the "inventory database
+   schema is newer than this Flipper version", the newer version has upgraded your records, and the
+   older one needs the copy from before that. The copy lies beside the database, in the folder
+   `data` unless you keep your records elsewhere, and is named after the old version of the
+   database, for example `flipper_inventory.before-upgrade-v15.db`.
+4. Rename `flipper_inventory.db`, for example to `flipper_inventory.newer.db`. If a crash left a
    `flipper_inventory.db-journal` beside it, rename that to `flipper_inventory.newer.db-journal`,
    because it belongs to this file only.
-3. Copy the file from before the upgrade, and name the new copy `flipper_inventory.db`.
+5. Copy the file from before the upgrade, name the new copy `flipper_inventory.db`, and start
+   Flipper again.
 
 Everything that you recorded after the upgrade is missing in it. Without such a copy, [restore a
 backup](../guides/data-export.md#restore) from before the upgrade.
+
+If you [update without Git](../getting-started.md#update-without-git), start Flipper in the folder
+of the older version instead. It still has your records from before the update.
+
+### Return to the newest version
+
+Stop Flipper. `git pull` does not work while you are at an older version, so go back to the newest
+one first:
+
+```bash
+git switch main
+git pull
+python -m pip install -r requirements.txt
+```
+
+The next start upgrades the records of the older version again. To go on with those in
+`flipper_inventory.newer.db` instead, swap the names of the two files before that.
 
 ## A profit stays provisional
 

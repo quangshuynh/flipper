@@ -1,14 +1,18 @@
 # Getting started
 
-## Requirements
+## Install Flipper
 
-Use Python 3.13 or newer and Git. Clone the repository, create a virtual environment, and install
-the runtime dependencies.
+You need [Python](https://www.python.org/downloads/) 3.13 or newer and
+[Git](https://git-scm.com/downloads). Open a terminal, which is PowerShell on Windows, in the folder
+that is to hold Flipper, and run these lines one by one. The first makes a folder `flipper` there,
+the second goes into it, and the others install what Flipper needs inside it:
 
 === "Windows PowerShell"
 
     ```powershell
-    py -3.13 -m venv .venv
+    git clone https://github.com/quangshuynh/flipper.git
+    cd flipper
+    py -m venv .venv
     .\.venv\Scripts\Activate.ps1
     python -m pip install -r requirements.txt
     ```
@@ -16,12 +20,48 @@ the runtime dependencies.
 === "macOS / Linux"
 
     ```bash
-    python3.13 -m venv .venv
+    git clone https://github.com/quangshuynh/flipper.git
+    cd flipper
+    python3 -m venv .venv
     source .venv/bin/activate
     python -m pip install -r requirements.txt
     ```
 
+If Windows refuses the fourth line, go on [below](#windows-refuses-to-run-the-script) and not with
+the fifth. On macOS and Linux, `python3` can be older than the Python that you installed. Name yours
+then, as in `python3.13 -m venv .venv`.
+
 No account, key, or setting is needed for anything on this page.
+
+### Windows refuses to run the script
+
+Windows may answer the line with `Activate.ps1` that "running scripts is disabled on this system".
+All that this script does is to make `python` stand for the one in the folder `.venv`. There are two
+ways on:
+
+- **Do without it.** This always works. In the Flipper folder, write `.\.venv\Scripts\python.exe`
+  wherever a page says `python`, and `.\.venv\Scripts\python.exe -m uvicorn` wherever it says
+  `uvicorn`. The fifth line above is then this one:
+
+    ```powershell
+    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+    ```
+
+- **Allow it once and for all.** Run this, answer `Y` if you are asked, and go on with the line that
+  was refused:
+
+    ```powershell
+    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+    ```
+
+    From then on, your Windows account runs every script that was written on this computer, and one
+    from the internet only if a publisher that you trust has signed it.
+
+### Install it without Git
+
+Flipper also comes as a ZIP file. On <https://github.com/quangshuynh/flipper>, choose **Code**, then
+**Download ZIP**, and unpack it. Open the terminal in the unpacked folder that holds `main.py`, and
+begin with the third line above. A [newer version](#update-without-git) comes the same way.
 
 ## Look around first
 
@@ -59,8 +99,9 @@ purchase](guides/possible-purchases.md) instead. Do you already have records on 
 
 ### Start Flipper again
 
-On another day, open a terminal in the Flipper folder, activate the virtual environment as you did
-when you installed Flipper, and start it:
+On another day, open a terminal, and go into the Flipper folder with `cd`, as in
+`cd C:\Users\you\flipper`. Activate the virtual environment as you did when you installed Flipper,
+and start it:
 
 === "Windows PowerShell"
 
@@ -75,6 +116,13 @@ when you installed Flipper, and start it:
     source .venv/bin/activate
     uvicorn web.app:app
     ```
+
+On Windows, this one line in the same folder does it as well, and also where the [script is
+refused](#windows-refuses-to-run-the-script):
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn web.app:app
+```
 
 Flipper runs until you press Ctrl+C or close that window.
 
@@ -91,6 +139,17 @@ stop it and copy both there first, or it starts with a new, empty database.
 
 ### Install a newer version
 
+Stop Flipper with Ctrl+C. In the Flipper folder, with the virtual environment activated as always,
+fetch the newest version and what it needs:
+
+```bash
+git pull
+python -m pip install -r requirements.txt
+```
+
+`git pull` prints a line like `Updating 2dfa427..23417a0`. The first of the two codes stands for the
+version that you had. Write it down in case you want it back.
+
 The first start of a newer version, or its first command, brings your records up to date. Before it
 changes anything, Flipper keeps a copy of the database as it was, in the same folder. The copy is
 named after the old version of the database, for example `flipper_inventory.before-upgrade-v15.db`,
@@ -102,6 +161,17 @@ back](operations/troubleshooting.md#i-want-to-go-back-to-an-older-version). Flip
 or deletes it. Delete it yourself once you are sure that you stay with the new version. It holds no
 attached files, because an upgrade does not touch them. A [backup](guides/data-export.md) from
 before the update has everything and can lie on another drive, so it is still a good idea.
+
+#### Update without Git
+
+If you unpacked a ZIP file, download it again, unpack it into another folder, and install that one
+like the first. Stop the old Flipper, and copy the folders `data` and `backups` and the file `.env`
+from the old folder into the new one, as far as there are any. They hold your records, the backups
+that you made, and your settings. Then start the new one, and look whether everything is there.
+
+Nothing changes in the old folder, so keep it for a while: it is your way back. If
+`FLIPPER_DATA_DIR` keeps your records in another folder, there is nothing to copy but `.env`. Both
+versions then use the same records, and the copy described above is the way back.
 
 ### Sign in, and use your phone
 

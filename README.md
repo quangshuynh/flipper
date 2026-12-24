@@ -122,15 +122,19 @@ not market data.
 
 ## Quick start
 
-Python 3.13 or newer is recommended.
+You need Python 3.13 or newer and Git. On Windows, run this in PowerShell:
 
 ```powershell
-python -m venv .venv
+git clone https://github.com/quangshuynh/flipper.git
+cd flipper
+py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-On macOS and Linux, the second line is `source .venv/bin/activate`. Then look around in the demo,
+On macOS and Linux, the third line is `python3 -m venv .venv`, and the fourth is
+`source .venv/bin/activate`. If Windows does not run the script in the fourth line, there are [two
+ways on](docs/getting-started.md#windows-refuses-to-run-the-script). Then look around in the demo,
 which does not touch your own records:
 
 ```bash
@@ -145,8 +149,9 @@ uvicorn web.app:app
 ```
 
 Open `http://127.0.0.1:8000`. The [getting-started guide](docs/getting-started.md) goes through the
-first item step by step, says how to start Flipper again on another day, and also covers settings,
-optional connections, and the scan of an exported file of listings (`python main.py`).
+first item step by step, says how to start Flipper again on another day and how to get a newer
+version, and also covers settings, optional connections, and the scan of an exported file of
+listings (`python main.py`).
 
 ## Web app
 
