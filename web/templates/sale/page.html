@@ -74,8 +74,8 @@
 </section>
 
 {% if sale.is_open %}<section class="panel" aria-labelledby="changes-title"><h2 id="changes-title">If something went wrong</h2>
-<ul class="ledger"><li><div><strong>The buyer sent it back</strong><small>What you lost on the sale stays in your books{% if not stays %}, and the item is in stock again{% endif %}.</small></div><a class="button secondary small" href="{{ page }}/return">Record a return</a></li>
-<li><div><strong>The buyer kept it and got money back</strong><small>That is a refund. It lowers what you earned.</small></div><a class="button secondary small" href="{{ page }}?edit_accounting=true#accounting">Add a refund</a></li></ul>
+<ul class="ledger"><li><div><strong>The buyer sent it back</strong><small>What you lost on the sale stays in your books{% if not stays %}, and the item is in stock again{% endif %}.</small></div><div class="card-actions"><a class="button secondary small" href="{{ page }}/return">Record a return</a></div></li>
+<li><div><strong>The buyer kept it and got money back</strong><small>That is a refund. It lowers what you earned.</small></div><div class="card-actions"><a class="button secondary small" href="{{ page }}?edit_accounting=true#accounting">Add a refund</a></div></li></ul>
 <details id="void"{% if problems.void %} open{% endif %}><summary>This sale never happened</summary>{{ f.problem('void') }}<form class="form" method="post" action="{{ page }}/void#void"><p class="muted">Voiding takes it out of every total{% if stays %}. {{ sale.inventory_id }} stays {{ stays }}{% else %} and puts {{ sale.inventory_id }} back in stock{% endif %}. You can restore it at any time.</p>{{ f.field('void', 'reason', 'Why', void_reason, maxlength=500, optional=true) }}<div class="form-actions"><button class="button secondary" type="submit">Void this sale</button></div></form></details>
 </section>{% endif %}
 {% set canceled = returns|rejectattr('active')|list %}
