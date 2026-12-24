@@ -2698,15 +2698,21 @@ class InventoryStore:
     def list_sale_costs(self, sale_id: str) -> list[SaleCostRecord]:
         sale = self.get_sale(sale_id)
         with self.reading() as connection:
-            rows = connection.execute(
-                """SELECT sale_costs.*, sales.sale_id,
-                           related.cost_id AS related_cost_id
-                FROM sale_costs JOIN sales ON sales.internal_id = sale_costs.sale_internal_id
-                LEFT JOIN sale_costs AS related
-                  ON related.internal_id = sale_costs.related_cost_internal_id
-                WHERE sale_costs.sale_internal_id = ? ORDER BY sale_costs.internal_id""",
-                (sale.internal_id,),
-            ).fetchall()
+            return self.sale_costs_in(connection, sale.internal_id)
+
+    def sale_costs_in(
+        self, connection: sqlite3.Connection, sale_internal_id: int
+    ) -> list[SaleCostRecord]:
+        """The costs of a sale inside the caller's transaction, in the order of their entry."""
+        rows = connection.execute(
+            """SELECT sale_costs.*, sales.sale_id,
+                       related.cost_id AS related_cost_id
+            FROM sale_costs JOIN sales ON sales.internal_id = sale_costs.sale_internal_id
+            LEFT JOIN sale_costs AS related
+              ON related.internal_id = sale_costs.related_cost_internal_id
+            WHERE sale_costs.sale_internal_id = ? ORDER BY sale_costs.internal_id""",
+            (sale_internal_id,),
+        ).fetchall()
         return [self._sale_cost_record(row) for row in rows]
 
     def list_all_sale_costs(self) -> list[SaleCostRecord]:

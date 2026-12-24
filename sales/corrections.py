@@ -21,11 +21,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_money, parse_day, parse_usd
+from inventory.amounts import clean_text, format_exact, parse_day, parse_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import record_event
 from inventory.store import CATEGORY_OF_COST, RECONCILIATION_CATEGORIES
-from sales.recording import check_order
+from sales.recording import check_order, refuse_what_ebay_reported
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore, SaleCostRecord, SaleRecord
@@ -95,6 +95,17 @@ def parse_return_facts(fields: Mapping[str, str], *, now: str | None = None) -> 
         fee_credit_cents=parse_usd(fields.get("fee_credit"), "fees credited back"),
         return_shipping_cents=parse_usd(fields.get("return_shipping"), "return shipping"),
         reason=clean_text(fields.get("reason"), "reason", REASON_MAX),
+    )
+
+
+def refund_in_words(cents: int | None, before: Decimal, currency: str) -> str:
+    """The refund of a return, with what had been refunded already. Blank while it is unknown."""
+    amount = "" if cents is None else format_exact(_usd(cents), currency)
+    if not before:
+        return amount
+    earlier = format_exact(before, currency)
+    return (
+        f"{amount} on top of {earlier} recorded before" if cents else f"{earlier}, recorded before"
     )
 
 
@@ -214,7 +225,14 @@ class SaleCorrections:
                     f"{sale.sale_id} was paid in {sale.currency}; record the return without "
                     "amounts and enter them as sale costs in that currency"
                 )
+            recorded = store.sale_costs_in(connection, sale.internal_id)
+            for kind, cents in (
+                (("refund", "reduce"), facts.refund_cents),
+                (("marketplace_fee", "increase"), facts.fee_credit_cents),
+            ):
+                refuse_what_ebay_reported(sale, recorded, kind, cents)
             self._check_amounts(connection, sale, facts)
+            refunded = self._recorded(connection, sale, "refund") or Decimal(0)
             item = self._item(connection, sale)
             at = store.now()
             return_id = store.next_identifier(connection, "return_id_sequence", "R")
@@ -246,11 +264,7 @@ class SaleCorrections:
                 ),
             )
             status = self._without_this_sale(connection, item)
-            refund = (
-                f"refund {format_money(facts.refund_cents)}"
-                if facts.refund_cents is not None
-                else "refund not recorded yet"
-            )
+            refund = refund_in_words(facts.refund_cents, refunded, sale.currency)
             # The reason stands on the return. History can never be edited, so it leaves it out.
             record_event(
                 connection,
@@ -259,7 +273,8 @@ class SaleCorrections:
                 kind="sale_returned",
                 subject_id=return_id,
                 summary=(
-                    f"{return_id}: sale {sale.sale_id} returned on {facts.returned_on}, {refund}"
+                    f"{return_id}: sale {sale.sale_id} returned on {facts.returned_on}, "
+                    + (f"refund {refund}" if refund else "refund not recorded yet")
                 ),
                 changes=_status_change(item["status"], status),
             )
@@ -465,17 +480,21 @@ class SaleCorrections:
         if facts.refund_cents:
             refunded = self._recorded(connection, sale, "refund") or Decimal(0)
             left = sale.gross_amount - refunded
+            if not left:
+                raise InventoryValidationError(
+                    f"{sale.sale_id} is refunded in full already, so enter 0 as the refund"
+                )
             if _usd(facts.refund_cents) > left:
                 raise InventoryValidationError(
-                    f"refund is more than the {_money(left)} of this sale that has not been "
+                    f"refund is more than the {format_exact(left)} of this sale that has not been "
                     "refunded yet"
                 )
         if facts.fee_credit_cents:
             fees = self._recorded(connection, sale, "marketplace_fee")
             if fees is None or _usd(facts.fee_credit_cents) > fees:
                 raise InventoryValidationError(
-                    f"fees credited back is more than the {_money(fees or Decimal(0))} of fees "
-                    "recorded for this sale; record the fees first"
+                    f"fees credited back is more than the {format_exact(fees or Decimal(0))} of "
+                    "fees recorded for this sale; record the fees first"
                 )
 
     def _write_costs(
@@ -531,7 +550,3 @@ class SaleCorrections:
 
 def _status_change(before: str, after: str) -> dict[str, tuple[str, str]] | None:
     return {"status": (before, after)} if before != after else None
-
-
-def _money(amount: Decimal) -> str:
-    return format_money(int(amount.scaleb(2).to_integral_value()))

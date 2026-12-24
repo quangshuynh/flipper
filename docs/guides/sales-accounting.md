@@ -108,6 +108,10 @@ you, such as fees that were not returned and two shipping labels, stays in your 
 can leave amounts blank and enter them later, on the page of the sale. Until you know the refund,
 the sale has no result, because what the buyer paid may have to go back.
 
+The form names what is recorded already, for example a refund that eBay reported. Enter only what
+comes on top of it, and 0 when that was all. Exactly the amount that eBay reported is refused,
+because it is most likely the same money.
+
 You can sell the item again. Each sale then has a result of its own, and the page of the item adds
 them up: **Over both sales you lost** is what the item really cost you. While it is in stock, the
 page names what the returned sale lost you on its own.

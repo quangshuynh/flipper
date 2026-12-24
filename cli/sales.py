@@ -26,7 +26,6 @@ from cli.common import (
     heading,
     line,
     moment,
-    money,
     print_asking,
     print_given_up,
     print_unknown_costs,
@@ -52,8 +51,9 @@ from marketplace.pricing import ItemPricing
 from reports.sale_receipt import sale_receipt
 from reports.service import SELLING_COST_NAMES, ProfitState, SaleReportRow, load_sale_row
 from sales.bounds import Bound, share_with_limit
-from sales.corrections import SaleCorrections, parse_return_facts
+from sales.corrections import SaleCorrections, parse_return_facts, refund_in_words
 from sales.recording import (
+    CostRecordedError,
     ManualSales,
     SellingCosts,
     add_selling_costs,
@@ -380,11 +380,37 @@ def _costs(store: InventoryStore, args: argparse.Namespace) -> None:
         sale = store.get_sale(sale.sale_id)
     entered = args.nothing_else or any(amount is not None for amount in amounts)
     if entered:
-        sale = add_selling_costs(store, sale.sale_id, _selling_costs(args))
+        costs = _selling_costs(args)
+        try:
+            sale = add_selling_costs(store, sale.sale_id, costs)
+        except CostRecordedError as error:
+            amount = amount_text(costs.amounts[error.kind])
+            raise InventoryValidationError(_ways_out(error, sale.sale_id, amount)) from error
     print(_sale_line(sale))
     row = _print_receipt(store, sale)
     if not entered and not sale.voided:
         _print_expected(store, row)
+
+
+def _ways_out(error: CostRecordedError, sale_id: str, amount: str) -> str:
+    """Name the commands that correct an amount or add another one."""
+    yours = [cost.cost_id for cost in error.recorded if cost.source == "manual"]
+    ways = []
+    if error.recorded and not error.confirmed:
+        ways.append("enter 0 if that was all")
+    if len(yours) == 1:
+        ways.append(f"correct it (sales change-cost {yours[0]} --amount {amount})")
+    elif yours:
+        ways.append(f"correct {' or '.join(yours)} (sales change-cost)")
+    kind, effect = error.kind
+    back = " --effect increase" if effect == "increase" else ""
+    ways.append(
+        f"{'add another amount' if error.recorded else 'add it'} "
+        f"(sales add-cost {sale_id} --type {kind} --amount {amount}{back})"
+    )
+    *first, last = ways
+    ways_out = f"{', '.join(first)}, or {last}" if first else last
+    return f"{error.fact}{', so nothing was changed' if error.confirmed else ''}; {ways_out}"
 
 
 def _cost_line(cost: SaleCostRecord) -> str:
@@ -488,7 +514,15 @@ def _return_sale(store: InventoryStore, args: argparse.Namespace) -> None:
     record = SaleCorrections(store).record_return(args.sale_id, facts)
     print(f"Recorded {line(record.return_id, record.sale_id, record.returned_on)}")
     sale = store.get_sale(record.sale_id)
-    print(f"Refund: {money(facts.refund_cents, sale.currency)}")
+    before = sum(
+        (
+            cost.amount if cost.effect == "reduce" else -cost.amount
+            for cost in store.list_sale_costs(sale.sale_id)
+            if cost.category == "refund" and cost.cost_id not in record.sale_cost_ids
+        ),
+        Decimal(0),
+    )
+    print(f"Refund: {refund_in_words(facts.refund_cents, before, sale.currency) or UNKNOWN}")
     _print_result(load_sale_row(store, sale))
     _print_item_status(store, sale)
 

@@ -1,6 +1,7 @@
 {% extends "sale/frame.html" %}
 {% import "partials/values.html" as v %}
 {% import "partials/forms.html" as f with context %}
+{% import "partials/return_costs.html" as c with context %}
 {% import "partials/sale_receipt.html" as r %}
 {% set page = '/sales/' ~ sale.sale_id %}
 {% set effects = (('reduce', 'It cost me this'), ('increase', 'I got this back')) %}
@@ -29,11 +30,11 @@
 <p>Enter what you know. A blank field stays unknown, and 0 says that there was {{ 'nothing more' if receipt.selling|selectattr('confirmed', 'false')|selectattr('entries')|list else 'none' }}.</p>
 {# After a return, what is open is what came back: the refund, a part of the fees, and the item. #}
 {% set open = receipt.selling|rejectattr('confirmed')|map(attribute='category')|list %}
-<div class="field-row">{% for category in (('refunds', 'fees', 'shipping') if sale.returned else ('fees', 'shipping')) if category in open %}{% set line = receipt.selling|selectattr('category', 'equalto', category)|first %}{% set total = (0 - line.amount)|money(sale.currency) if line.entries else '' %}
+<div class="field-row">{% for category in (('refunds', 'fees', 'shipping') if sale.returned else ('fees', 'shipping')) if category in open %}{% set line = receipt.selling|selectattr('category', 'equalto', category)|first %}
 {% if category == 'fees' %}{% if not (sale.returned and line.entries) %}{{ f.money('costs', 'fees', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees', ''), hint=hints.get('fees', '')) }}{% endif %}
-{% if sale.returned %}{{ f.money('costs', 'fee_credit', 'Fees you got back', entered.get('fee_credit', ''), hint=(total ~ ' of fees are recorded.') if line.entries else '') }}{% endif %}
-{% elif category == 'shipping' %}{{ f.money('costs', 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('shipping_cost', ''), hint='With what you paid to get it back.' if sale.returned else hints.get('shipping', '')) }}
-{% else %}{{ f.money('costs', 'refund', 'Refunded to the buyer', entered.get('refund', ''), hint='The buyer paid ' ~ sale.gross_amount|money(sale.currency) ~ ' in total.' ~ (' ' ~ total ~ ' is refunded already.' if line.entries else '')) }}{% endif %}{% endfor %}</div>
+{% if sale.returned %}{{ c.fee_credit('costs', sale, line, entered.get('fee_credit', '')) }}{% endif %}
+{% elif category == 'shipping' %}{{ f.money('costs', 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('shipping_cost', ''), hint='With what you paid to get it back.' ~ c.from_ebay(sale, line) if sale.returned else hints.get('shipping', '')) }}
+{% else %}{{ c.refund('costs', sale, line, entered.get('refund', '')) }}{% endif %}{% endfor %}</div>
 {% if sale.returned %}{% if 'adjustments' in open %}{{ f.check('costs', 'no_other_costs', 'No other costs', entered.get('no_other_costs') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
 {% elif 'refunds' in open or 'adjustments' in open %}{{ f.check('costs', 'nothing_else', 'No refund and no other costs', entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
 <div class="form-actions"><button type="submit">Save selling costs</button></div></form>{% endif %}{% endif %}

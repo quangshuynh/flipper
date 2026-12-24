@@ -10,19 +10,26 @@ No buyer name, address, or contact detail belongs in a sale. Flipper has no fiel
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, format_money, parse_day, parse_usd, required_usd
+from inventory.amounts import (
+    clean_text,
+    format_exact,
+    format_money,
+    parse_day,
+    parse_usd,
+    required_usd,
+)
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
 from inventory.store import CATEGORY_OF_COST
 from marketplace.channels import channel_key, channel_label
 
 if TYPE_CHECKING:
-    from inventory.store import InventoryStore, SaleRecord
+    from inventory.store import InventoryStore, SaleCostRecord, SaleRecord
 
 SALE_NOTE_MAX = 500
 # What messages call an amount that the seller enters, by how it is stored: the kind of cost, and
@@ -34,6 +41,38 @@ _COST_NAMES = {
     ("refund", "reduce"): "refund",
     ("other_adjustment", "reduce"): "other costs",
 }
+
+
+class CostRecordedError(InventoryValidationError):
+    """An amount of a kind that is recorded already, so it is most likely the same money again.
+
+    ``recorded`` are the amounts of that kind. There are none if the owner confirmed that there was
+    no such cost. ``fact`` says what is known, without the way out that fits a page.
+    """
+
+    def __init__(
+        self,
+        sale: SaleRecord,
+        kind: tuple[str, str],
+        recorded: Sequence[SaleCostRecord],
+        *,
+        confirmed: bool,
+    ) -> None:
+        self.kind, self.recorded, self.confirmed = kind, tuple(recorded), confirmed
+        known = format_exact(sum((cost.amount for cost in recorded), Decimal(0)), sale.currency)
+        if not recorded:
+            known = "you confirmed that there was none"
+        elif all(cost.source != "manual" for cost in recorded):
+            known = f"eBay already reported {known}"
+        else:
+            known = f"{known} is already recorded"
+        self.fact = f"{_COST_NAMES[kind]}: {known} for {sale.sale_id}"
+        way_out = (
+            ", so nothing was changed"
+            if confirmed
+            else "; enter 0 if that was all, or leave it out here and add it as another amount"
+        )
+        super().__init__(self.fact + way_out)
 
 
 @dataclass(frozen=True)
@@ -191,13 +230,34 @@ def _write_costs(
     return frozenset(complete)
 
 
-def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) -> SaleRecord:
+def _of_kind(costs: Sequence[SaleCostRecord], kind: tuple[str, str]) -> list[SaleCostRecord]:
+    return [cost for cost in costs if (cost.category, cost.effect) == kind]
+
+
+def refuse_what_ebay_reported(
+    sale: SaleRecord, recorded: Sequence[SaleCostRecord], kind: tuple[str, str], cents: int | None
+) -> None:
+    """Refuse exactly the amount that eBay has reported for a kind of cost.
+
+    The owner reads it on eBay and does not see that it was imported.
+    """
+    reported = [cost for cost in _of_kind(recorded, kind) if cost.source != "manual"]
+    if cents and sum(cost.amount for cost in reported) == _usd(cents):
+        raise CostRecordedError(sale, kind, reported, confirmed=False)
+
+
+def add_selling_costs(
+    store: InventoryStore, sale_id: str, costs: SellingCosts, *, on_top: bool = False
+) -> SaleRecord:
     """Record what became known after the sale, for sales entered by hand and imported ones.
 
     Every amount given completes its category, so 0 says that there was nothing, or nothing more
     than what is already recorded. A cost that is left out stays as it is. An amount for a category
-    that is complete already is refused, because it would most likely be the same one again. So is
-    exactly the amount that eBay reported for it.
+    that is complete already is refused, because it would most likely be the same one again.
+
+    ``on_top`` says that the owner was asked for what comes on top of the amounts that are recorded.
+    Otherwise a second amount of the same kind is refused too, because it is as likely to be a
+    correction. The way back of an item is a cost of its own, which often equals the way there.
     """
     if not costs.answered:
         raise InventoryValidationError(
@@ -214,20 +274,17 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
                 f"{sale.sale_id} was paid in {sale.currency}; enter each cost in that currency"
             )
         confirmed = store.confirmed_categories(connection, sale.internal_id)
-        for (kind, effect), cents in costs.amounts.items():
-            name = _COST_NAMES[kind, effect]
-            if cents and CATEGORY_OF_COST[kind] in confirmed:
-                raise InventoryValidationError(
-                    f"{name}: already confirmed for {sale.sale_id}, so nothing was changed"
-                )
-            reported = store.recorded_costs(
-                connection, sale.internal_id, kind, effect=effect, source="ebay_finances"
-            )
-            if cents and reported == _usd(cents):
-                raise InventoryValidationError(
-                    f"eBay already reported {format_money(cents)} of {name} for "
-                    f"{sale.sale_id}; enter 0 if there is nothing more"
-                )
+        recorded = store.sale_costs_in(connection, sale.internal_id)
+        for kind, cents in costs.amounts.items():
+            if not cents:
+                continue
+            same_kind = _of_kind(recorded, kind)
+            is_complete = CATEGORY_OF_COST[kind[0]] in confirmed
+            way_back = sale.returned and kind[0] == "shipping_cost"
+            if is_complete or (same_kind and not on_top and not way_back):
+                raise CostRecordedError(sale, kind, same_kind, confirmed=is_complete)
+            if not way_back:
+                refuse_what_ebay_reported(sale, recorded, kind, cents)
         complete = _write_costs(store, connection, sale, costs)
         store.review(connection, sale, complete, confirmed=True)
     return store.get_sale(sale_id)

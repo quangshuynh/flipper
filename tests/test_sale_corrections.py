@@ -514,7 +514,7 @@ def test_a_return_has_no_result_until_its_refund_is_known(store):
     assert check_records(store).problems == ()
     assert ",unavailable: refund unknown," in export_sales_csv(store).decode()
 
-    add_selling_costs(store, sale.sale_id, SellingCosts(refund_cents=42000))
+    add_selling_costs(store, sale.sale_id, SellingCosts(refund_cents=42000), on_top=True)
     row = load_sale_row(store, store.get_sale(sale.sale_id))
     assert (row.awaits_refund, row.realized_profit) == (False, Decimal("-31.35"))
     assert check_records(store).problems == ()

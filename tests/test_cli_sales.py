@@ -171,8 +171,42 @@ def test_a_cost_that_was_noted_before_counts_but_is_not_final(sold):
     shown = sold("sales costs S000001")
     assert "  Shipping you paid: USD -9.80 so far\n" in shown
     assert "  Left after known selling costs: USD 190.20\n" in shown
-    # The box is added to the label, and then nothing more is expected.
-    assert "  Shipping you paid: USD -13.00\n" in sold("sales costs S000001 --shipping-cost 3.20")
+    # Is that the box on top of the label, or the label again? Only the owner knows.
+    assert sold.refused("sales costs S000001 --shipping-cost 3.20") == (
+        "shipping you paid: USD 9.80 is already recorded for S000001; enter 0 if that was all, "
+        "correct it (sales change-cost C000001 --amount 3.20), or add another amount (sales "
+        "add-cost S000001 --type shipping_cost --amount 3.20)"
+    )
+    sold("sales add-cost S000001 --type shipping_cost --amount 3.20")
+    assert "correct C000001 or C000002 (sales change-cost)," in sold.refused(
+        "sales costs S000001 --shipping-cost 13"
+    )
+    assert "  Shipping you paid: USD -13.00\n" in sold("sales costs S000001 --shipping-cost 0")
+
+
+def test_a_mistyped_cost_is_corrected_and_never_doubled(sold):
+    sold("sales costs S000001 --fees 63.80 --shipping-cost 12 --nothing-else")
+    ways = (
+        "correct it (sales change-cost C000001 --amount 36.80), or add another amount (sales "
+        "add-cost S000001 --type marketplace_fee --amount 36.80)"
+    )
+    recorded = "marketplace fees: USD 63.80 is already recorded for S000001"
+    assert sold.refused("sales costs S000001 --fees 36.80") == (
+        f"{recorded}, so nothing was changed; {ways}"
+    )
+    sold("sales unconfirm S000001 --category fees")
+    assert sold.refused("sales costs S000001 --fees 36.80") == (
+        f"{recorded}; enter 0 if that was all, {ways}"
+    )
+    sold("sales change-cost C000001 --amount 36.80")
+    assert "Realized profit: USD 1.20\n" in sold("sales costs S000001 --fees 0")
+
+
+def test_after_a_return_the_way_back_is_a_shipping_cost_of_its_own(sold):
+    sold("sales costs S000001 --fees 20 --shipping-cost 9.80 --nothing-else")
+    sold("sales return S000001 --refund 200 --fee-credit 20")
+    # It often costs exactly as much as the way to the buyer.
+    assert "Realized loss: USD 19.60\n" in sold("sales costs S000001 --shipping-cost 9.80")
 
 
 @pytest.mark.parametrize(
@@ -181,7 +215,11 @@ def test_a_cost_that_was_noted_before_counts_but_is_not_final(sold):
         ("S000001 --fees some", "marketplace fees must be a dollar amount"),
         ("S000001 --other-costs -5", "other costs must be a dollar amount"),
         ("S000001 --fees unknown", "enter at least one amount, with 0 where there was none"),
-        ("S000001 --refund 5", "refund: already confirmed for S000001, so nothing was changed"),
+        (
+            "S000001 --refund 5",
+            "refund: you confirmed that there was none for S000001, so nothing was changed; add it "
+            "(sales add-cost S000001 --type refund --amount 5.00)",
+        ),
         ("S000009 --fees 5", "sale S000009 was not found"),
     ],
 )
@@ -358,6 +396,22 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
         "Provisional loss: at least USD 177.00\n"
     )
     assert not SaleCorrections(item.store).get_return("R000001").active
+
+
+def test_a_return_says_what_had_been_refunded_before(sold):
+    sold("sales add-cost S000001 --type refund --amount 20 --note scratch")
+    assert "\nRefund: USD 180.00 on top of USD 20.00 recorded before\n" in sold(
+        "sales return S000001 --refund 180"
+    )
+    sold("sales cancel-return R000001")
+    assert "\nRefund: USD 20.00, recorded before\n" in sold("sales return S000001 --refund 0")
+    sold("sales cancel-return R000002")
+    assert "\nRefund: USD 20.00, recorded before\n" in sold("sales return S000001")
+    sold("sales cancel-return R000003")
+    sold("sales change-cost C000001 --amount 200")
+    assert sold.refused("sales return S000001 --refund 200") == (
+        "S000001 is refunded in full already, so enter 0 as the refund"
+    )
 
 
 def test_fees_that_came_back_are_entered_with_the_other_costs(item):

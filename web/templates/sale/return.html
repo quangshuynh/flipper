@@ -1,16 +1,17 @@
 {% extends "sale/frame.html" %}
 {% import "partials/values.html" as v %}
 {% import "partials/forms.html" as f with context %}
+{% import "partials/return_costs.html" as c with context %}
 {% set page = '/sales/' ~ sale.sale_id %}
-{% set fees, refunds = costs['fees'], costs['refunds'] %}
+{% set fees = costs['fees'] %}
 {% block sale %}
 <form class="panel form narrow" method="post" action="{{ page }}/return" aria-labelledby="return-title">{{ f.token() }}
 <h2 id="return-title">The buyer sent it back</h2>
 <p class="muted">{{ sale.inventory_id }} {% if stays %}stays {{ stays }}{% else %}goes back into stock at its full cost{% endif %}. What this sale cost you stays in your books as a loss. You can cancel the return later.</p>
 <div class="field-row">{{ f.field('return', 'returned_on', 'Returned on', fields.get('returned_on', ''), kind='date', required=true) }}
-{{ f.money('return', 'refund', 'Refunded to the buyer', fields.get('refund', ''), hint='The buyer paid ' ~ sale.gross_amount|money(sale.currency) ~ ' in total.' ~ (' ' ~ (0 - refunds.amount)|money(sale.currency) ~ ' is refunded already.' if refunds.amount else '')) }}</div>
-<div class="field-row">{% if fees.entries or not fees.confirmed %}{{ f.money('return', 'fee_credit', 'Fees you got back', fields.get('fee_credit', ''), hint=((0 - fees.amount)|money(sale.currency) ~ ' of fees are recorded.') if fees.amount else 'No fees are recorded yet, so record them first if you got some back.') }}{% endif %}
-{{ f.money('return', 'return_shipping', 'Return shipping you paid', fields.get('return_shipping', ''), hint='0 if the buyer paid for it.') }}</div>
+{{ c.refund('return', sale, costs['refunds'], fields.get('refund', '')) }}</div>
+<div class="field-row">{% if fees.entries or not fees.confirmed %}{{ c.fee_credit('return', sale, fees, fields.get('fee_credit', ''), no_fees='No fees are recorded yet, so record them first if you got some back.') }}{% endif %}
+{{ f.money('return', 'return_shipping', 'Return shipping you paid', fields.get('return_shipping', ''), hint='0 if the buyer paid for it.' ~ c.from_ebay(sale, costs['shipping'])) }}</div>
 {{ f.field('return', 'reason', 'Why', fields.get('reason', ''), hint='Do not store names or addresses of buyers.', maxlength=reason_max, optional=true) }}
 <p class="muted">Leave an amount blank when you do not know it yet, and enter 0 when there is none. There is no result until the refund is known, and the loss stays provisional until everything is.</p>
 <div class="form-actions"><button type="submit">Record the return</button><a class="button secondary" href="{{ page }}">Cancel</a></div>

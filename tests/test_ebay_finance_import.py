@@ -8,8 +8,10 @@ import main
 from ebay.finance_import import FinanceImportStatus, import_finance_transactions
 from ebay.finance_transactions import normalize_transaction
 from inventory.errors import InventoryValidationError
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore, SaleCostValidationError
 from reports.service import ProfitState, load_sale_row
+from sales.corrections import ReturnFacts, SaleCorrections
 from sales.economics import EconomicComponent, calculate_sale_economics
 from sales.recording import SellingCosts, add_selling_costs
 from tests.schema_helpers import all_versions
@@ -500,12 +502,53 @@ def test_a_cost_that_ebay_reports_after_you_confirmed_opens_the_costs_again(tmp_
 def test_the_amount_that_ebay_reported_already_is_not_taken_as_a_further_one(tmp_path):
     store = sold_store(tmp_path)
     _reported(store, SOLD, LABEL)
-    with pytest.raises(InventoryValidationError, match="eBay already reported USD 5.60 of"):
+    with pytest.raises(InventoryValidationError) as refused:
         add_selling_costs(store, "S000001", SellingCosts(fees_cents=560, shipping_cents=0))
+    assert str(refused.value) == (
+        "marketplace fees: eBay already reported USD 5.60 for S000001; enter 0 if that was all, or "
+        "leave it out here and add it as another amount"
+    )
     assert len(store.list_sale_costs("S000001")) == 3
     assert "shipping" in store.reconciliation_status("S000001")[1]
-    add_selling_costs(store, "S000001", SellingCosts(fees_cents=100, shipping_cents=0))
+    further = SellingCosts(fees_cents=100, shipping_cents=0)
+    with pytest.raises(InventoryValidationError, match="eBay already reported USD 5.60 for S0000"):
+        add_selling_costs(store, "S000001", further)
+    add_selling_costs(store, "S000001", further, on_top=True)
     assert _result(store) == (ProfitState.PROVISIONAL, Decimal("23.40"))
+
+
+def test_a_return_does_not_count_again_what_ebay_reported(tmp_path):
+    store = sold_store(tmp_path)
+    _reported(store, SOLD, LABEL, _transaction("tx-3", "REFUND", "25.00"), CREDIT)
+    corrections = SaleCorrections(store)
+    already = "eBay already reported {} for S000001; enter 0 if that was all"
+    with pytest.raises(InventoryValidationError, match=f"^refund: {already.format('USD 25.00')}"):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 2500, 0, 0))
+    back = f"^fees you got back: {already.format('USD 5.20')}"
+    with pytest.raises(InventoryValidationError, match=back):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 0, 520, 0))
+    assert corrections.list_returns() == []
+
+    # The way back can cost exactly as much as the way to the buyer did.
+    corrections.record_return("S000001", ReturnFacts("2026-09-20", 0, 0, 1000))
+    assert [cost.amount for cost in store.list_sale_costs("S000001")][-1] == Decimal("10")
+    assert _result(store) == (ProfitState.PROVISIONAL, Decimal("4.60"))
+
+
+@pytest.mark.parametrize("typed", [None, 0])
+def test_a_full_refund_from_ebay_counts_for_the_return(tmp_path, typed):
+    store = sold_store(tmp_path)
+    _reported(store, REFUND)
+    corrections = SaleCorrections(store)
+    with pytest.raises(InventoryValidationError, match="^refund: eBay already reported USD 50.00"):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 5000))
+    corrections.record_return("S000001", ReturnFacts("2026-09-20", typed))
+    assert ("refunds" in store.reconciliation_status("S000001")[1]) is (typed is None)
+    assert load_sale_row(store, store.get_sale("S000001")).awaits_refund is False
+    history = ItemHistory(store).list("Q0001")[0].summary
+    assert history == (
+        "R000001: sale S000001 returned on 2026-09-20, refund USD 50.00, recorded before"
+    )
 
 
 def test_the_command_says_what_it_left_out(monkeypatch, tmp_path, capsys):

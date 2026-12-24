@@ -1,0 +1,13 @@
+{# What a return changes about the costs of a sale. The form for a return asks for it, and the page
+   of the sale asks again for what was left open there. Both say what is recorded already. #}
+{% import "partials/forms.html" as f with context %}
+{% set all_of_it = ' Enter 0 if that was all.' %}
+
+{% macro refund(scope, sale, line, value) %}{{ f.money(scope, 'refund', 'More refunded to the buyer' if line.entries else 'Refunded to the buyer', value, hint='The buyer paid ' ~ sale.gross_amount|money(sale.currency) ~ ' in total.' ~ (' ' ~ (0 - line.amount)|money(sale.currency) ~ ' is refunded already.' ~ all_of_it if line.entries else '')) }}{% endmacro %}
+
+{% macro fee_credit(scope, sale, line, value, no_fees='') %}
+{% set charged = line.entries|selectattr('effect', 'equalto', 'reduce')|map(attribute='amount')|sum %}{% set back = line.entries|selectattr('effect', 'equalto', 'increase')|map(attribute='amount')|sum %}
+{{ f.money(scope, 'fee_credit', 'More fees you got back' if back else 'Fees you got back', value, hint=(charged|money(sale.currency) ~ ' of fees are recorded.' if charged else no_fees) ~ (' ' ~ back|money(sale.currency) ~ ' came back already.' ~ all_of_it if back else '')) }}{% endmacro %}
+
+{# The owner never typed what eBay reported, and a label for the way back can be among it. #}
+{% macro from_ebay(sale, line) %}{% set reported = line.entries|rejectattr('source', 'equalto', 'manual')|map(attribute='amount')|sum %}{% if reported %} eBay reported {{ reported|money(sale.currency) }} of shipping so far.{% endif %}{% endmacro %}

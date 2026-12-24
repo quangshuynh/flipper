@@ -235,7 +235,8 @@ async def save_selling_costs(request: Request, sale_id: str):
     store = open_store()
     sale = _find(store, sale_id)
     try:
-        add_selling_costs(store, sale.sale_id, parse_selling_costs(fields))
+        # The page says what is recorded already and asks for more.
+        add_selling_costs(store, sale.sale_id, parse_selling_costs(fields), on_top=True)
     except _CORRECTABLE as exc:
         return _show(
             request,

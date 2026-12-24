@@ -251,7 +251,10 @@ def test_costs_are_completed_together_or_not_at_all(store):
     assert newest.summary == "S000001: fees, shipping confirmed as reviewed"
 
     # The same payout entered again in another window is not counted twice.
-    with pytest.raises(InventoryValidationError, match="marketplace fees: already confirmed"):
+    recorded = (
+        "^marketplace fees: USD 30.30 is already recorded for S000001, so nothing was changed$"
+    )
+    with pytest.raises(InventoryValidationError, match=recorded):
         add_selling_costs(
             store, sale.sale_id, SellingCosts(fees_cents=3030, shipping_cents=1, nothing_else=True)
         )
@@ -267,8 +270,11 @@ def test_a_refund_and_other_costs_can_be_part_of_the_same_step(store):
     recorded = store.list_sale_costs(sale.sale_id)
     assert [(cost.category, cost.amount) for cost in recorded] == [("refund", 15)]
     assert store.reconciliation_status(sale.sale_id)[1] == ("fees", "shipping")
-    for name, label in (("refund", "refund"), ("other_costs", "other costs")):
-        with pytest.raises(InventoryValidationError, match=f"^{label}: already confirmed"):
+    for name, label, fact in (
+        ("refund", "refund", "USD 15.00 is already recorded"),
+        ("other_costs", "other costs", "you confirmed that there was none"),
+    ):
+        with pytest.raises(InventoryValidationError, match=f"^{label}: {fact} for S000001, so"):
             add_selling_costs(store, sale.sale_id, parse_selling_costs({name: "15"}))
         with pytest.raises(InventoryValidationError, match=f"^{label} must be a dollar amount"):
             parse_selling_costs({name: "some"})
@@ -1058,6 +1064,52 @@ def test_after_a_return_the_fees_stay_open_until_both_sides_are_known(browser, s
     assert re.findall(r'name="(\w+)"', _quick_form(browser)) == ["form_token", "fee_credit"]
     _press(browser, costs, fee_credit="30.30")
     assert _receipt(store, "S000001")[0].realized_profit == Decimal("-5.47")
+
+
+def test_the_return_page_names_what_ebay_has_reported(browser, store):
+    sale = _import(store).sale_id
+    for number, (kind, amount, effect) in enumerate(
+        (
+            ("marketplace_fee", "13.60", "reduce"),
+            ("marketplace_fee", "3.40", "increase"),
+            ("shipping_cost", "9", "reduce"),
+            ("refund", "25", "reduce"),
+        )
+    ):
+        store.import_ebay_finances_cost(
+            sale,
+            category=kind,
+            amount=Decimal(amount),
+            effect=effect,
+            currency="USD",
+            external_transaction_id=f"T{number}",
+            external_component_key=kind,
+            related_cost_id="C000001" if effect == "increase" else None,
+        )
+    asked = (
+        "More refunded to the buyer (USD) The buyer paid USD 100.00 in total. USD 25.00 is "
+        "refunded already. Enter 0 if that was all.",
+        "More fees you got back (USD) USD 13.60 of fees are recorded. USD 3.40 came back already. "
+        "Enter 0 if that was all.",
+    )
+    form = _text(browser.get(f"/sales/{sale}/return"))
+    for text in (*asked, "0 if the buyer paid for it. eBay reported USD 9.00 of shipping so far."):
+        assert text in form
+
+    _press(browser, f"/sales/{sale}/return", returned_on="2026-05-28")
+    form = _text_of(_quick_form(browser))
+    for text in (
+        *asked,
+        "More shipping you paid (USD) With what you paid to get it back. eBay reported USD 9.00 "
+        "of shipping so far.",
+    ):
+        assert text in form
+    refused = _press(browser, f"/sales/{sale}/costs", refund="25")
+    assert refused.status_code == 400
+    assert (
+        "Refund: eBay already reported USD 25.00 for S000001; enter 0 if that was all, or leave it "
+        "out here and add it as another amount." in _text(refused)
+    )
 
 
 def test_no_fees_mean_that_none_can_come_back(browser, store):
