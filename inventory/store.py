@@ -599,17 +599,15 @@ class InventoryStore:
             has_migrations = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
             ).fetchone()
-            migrating_existing_inventory = bool(
+            before_v13 = (
                 has_migrations
-                and connection.execute(
-                    "SELECT 1 FROM schema_migrations WHERE version = 12"
-                ).fetchone()
                 and not connection.execute(
                     "SELECT 1 FROM schema_migrations WHERE version = 13"
                 ).fetchone()
             )
-            if migrating_existing_inventory:
-                # The v13 table rebuild temporarily removes the referenced parent table.
+            if before_v13:
+                # The v13 table rebuild temporarily removes the referenced parent table, which
+                # would be refused, or would take the item away from its saved research.
                 # Disable enforcement before the transaction, then verify every foreign key
                 # against the replacement table before committing.
                 connection.execute("PRAGMA foreign_keys = OFF")

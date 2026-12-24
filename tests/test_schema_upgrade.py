@@ -67,6 +67,120 @@ def test_every_old_record_is_kept_exactly_as_it_was(database):
     assert after["app_profile"] == [{"singleton": 1, "mode": "live"}]
 
 
+# One row of every kind that belongs to an item, with the first version that could store it.
+_RECORDS = (
+    (
+        1,
+        """INSERT INTO inventory_items (inventory_id, title, source, acquired_at,
+            acquisition_cost_cents, quantity, status, marketplace, marketplace_sku)
+        VALUES ('Q0001', 'Card', 'Local', '2026-01-05', 10000, 1, 'sold', 'ebay', 'Q0001')""",
+    ),
+    (1, "UPDATE inventory_id_sequence SET last_value = 1"),
+    (2, "UPDATE inventory_items SET sold_at = '2026-02-03T10:00:00Z'"),
+    (
+        4,
+        """INSERT INTO sales (sale_id, inventory_internal_id, marketplace, external_order_id,
+            external_line_item_id, marketplace_sku, quantity, gross_amount_minor,
+            gross_amount_scale, currency, sold_at, imported_at)
+        VALUES ('S000001', 1, 'ebay', '11-1', 'L1', 'Q0001', 1, 15055, 2, 'USD',
+            '2026-02-03T10:00:00Z', '2026-02-04T10:00:00Z')""",
+    ),
+    (4, "UPDATE sale_id_sequence SET last_value = 1"),
+    (
+        5,
+        """INSERT INTO sale_costs (cost_id, sale_internal_id, category, amount_minor, amount_scale,
+            currency, source, created_at)
+        VALUES ('C000001', 1, 'marketplace_fee', 1234, 2, 'USD', 'manual',
+            '2026-02-04T10:00:00Z')""",
+    ),
+    (5, "UPDATE sale_cost_id_sequence SET last_value = 1"),
+    (7, "INSERT INTO sale_reconciliation_confirmations VALUES (1, 'fees', '2026-02-04T10:00:00Z')"),
+    (
+        8,
+        """INSERT INTO valuation_snapshots VALUES (1, 1, '2026-01-05T10:00:00Z', 'USD', 15000, 2,
+            14000, 2, 10000, 2, 9000, 2, 4000, 2, '40', 70, NULL, 1)""",
+    ),
+    (
+        9,
+        """INSERT INTO inventory_attachments
+        VALUES ('a1', 1, 'photo.png', 'a1.png', 'image/png', 58, 'product_photo',
+            '2026-01-05T10:00:00Z')""",
+    ),
+    (
+        11,
+        """INSERT INTO research_snapshots (snapshot_id, saved_at, opportunity_identity, source,
+            title, category, currency, asking_price, inventory_internal_id, save_token,
+            payload_json)
+        VALUES ('00000000000000000000000000000001', '2026-01-04T10:00:00Z', 'ebay:1', 'ebay',
+            'Card', 'gpu', 'USD', '100.00', 1, '00000000000000000000000000000002', '{}')""",
+    ),
+    (
+        12,
+        """INSERT INTO sourcing_travel (inventory_internal_id, fuel_cost_minor, fuel_cost_scale,
+            updated_at)
+        VALUES (1, 750, 2, '2026-01-05T10:00:00Z')""",
+    ),
+)
+
+
+@pytest.mark.parametrize("version", range(1, 15))
+def test_whatever_belongs_to_an_item_survives_from_every_older_version(
+    tmp_path, monkeypatch, version
+):
+    """Version 13 builds the table of the items anew, while other tables refer to its rows."""
+    path = database_at_version(tmp_path / "inventory.db", version, monkeypatch)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        for first_version, statement in _RECORDS:
+            if first_version <= version:
+                connection.execute(statement)
+    before = contents(path)
+    assert len(before.pop("schema_migrations")) == version
+    assert all(before.values()), "there has to be a row in every table"
+
+    store = InventoryStore(path)
+    store.initialize()
+
+    after = contents(path)
+    assert len(after["schema_migrations"]) == CURRENT_SCHEMA_VERSION
+    for table, rows in before.items():
+        # A later version may add columns, and never changes what an older one stored.
+        assert [{**new, **old} for old, new in zip(rows, after[table], strict=True)] == after[table]
+    [item] = store.list()
+    assert (item.inventory_id, item.status) == ("Q0001", "sold")
+    assert len(store.list_sales()) == (version >= 4)
+
+
+def test_saved_research_keeps_its_item_when_nothing_else_belongs_to_it(tmp_path, monkeypatch):
+    """Nothing refused this upgrade, so the item was taken away without a word."""
+    path = database_at_version(tmp_path / "inventory.db", 11, monkeypatch)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        for first_version, statement in _RECORDS:
+            if first_version in (1, 2, 11):
+                connection.execute(statement)
+    before = contents(path)["research_snapshots"]
+    assert before[0]["inventory_internal_id"] == 1
+
+    InventoryStore(path).initialize()
+
+    assert contents(path)["research_snapshots"] == before
+
+
+@pytest.mark.parametrize("version", [4, 12, 20])
+def test_a_sale_without_its_item_stops_the_upgrade(tmp_path, monkeypatch, version):
+    """Version 13 is applied without a check of every step, so the result is checked instead."""
+    path = database_at_version(tmp_path / "inventory.db", version, monkeypatch)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        for first_version, statement in _RECORDS:
+            if first_version <= 4:
+                connection.execute(statement)
+        connection.execute("DELETE FROM inventory_items")
+    before = contents(path)
+    with pytest.raises(RuntimeError, match="foreign-key integrity"):
+        InventoryStore(path).initialize()
+    assert contents(path) == before
+
+
 def test_old_profits_are_what_they_were(database):
     store = InventoryStore(database)
     report = load_sales_report(store)
