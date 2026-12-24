@@ -265,13 +265,13 @@ def _print_receipt(store: InventoryStore, sale: SaleRecord) -> SaleReportRow:
 
 
 def _print_expected(store: InventoryStore, row: SaleReportRow) -> None:
-    """Print what the plan of the item expected for the costs that are still unknown."""
+    """Print what the plan of the item expected for the costs that are still to be entered."""
     sale = row.sale
     plan = ItemPricing(store).plan(sale.inventory_id)
     expected = expected_costs(plan, sale, FeeProfiles(store).list())
     for category in row.missing_categories:
-        if text := expected.get(category):
-            print_wrapped(text)
+        if SELLING_COST_NAMES[category] in row.to_enter and category in expected:
+            print_wrapped(expected[category])
 
 
 def _sale_line(sale: SaleRecord) -> str:

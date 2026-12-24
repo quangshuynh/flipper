@@ -283,7 +283,7 @@ def test_an_archived_item_says_why_it_left_and_what_was_lost(cpu):
     assert cpu('inventory archive Q0001 --reason lost --note "gone in the post"') == (
         "Archived Q0001: Lost, stolen, or destroyed\n"
         "Counted as a loss: at least USD 86.60\n"
-        "Still unknown: shipping to you\n"
+        "Still unknown: shipping to you (inventory set-costs Q0001)\n"
         f"Still online: L000001 | Q0001 | Mercari | USD 100.00 | since {TODAY} (0 days)\n"
         "  Take it down on Mercari, then: listings end L000001\n"
     )

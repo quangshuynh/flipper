@@ -17,7 +17,7 @@ from cli.common import (
     item_cost,
     line,
     print_cost_so_far,
-    print_unknown,
+    print_unknown_costs,
     print_wrapped,
     today,
     typed,
@@ -491,7 +491,7 @@ def _print_what_it_had_cost(record: InventoryRecord) -> None:
         else:
             word, amount = gain(-lost, bound)
             print(f"Counted as a {word}: {amount}")
-        print_unknown(basis.missing)
+        print_unknown_costs(basis, record.inventory_id)
     elif reason != "entered_in_error":
         print(f"Not a loss, but no longer in any total: {item_cost(basis)}")
         if reason == "split":

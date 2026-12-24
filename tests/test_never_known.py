@@ -330,6 +330,24 @@ def test_the_command_line_stops_asking_about_a_sale(run, store):
     )
 
 
+def test_no_plan_is_named_for_a_cost_that_was_given_up(run, store):
+    """The plan helps to enter an amount, and nobody is going to enter this one."""
+    run("inventory price Q0001 --shipping-cost 12")
+    _sell(store, SellingCosts(1500, nothing_else=True))
+    planned = "You planned USD 12.00 for the label, box, and packing."
+    assert planned in run("sales costs S000001")
+    assert planned not in run("sales costs S000001 --never-known")
+    assert planned not in run("sales costs S000001")
+
+
+def test_an_item_that_is_gone_does_not_ask_for_its_price_either(run):
+    run("inventory set-costs Q0001 --never-known")
+    printed = run("inventory archive Q0001 --reason disposed")
+    assert "Counted as a loss: unknown" in printed
+    assert "You will never know: purchase price (inventory set-costs Q0001 --ask-again)" in printed
+    assert "Still unknown" not in printed
+
+
 @pytest.mark.parametrize(
     "command",
     [
