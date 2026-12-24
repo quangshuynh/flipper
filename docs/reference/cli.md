@@ -77,6 +77,9 @@ sold,235,9.99,2026-12-05,used_tested,eBay,RTX 3070 FE boxed
 
 Importing the same file again skips the rows that are already recorded.
 
+A plan for a [possible purchase](../guides/possible-purchases.md#what-to-pay-at-most) is entered in
+the browser. Once you have saved one, `prospects show` prints what to pay at most.
+
 `prospects buy` needs the price you paid, because the asking price is not a cost. The prices you
 found move to the new item, and so do its category and what you planned for selling it. A trip and
 other buying costs that you planned are named and not copied. These commands correct a possible

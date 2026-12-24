@@ -37,6 +37,7 @@ from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.channels import CHANNELS
 from reports.portfolio import is_stale
+from research.buying_plan import BuyingPlan, BuyingPlans
 from research.comparable_import import ComparableImportError, parse_comparables, template_csv
 from research.estimate import MarketEstimate
 from research.evidence import (
@@ -222,6 +223,24 @@ def _print_prospect(store: InventoryStore, prospect: ProspectRecord) -> None:
             print(f"{label}: {one_line(text)}")
     if count := len(Comparables(store).list(prospect.prospect_id)):
         print(f"Prices found: {count}")
+    plan = BuyingPlans(store).get(prospect.prospect_id)
+    if plan.is_saved:
+        _print_limit(plan)
+
+
+def _print_limit(plan: BuyingPlan) -> None:
+    """Print the most to pay by the plan that the owner saved in the browser."""
+    limit, goal = plan.break_even, "to lose nothing"
+    if plan.limit is not None:
+        limit, goal = plan.limit, "to reach your target"
+    label = "Your limit was" if plan.prospect.status == BOUGHT else "Pay at most"
+    if limit.missing:
+        print(f"{label}: {UNKNOWN}")
+        print_unknown(limit.missing)
+    elif limit.price_cents is None:
+        print(f"{label}: no price is low enough {goal}")
+    else:
+        print(f"{label}: {line(format_money(limit.price_cents, plan.currency), goal)}")
 
 
 def _update_prospect(store: InventoryStore, args: argparse.Namespace) -> None:
