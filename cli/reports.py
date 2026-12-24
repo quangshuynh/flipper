@@ -30,7 +30,7 @@ from cli.common import (
     so_far,
     whole_number,
 )
-from cli.sales import profit_text, result_text, share_text
+from cli.sales import profit_text, result_text
 from inventory.amounts import parse_day
 from inventory.archive import WRITE_OFF_REASONS
 from inventory.errors import InventoryValidationError
@@ -47,6 +47,7 @@ from reports.portfolio import (
 )
 from reports.records_check import check_records
 from reports.service import (
+    ACTIVE_INVENTORY_STATUSES,
     ProfitState,
     SaleReportRow,
     SalesTotals,
@@ -56,6 +57,7 @@ from reports.service import (
     sales_totals,
     utc_date,
 )
+from sales.bounds import Bound, share_with_limit
 from research.values import ItemValues
 
 
@@ -146,7 +148,12 @@ def _summary(store: InventoryStore, args: argparse.Namespace) -> None:
         stock_value([row.record for row in inventory.rows], {}, today=today), indent="  "
     )
     if inventory.active_count:
-        print(f"  Average cost: {_average(inventory.average_active_acquisition_cost_usd)}")
+        average = _average(inventory.average_active_acquisition_cost_usd)
+        unknown = any(
+            row.record.status in ACTIVE_INVENTORY_STATUSES and row.record.cost_basis.missing
+            for row in inventory.rows
+        )
+        print(f"  Average cost: {average}{' so far' if unknown and average != UNKNOWN else ''}")
     if (age := inventory.average_listed_age_days) is not None:
         print(f"  Average days listed: {_days(age)}")
     if (oldest := inventory.oldest_active) is not None and oldest.days_held is not None:
@@ -203,9 +210,9 @@ def _print_total(totals: SalesTotals) -> None:
         selling += f", and {dollars(totals.credits, currency)} credited back"
     print(f"    Selling costs: {selling}")
     if totals.profit is not None:
-        name, amount = gain(totals.profit, complete=state is ProfitState.REALIZED)
+        name, amount = gain(totals.profit, totals.bound)
         margin = totals.margin
-        share = "" if margin is None else f", a margin of {share_text(state, margin)}"
+        share = "" if margin is None else f", a margin of {share_with_limit(margin, totals.bound)}"
         print(f"    {capital(name)}: {amount}{share}")
 
 
@@ -288,7 +295,7 @@ def _sales(store: InventoryStore, args: argparse.Namespace) -> None:
         )
         margin = ""
         if row.margin is not None:
-            margin = f"margin: {share_text(row.profit_state, row.margin)}"
+            margin = f"margin: {share_with_limit(row.margin, row.bound)}"
         print(f"  {line(f'selling costs: {selling}', result_text(row), margin)}")
         if row.unknown_costs:
             print_wrapped(f"still unknown: {', '.join(row.unknown_costs)}", indent="  ")
@@ -317,9 +324,10 @@ def _valuation(store: InventoryStore, args: argparse.Namespace) -> None:
         print(line(row.inventory.inventory_id, expected, *_outcome(row)))
         profit = ""
         if compared is not None and compared.recorded_actual_profit is not None:
+            # A sale that came back is not compared, so what is unknown can only be a cost.
             final = compared.fully_reconciled_actual_profit is not None
-            state = ProfitState.REALIZED if final else ProfitState.PROVISIONAL
-            profit = profit_text(state, compared.recorded_actual_profit)
+            bound = Bound.EXACT if final else Bound.HIGHEST
+            profit = profit_text(compared.recorded_actual_profit, bound)
         print(f"  {line(f'{estimate.label}, {estimate.made_on}', profit)}")
     print(f"Comparable sales: {report.comparable_count}")
     error = _average(report.average_absolute_resale_error, report.aggregate_currency)
@@ -345,7 +353,8 @@ def _portfolio(store: InventoryStore, args: argparse.Namespace) -> None:
     if stock.unrealized_usd is None:
         print(f"Unrealized profit: {UNKNOWN}")
     else:
-        name, amount = gain(stock.unrealized_usd, complete=not stock.compared_with_unknown_costs)
+        bound = Bound.HIGHEST if stock.compared_with_unknown_costs else Bound.EXACT
+        name, amount = gain(stock.unrealized_usd, bound)
         print(f"Unrealized {name}: {amount}")
         worth, cost = dollars(stock.compared_value_usd), dollars(stock.compared_cost_usd)
         items = counted(stock.compared_count, "item")
@@ -376,9 +385,10 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
         portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
     )
     if portfolio.total.has_provisional:
-        print_wrapped(
-            "Provisional means that a cost is still unknown, which can only make it worse."
-        )
+        worse = "Provisional means that a cost is still unknown, which can only make it worse."
+        if portfolio.total.provisional_bound is Bound.OPEN:
+            worse += " After a return, fees that come back can also make it better."
+        print_wrapped(worse)
     _print_unknown_refunds(load_sales_report(store).rows)
     incomplete = [
         item.inventory_id
@@ -398,7 +408,7 @@ def _month_line(label: str, month: MonthResult) -> str:
         f"{month.sold_count} sold",
         # Zero stands for sales in another currency, which no total here includes.
         f"revenue: {dollars(month.revenue_usd)}" if month.revenue_usd else "",
-        _part(profit_text(ProfitState.REALIZED, month.realized_usd), month.realized_count),
+        _part(profit_text(month.realized_usd, Bound.EXACT), month.realized_count),
         _provisional(month),
         _part(f"profit: {UNKNOWN}", month.unavailable_count),
         f"{month.returned_count} returned" if month.returned_count else "",
@@ -418,7 +428,7 @@ def _provisional(month: MonthResult) -> str:
         )
         if count
     ]
-    text = profit_text(ProfitState.PROVISIONAL, month.provisional_usd)
+    text = profit_text(month.provisional_usd, month.provisional_bound)
     return f"{text} ({', '.join(parts)})" if parts else ""
 
 

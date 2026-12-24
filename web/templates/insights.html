@@ -13,7 +13,7 @@
 {% if row.is_empty %}<td class="muted" colspan="3">Nothing sold</td>
 {% else %}<td{% if row.paid %} data-label="Buyers paid"{% endif %}>{% for amount in row.paid %}<span class="nowrap">{{ amount }}</span>{% if not loop.last %} and {% endif %}{% endfor %}{% if result.sold_count %} <small>from {{ sales_of(result.sold_count) }}{% if result.returned_count %}, {{ result.returned_count }} came back{% endif %}</small>{% elif result.returned_count %}<small>{{ sales_of(result.returned_count) }} came back</small>{% endif %}</td>
 <td>{{ earned(result.result_usd, 'Nothing final') }}{% if result.written_off_usd %} <small>after <span class="nowrap">{{ result.written_off_usd|money }}</span> written off</small>{% endif %}{% if result.written_off_unknown %} <small>{{ result.written_off_unknown }} written off at an unknown cost</small>{% endif %}{% if result.unavailable_count %} <small>{{ sales_of(result.unavailable_count) }} without a result</small>{% endif %}</td>
-<td data-label="Provisional">{% if result.has_provisional %}<span class="money-provisional nowrap">{{ at_most(result.provisional_usd) }}</span> <small>from {{ what_waits(result) }}</small>{% endif %}</td>{% endif %}</tr>{% endmacro %}
+<td data-label="Provisional">{% if result.has_provisional %}<span class="money-provisional nowrap">{{ result.provisional_usd|limited(result.provisional_bound) }}</span> <small>from {{ what_waits(result) }}</small>{% endif %}</td>{% endif %}</tr>{% endmacro %}
 
 {% macro month_lines(rows, label, total=none) %}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}"><table class="months"><thead><tr><th scope="col">Month</th><th scope="col">Buyers paid</th><th scope="col">Realized</th><th scope="col">Provisional</th></tr></thead><tbody>{% for row in rows %}{{ month_line(row) }}{% endfor %}</tbody>{% if total %}<tfoot>{{ month_line(total) }}</tfoot>{% endif %}</table></div>{% endmacro %}
 
@@ -47,7 +47,7 @@
 <section class="panel report" id="months" aria-labelledby="months-title">
 <h2 id="months-title">Earned by month</h2>
 {% if months.recent %}
-{% if chart %}<p class="chart-key"><span><i class="is-result"></i>Realized in US dollars{% if months.total.result.written_off_usd %}, less what was written off{% endif %}</span>{% if chart.has_provisional %}<span><i class="is-provisional"></i>Provisional, at most</span>{% endif %}</p>{{ r.drawing(chart) }}{% else %}<p>No month of the last year has a result yet.</p>{% endif %}
+{% if chart %}<p class="chart-key"><span><i class="is-result"></i>Realized in US dollars{% if months.total.result.written_off_usd %}, less what was written off{% endif %}</span>{% if chart.has_provisional %}<span><i class="is-provisional"></i>Provisional, with unknown costs</span>{% endif %}</p>{{ r.drawing(chart) }}{% else %}<p>No month of the last year has a result yet.</p>{% endif %}
 {{ month_lines(months.recent, 'Earned by month', months.total) }}
 {% if months.earlier %}<details><summary>Earlier months</summary>{{ month_lines(months.earlier, 'Earned in earlier months') }}</details>{% endif %}
 {% if confirmed.values()|sum %}<p class="muted">{% if unfinished %}<a href="/sales?state=unknown_costs">{{ sales_of(unfinished) }}</a> {{ 'has unknown costs, so its' if unfinished == 1 else 'have unknown costs, so their' }} profit is not final. {% endif %}You confirmed {% for state, amount in (('fully_reconciled', 'every selling cost'), ('partially_reconciled', 'some selling costs'), ('incomplete', 'no selling cost')) if confirmed.get(state) %}{% if not loop.first %}{{ ' and ' if loop.last else ', ' }}{% endif %}{{ amount }} of <a href="/sales?state={{ state }}">{{ sales_of(confirmed[state]) }}</a>{% endfor %}.</p>{% endif %}
@@ -85,8 +85,8 @@
 <td class="nowrap" data-label="Buyers paid">{{ line.gross|money(line.currency) }}</td>
 <td data-label="Items cost">{{ v.partly(line.item_costs_usd, line.item_costs_known) }}</td>
 <td data-label="Selling costs">{{ v.partly(line.selling_costs, line.selling_costs_known, line.currency) }}{% if line.credits %}<small>{{ line.credits|money(line.currency) }} credited back</small>{% endif %}</td>
-<td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else line.not_entered|join(' or ') ~ ' not entered' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ at_most(line.profit) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
-<td data-label="Margin">{% if line.margin is not none %}{{ line.margin|percent }}{% if line.state == 'provisional' %}<small>{{ 'at most' if line.margin >= 0 else 'or lower' }}</small>{% endif %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else line.not_entered|join(' or ') ~ ' not entered' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ line.profit|limited(line.bound) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
+<td data-label="Margin">{% if line.margin is not none %}<span class="nowrap">{{ line.margin|limited_share(line.bound) }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 <p class="muted">What an item cost includes the tax, shipping, repairs, and trips recorded for it.{% if sold.returned_count %} A sale that came back is counted here with what its buyer paid, and the refund is one of its selling costs.{% endif %}</p></section>
 
 {{ groups_table('By source', 'source', insights.by_source) }}

@@ -228,13 +228,12 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt dl>div:first-child{border-top:0}
 .receipt dt{min-width:0;color:var(--ink-2)}
 .receipt dt small{display:block;color:var(--muted)}
-.receipt dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.receipt dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .receipt .receipt-sum{border-top:1px solid var(--ink-2)}
 .receipt .receipt-sum dt{color:var(--ink);font-weight:750}
 .receipt .receipt-total{margin-top:.3rem;border-top:var(--stroke) solid var(--line)}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
 .receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
-.receipt :is(.receipt-sum,.receipt-total) dd{white-space:nowrap}
 .receipt.is-void dl{opacity:.65}
 .receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}

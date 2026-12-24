@@ -28,6 +28,7 @@ from reports.service import (
     load_sales_report,
     utc_date,
 )
+from sales.bounds import Bound
 
 # A value older than this is still shown, and is called out as old.
 STALE_VALUE_DAYS = 90
@@ -95,6 +96,7 @@ class MonthResult:
     realized_count: int = 0
     provisional_usd: Decimal = Decimal(0)
     provisional_count: int = 0
+    provisional_open: int = 0  # how many of them can still turn out better as well
     unavailable_count: int = 0
     returned_count: int = 0
     written_off_usd: Decimal = Decimal(0)  # only of items whose every cost is known
@@ -117,6 +119,11 @@ class MonthResult:
     def has_provisional(self) -> bool:
         """Whether ``provisional_usd`` stands for anything."""
         return bool(self.provisional_count or self.written_off_open)
+
+    @property
+    def provisional_bound(self) -> Bound:
+        """What is certain about ``provisional_usd``."""
+        return Bound.OPEN if self.provisional_open else Bound.HIGHEST
 
     @property
     def is_final(self) -> bool:
@@ -226,7 +233,12 @@ def month_results(
         elif row.profit_state is ProfitState.REALIZED:
             add(month, realized_count=1, realized_usd=row.economics.recorded_profit)
         else:
-            add(month, provisional_count=1, provisional_usd=row.economics.recorded_profit)
+            add(
+                month,
+                provisional_count=1,
+                provisional_usd=row.economics.recorded_profit,
+                provisional_open=int(row.bound is Bound.OPEN),
+            )
     for item in inventory:
         if item.status != "archived" or item.archive_reason not in WRITE_OFF_REASONS:
             continue

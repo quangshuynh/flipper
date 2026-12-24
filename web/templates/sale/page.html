@@ -24,8 +24,15 @@
 {% if editing %}{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
 {% if row.missing_categories and sale.currency == 'USD' %}<form class="form cost-entry" method="post" action="{{ page }}/costs#accounting" aria-label="Costs that are still unknown">{{ f.token() }}
 <p>Enter what you know. A blank field stays unknown, and 0 says that there was {{ 'nothing more' if receipt.selling|selectattr('confirmed', 'false')|selectattr('entries')|list else 'none' }}.</p>
-<div class="field-row">{% for line in receipt.selling if line.category in ('fees', 'shipping') and not line.confirmed %}{{ f.money('costs', 'fees' if line.category == 'fees' else 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees' if line.category == 'fees' else 'shipping_cost', ''), hint=hints.get(line.category, '')) }}{% endfor %}</div>
-{% if 'refunds' in row.missing_categories or 'adjustments' in row.missing_categories %}{{ f.check('costs', 'nothing_else', 'No refund and no other costs', entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
+{# After a return, what is open is what came back: the refund, a part of the fees, and the item. #}
+{% set open = receipt.selling|rejectattr('confirmed')|map(attribute='category')|list %}
+<div class="field-row">{% for category in (('refunds', 'fees', 'shipping') if sale.returned else ('fees', 'shipping')) if category in open %}{% set line = receipt.selling|selectattr('category', 'equalto', category)|first %}{% set total = (0 - line.amount)|money(sale.currency) if line.entries else '' %}
+{% if category == 'fees' %}{% if not (sale.returned and line.entries) %}{{ f.money('costs', 'fees', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees', ''), hint=hints.get('fees', '')) }}{% endif %}
+{% if sale.returned %}{{ f.money('costs', 'fee_credit', 'Fees you got back', entered.get('fee_credit', ''), hint=(total ~ ' of fees are recorded.') if line.entries else '') }}{% endif %}
+{% elif category == 'shipping' %}{{ f.money('costs', 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('shipping_cost', ''), hint='With what you paid to get it back.' if sale.returned else hints.get('shipping', '')) }}
+{% else %}{{ f.money('costs', 'refund', 'Refunded to the buyer', entered.get('refund', ''), hint='The buyer paid ' ~ sale.gross_amount|money(sale.currency) ~ ' in total.' ~ (' ' ~ total ~ ' is refunded already.' if line.entries else '')) }}{% endif %}{% endfor %}</div>
+{% if sale.returned %}{% if 'adjustments' in open %}{{ f.check('costs', 'no_other_costs', 'No other costs', entered.get('no_other_costs') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
+{% elif 'refunds' in open or 'adjustments' in open %}{{ f.check('costs', 'nothing_else', 'No refund and no other costs', entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
 <div class="form-actions"><button type="submit">Save selling costs</button></div></form>{% endif %}{% endif %}
 <div class="recon-grid">{% for line in receipt.selling %}<article class="recon-card {{ 'is-confirmed' if line.confirmed else 'is-unknown' }}">
 <header><h3>{{ line.label }}</h3><span class="badge {{ 'fully_reconciled' if line.confirmed else 'unknown' }}">{{ 'Confirmed' if line.confirmed else 'Not confirmed' }}</span></header>
@@ -34,9 +41,10 @@
 {% if line.entries and not line.confirmed %}<small>There may be more.</small>{% elif line.confirmed and not line.entries %}<small>There was none.</small>{% endif %}
 {% if editing %}<details{% if entered.get('category') == line.category %} open{% endif %}><summary>Add or change</summary>
 <form class="stacked-form" method="post" action="{{ page }}/accounting">{{ f.token() }}<input type="hidden" name="category" value="{{ line.category }}">
-<label>Amount ({{ sale.currency }})<input name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
-{% if line.category == 'adjustments' %}<label>Effect<select name="effect"><option value="reduce">It cost me this</option><option value="increase">I got this back</option></select></label>{% endif %}
-<label>Note (optional)<input name="note" maxlength="500" autocomplete="off"></label>
+{% set typed = entered if entered.get('category') == line.category else {} %}
+<label>Amount ({{ sale.currency }})<input name="amount" value="{{ typed.get('amount', '') }}" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+<label>Effect<select name="effect"><option value="reduce">It cost me this</option><option value="increase"{% if typed.get('effect') == 'increase' %} selected{% endif %}>I got this back</option></select></label>
+<label>Note (optional)<input name="note" value="{{ typed.get('note', '') }}" maxlength="500" autocomplete="off"></label>
 <button class="button secondary small" type="submit" name="action" value="record">Add and confirm</button></form>
 <div class="card-actions">{% if not line.confirmed %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="{{ 'confirm_existing' if line.entries else 'confirm_zero' }}">{{ 'Nothing more' if line.entries else 'There was none' }}</button></form>{% else %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="unknown">Not confirmed after all</button></form>{% endif %}</div>
 </details>{% endif %}

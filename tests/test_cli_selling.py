@@ -189,9 +189,9 @@ def test_a_plan_says_when_the_cost_is_not_complete(item):
         "inventory price Q0001 --asking-price 249 --shipping-cost 14 --fee-rate 0 --fixed-fee 0"
     )
     assert "  Break even: at least USD 169.00\n" in output
-    assert ", profit at most USD 80.00, 51.6% of\n      its cost\n" in output
+    assert ", profit at most USD 80.00, at most\n      51.6% of its cost\n" in output
     # What is unknown makes breaking even the best that can happen at this price.
-    assert ", profit at most USD 0.00, 0.0% of its\n      cost\n" in output
+    assert ", profit at most USD 0.00, at most 0.0%\n      of its cost\n" in output
     assert output.endswith(
         "Still unknown: inbound shipping (inventory set-costs Q0001)\n"
         "The estimates leave this out, so the real profit can be lower.\n"

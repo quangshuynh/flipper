@@ -152,7 +152,10 @@ def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
         return sold, cost, Figure("You earned", "", needs, path, "Not known yet")
     profit = row.economics.recorded_profit
     final = row.profit_state is ProfitState.REALIZED
-    note = "Final, every cost is confirmed" if final else "Provisional, some costs are unknown"
+    note = "Final, every cost is confirmed"
+    if not final:
+        limit = "at least" if profit < 0 else "at most"
+        note = f"Provisional, {limit}. Some costs are unknown"
     question = "You lost" if profit < 0 else "You earned"
     tone = "loss" if profit < 0 else "profit"
     earned = Figure(

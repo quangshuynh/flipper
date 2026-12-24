@@ -297,7 +297,7 @@ def test_the_list_names_the_item_and_shows_what_is_unknown(browser, store):
     assert text.index("RTX 4080") < text.index("Ryzen 7 7700X S000001, Q0001, eBay")
     assert "2026-05-20 USD 205.00 USD 35.77 USD 132.00 USD 37.23 18.2% margin realized" in text
     # A cost that is still unknown makes the costs bigger and the profit smaller.
-    assert "USD 205.00 USD 18.00 at least USD 132.00 at most USD 55.00 26.8% margin" in text
+    assert "USD 205.00 USD 18.00 at least USD 132.00 at most USD 55.00 at most 26.8% margin" in text
     assert "26.8% margin provisional 3 costs unknown" in text
 
 
@@ -321,7 +321,7 @@ def test_the_list_says_what_kind_of_result_a_sale_has(browser, store):
         " ".join(html.unescape(re.sub(r"<[^>]+>", " ", row)).split()) for row in rows
     )
 
-    assert "USD 132.00 at least at most USD 37.23 18.2% margin" in untaxed
+    assert "USD 132.00 at least at most USD 37.23 at most 18.2% margin" in untaxed
     assert untaxed.endswith("provisional purchase tax unknown")
     # 205.00 - 35.77 - 300.00 = -130.77, and the tax comes on top of it.
     assert "USD 300.00 at least a loss of at least USD 130.77" in lost
@@ -400,8 +400,9 @@ def test_a_final_sale_says_so_and_an_open_one_names_what_is_missing(browser, sto
     assert "until these are known: shipping you paid, refunds, other costs" in unfinished
     assert "Shipping you paid Unknown Refunds Unknown" in unfinished
     assert "Left after known selling costs USD 174.70" in unfinished
-    assert "Return on its cost (provisional) 32.3%" in unfinished
-    assert "Recorded profit (provisional) USD 42.70" in unfinished
+    assert "Recorded profit (provisional) at most USD 42.70" in unfinished
+    assert "Recorded margin (provisional) at most 20.8%" in unfinished
+    assert "Return on its cost (provisional) at most 32.3%" in unfinished
     assert "USD 0.00" not in unfinished
 
 
@@ -546,10 +547,9 @@ def test_one_cost_can_be_added_confirmed_and_opened_again(browser, store):
         note="Promotion",
     )
     assert "Amount added, and this cost is confirmed." in _text(_follow(browser, credit))
-    refund = change(category="refunds", action="record", amount="10", effect="increase")
-    assert refund.status_code == 303
+    change(category="refunds", action="record", amount="12", effect="reduce")
+    change(category="refunds", action="record", amount="2", effect="increase")
     row, receipt = _receipt(store, "S000001")
-    # Only an adjustment can add money. A refund always takes it away.
     assert [line.amount for line in receipt.selling[2:]] == [Decimal("-10"), Decimal("2.5")]
     assert row.realized_profit == Decimal("29.73")
 
@@ -567,16 +567,98 @@ def test_one_cost_can_be_added_confirmed_and_opened_again(browser, store):
         ({"category": "fees", "action": "record", "amount": "0"}, "Enter a positive amount"),
         ({"category": "fees", "action": "record", "amount": ""}, "Amount is required"),
         ({"category": "fees", "action": "record", "amount": "3.999"}, "two decimal places"),
-        ({"category": "marketplace_tax", "action": "record", "amount": "3"}, "Invalid accounting"),
-        ({"category": "fees", "action": "delete"}, "Invalid accounting action"),
     ],
 )
 def test_a_wrong_amount_changes_nothing_and_says_why(browser, store, fields, problem):
     _sell(store)
-    answer = _press(browser, "/sales/S000001/accounting", **fields)
-    assert problem in _text(_follow(browser, answer))
+    page = _press(browser, "/sales/S000001/accounting", note="Label", **fields)
+    assert page.status_code == 400
+    assert problem in _text(page)
+    # What was typed stays, and only with the cost that it was typed for.
+    assert page.text.count(f'name="amount" value="{fields["amount"]}"') >= 1
+    assert page.text.count('name="note" value="Label"') == 1
     assert store.list_sale_costs("S000001") == []
     assert store.reconciliation_status("S000001")[0] == "incomplete"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"category": "marketplace_tax", "action": "record", "amount": "3"},
+        {"category": "fees", "action": "delete"},
+    ],
+)
+def test_a_request_that_no_form_sends_changes_nothing(browser, store, fields):
+    _sell(store)
+    answer = _press(browser, "/sales/S000001/accounting", **fields)
+    assert "Invalid accounting action." in _text(_follow(browser, answer))
+    assert store.list_sale_costs("S000001") == []
+    assert store.reconciliation_status("S000001")[0] == "incomplete"
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        (
+            {"category": "refunds", "amount": "205.01"},
+            "Refunds of USD 205.01 are more than the USD 205.00 that the buyer paid for S000001.",
+        ),
+        (
+            {"category": "fees", "amount": "30.31", "effect": "increase"},
+            "USD 30.31 back is more than the USD 30.30 of marketplace fees recorded for S000001; "
+            "enter what you paid first.",
+        ),
+        (
+            {"category": "shipping", "amount": "6", "effect": "increase"},
+            "USD 6.00 back is more than the USD 5.47 of shipping you paid recorded for S000001; "
+            "enter what you paid first.",
+        ),
+        (
+            {"category": "refunds", "amount": "1", "effect": "increase"},
+            "USD 1.00 back is more than the USD 0.00 of refunds recorded for S000001; "
+            "enter what you paid first.",
+        ),
+        ({"category": "fees", "amount": "1", "effect": "double"}, "Effect must be reduce or"),
+    ],
+)
+def test_no_more_can_go_back_than_was_paid(browser, store, fields, problem):
+    _sell(store, costs=ALL_KNOWN)
+    before = _receipt(store, "S000001")
+    page = _press(browser, "/sales/S000001/accounting", action="record", **fields)
+    assert page.status_code == 400
+    assert problem in _text(page)
+    assert _receipt(store, "S000001") == before
+
+
+def test_a_cost_that_cannot_be_true_is_not_confirmed(browser, store):
+    """The fee is taken out to correct it, while what came back of it is still recorded."""
+    _sell(store, costs=ALL_KNOWN)
+    accounting = "/sales/S000001/accounting"
+    _press(browser, accounting, category="fees", action="record", amount="20", effect="increase")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("57.23")
+    _press(browser, "/sales/S000001/costs/C000001/remove")
+
+    refused = _press(browser, accounting, category="fees", action="confirm_existing")
+    assert refused.status_code == 400
+    assert "USD 20.00 back is more than the USD 0.00 of marketplace fees" in _text(refused)
+    # One part of the fee alone is refused as well, because the button also confirms it.
+    refused = _press(browser, accounting, category="fees", action="record", amount="15")
+    assert "USD 20.00 back is more than the USD 15.00 of marketplace fees" in _text(refused)
+    assert len(store.list_sale_costs("S000001")) == 2
+    _press(browser, accounting, category="fees", action="record", amount="29.30")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("58.23")
+
+
+def test_the_price_cannot_be_corrected_below_what_was_refunded(browser, store):
+    _sell(store, costs={**ALL_KNOWN, "refund": "150"})
+    facts = {"marketplace": "eBay", "sold_on": "2026-05-20", "buyer_shipping": "0"}
+    refused = _press(browser, "/sales/S000001/edit", **facts, price="100")
+    assert refused.status_code == 400
+    assert "Refunds of USD 150.00 are more than the USD 100.00 that the buyer paid" in _text(
+        refused
+    )
+    assert store.get_sale("S000001").gross_amount == 205
+    assert _press(browser, "/sales/S000001/edit", **facts, price="150").status_code == 303
 
 
 def test_removing_an_amount_opens_its_cost_again(browser, store):
@@ -714,6 +796,127 @@ def test_cancelling_a_return_names_the_costs_that_changed_since(browser, store):
     assert "Marketplace fees Not confirmed Unknown" in page
 
 
+def test_after_a_return_no_limit_is_claimed_while_fees_can_come_back(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    fields = {"returned_on": "2026-05-28", "refund": "205", "return_shipping": "9"}
+    _press(browser, "/sales/S000001/return", **fields)
+    page = _text(browser.get("/sales/S000001"))
+    # 30.30 of fees, and 5.47 + 9.00 of shipping.
+    assert "Recorded loss (provisional) USD 44.77 so far" in page
+    assert "Recorded margin (provisional) -21.8% so far" in page
+    listed = _text(browser.get("/sales"))
+    assert "USD 249.77 so far Not counted the item came back" in listed
+    assert "a loss of USD 44.77 so far -21.8% margin so far" in listed
+
+    _press(browser, "/sales/S000001/costs", fee_credit="0")
+    page = _text(browser.get("/sales/S000001"))
+    assert "Realized loss USD 44.77 Realized margin -21.8%" in page
+
+
+def test_a_return_on_a_cost_that_is_partly_unknown_can_also_rise(browser, store):
+    """The buyer kept the item and got more back than was left. A higher cost spreads that loss."""
+    sale = _sell(store, price="100", costs={"fees": "20", "shipping_cost": "15", "refund": "90"})
+    store.set_reconciliation_confirmation(sale.sale_id, "adjustments", confirmed=True)
+    CostLedger(store).set_purchase_costs(
+        sale.inventory_id, PurchaseCosts(13200, itemized=True, shipping_cents=0)
+    )
+    page = _text(browser.get("/sales/S000001"))
+    assert "Recorded loss (provisional) at least USD 157.00" in page
+    assert "Recorded margin (provisional) -157.0% or lower" in page
+    assert "Return on its cost (provisional) -118.9% so far" in page
+
+
+def _quick_form(browser):
+    """The form for the costs that are still unknown."""
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    found = re.search(r'<form class="form cost-entry".*?</form>', page.text, re.DOTALL)
+    return found[0] if found else ""
+
+
+def test_after_a_return_the_page_asks_for_what_the_return_left_open(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    _press(browser, "/sales/S000001/return", returned_on="2026-05-28")
+    form = _quick_form(browser)
+    assert re.findall(r'name="(\w+)"', form) == [
+        "form_token",
+        "refund",
+        "fee_credit",
+        "shipping_cost",
+    ]
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", form)).split())
+    assert "Refunded to the buyer (USD) The buyer paid USD 205.00 in total." in text
+    assert "Fees you got back (USD) USD 30.30 of fees are recorded." in text
+    assert "More shipping you paid (USD) With what you paid to get it back." in text
+
+    saved = _press(
+        browser, "/sales/S000001/costs", refund="205", fee_credit="26", shipping_cost="9.10"
+    )
+    text = _text(_follow(browser, saved))
+    # 30.30 - 26 of fees, and 5.47 + 9.10 of shipping. Nothing else is lost.
+    assert "Every cost is confirmed, so the result is final." in text
+    assert "Realized loss USD 18.87" in text
+    (credit,) = [cost for cost in store.list_sale_costs("S000001") if cost.effect == "increase"]
+    assert (credit.category, credit.amount) == ("marketplace_fee", 26)
+
+
+def test_after_a_return_the_fees_stay_open_until_both_sides_are_known(browser, store):
+    """What was charged says nothing about what came back, and the other way around."""
+    _sell(store, costs={"shipping_cost": "5.47", "nothing_else": "yes"})
+    _press(
+        browser,
+        "/sales/S000001/return",
+        returned_on="2026-05-28",
+        refund="205",
+        return_shipping="0",
+    )
+    assert re.findall(r'name="(\w+)"', _quick_form(browser)) == [
+        "form_token",
+        "fees",
+        "fee_credit",
+    ]
+    costs = "/sales/S000001/costs"
+    none_back = _press(browser, costs, fee_credit="0")
+    assert "Selling costs saved." in _text(_follow(browser, none_back))
+    assert store.reconciliation_status("S000001")[1] == ("fees",)
+    refused = _press(browser, costs, fee_credit="4")
+    assert "enter what you paid first" in _text(refused)
+    _press(browser, costs, fees="30.30")
+    assert store.reconciliation_status("S000001")[1] == ("fees",)
+    assert re.findall(r'name="(\w+)"', _quick_form(browser)) == ["form_token", "fee_credit"]
+    _press(browser, costs, fee_credit="30.30")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("-5.47")
+
+
+def test_no_fees_mean_that_none_can_come_back(browser, store):
+    _sell(store, costs={**ALL_KNOWN, "fees": "0"})
+    form = _text(browser.get("/sales/S000001/return"))
+    assert "Fees you got back" not in form
+    _press(
+        browser,
+        "/sales/S000001/return",
+        returned_on="2026-05-28",
+        refund="205",
+        return_shipping="0",
+    )
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("-5.47")
+
+
+def test_a_return_with_another_cost_still_open_asks_for_it(browser, store):
+    _sell(store, costs={"fees": "30.30", "shipping_cost": "5.47"})
+    _press(
+        browser,
+        "/sales/S000001/return",
+        returned_on="2026-05-28",
+        refund="205",
+        fee_credit="30.30",
+        return_shipping="0",
+    )
+    form = _quick_form(browser)
+    assert "No other costs" in form and "No refund" not in form
+    _press(browser, "/sales/S000001/costs", no_other_costs="yes")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("-5.47")
+
+
 def test_a_return_without_its_refund_asks_for_it_and_shows_no_profit(browser, store):
     _sell(store, costs=ALL_KNOWN)
     returned = _press(browser, "/sales/S000001/return", returned_on="2026-05-28", refund="")
@@ -725,7 +928,9 @@ def test_a_return_without_its_refund_asks_for_it_and_shows_no_profit(browser, st
     assert "Not counted the item came back Unknown returned 3 costs unknown" in listed
 
     _press(browser, "/sales/S000001/accounting", category="refunds", amount="205", action="record")
-    assert "Recorded loss (provisional) USD 35.77" in _text(browser.get("/sales/S000001"))
+    # The fees are open, because some of them can come back. Without a return they could not.
+    text = _text(browser.get("/sales/S000001"))
+    assert "Recorded loss (provisional) USD 35.77 so far" in text
 
 
 def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):

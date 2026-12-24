@@ -28,7 +28,7 @@
 {% set profit = row.economics.recorded_profit if row.economics else none %}
 {% set word = 'loss' if profit is not none and profit < 0 else 'profit' %}
 {% set final = row.profit_state == 'realized' %}
-<div class="receipt-total"><dt>{% if profit is none %}Profit{% elif final %}Realized {{ word }}{% else %}Recorded {{ word }} (provisional){% endif %}</dt><dd{% if profit is not none %} class="money-{{ word if final else 'provisional' }}"{% endif %}>{% if profit is none %}{{ v.unknown('Unavailable') }}{% else %}{{ profit|abs|money }}{% endif %}</dd></div>
-{% if row.margin is not none %}<div><dt>{{ 'Realized margin' if final else 'Recorded margin (provisional)' }}</dt><dd>{{ row.margin|percent }}</dd></div>{% endif %}
-{% if row.roi is not none %}<div><dt>Return on its cost{{ '' if final else ' (provisional)' }}</dt><dd>{{ row.roi|percent }}</dd></div>{% endif %}
+<div class="receipt-total"><dt>{% if profit is none %}Profit{% elif final %}Realized {{ word }}{% else %}Recorded {{ word }} (provisional){% endif %}</dt><dd{% if profit is not none %} class="money-{{ word if final else 'provisional' }}"{% endif %}>{% if profit is none %}{{ v.unknown('Unavailable') }}{% else %}{{ profit|limited_amount(row.bound) }}{% endif %}</dd></div>
+{% if row.margin is not none %}<div><dt>{{ 'Realized margin' if final else 'Recorded margin (provisional)' }}</dt><dd>{{ row.margin|limited_share(row.bound) }}</dd></div>{% endif %}
+{% if row.roi is not none %}<div><dt>Return on its cost{{ '' if final else ' (provisional)' }}</dt><dd>{{ row.roi|limited_share(row.roi_bound) }}</dd></div>{% endif %}
 {% endmacro %}

@@ -14,7 +14,6 @@ from research.values import ItemValues
 from web.context import local_today, open_store, redirect, render, today
 from web.month_chart import month_chart
 from web.results_summary import (
-    at_most,
     days,
     earned_figures,
     estimate_figures,
@@ -112,7 +111,6 @@ def insights_page(request: Request, range: str = "all"):
         typical=typical_figures(insights.overall),
         ranges=[(key, label) for key, (label, _length) in RANGES.items()],
         selected_range=selected,
-        at_most=at_most,
         days=days,
         in_currencies=in_currencies,
         to_cents=to_cents,

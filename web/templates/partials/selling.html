@@ -23,7 +23,7 @@
 {# What the lines above leave open, with the page where it can be entered. ``fees`` names fees that
    are not the ones planned for the item, and ``is_pricing`` is for the pricing page itself. #}
 {% macro estimate_notes(outcome, plan, page, fees='', is_pricing=false) %}
-{% if outcome.roi is not none %}<p>{{ outcome.roi|percent }} of what it cost you.</p>{% endif %}
+{% if outcome.roi is not none %}<p>{{ outcome.roi|limited_share(outcome.roi_bound, 'of what it cost you')|capitalize }}.</p>{% endif %}
 {% set missing = outcome.estimate.missing %}
 {% if missing or plan.cost_cents is none %}<p>Still needed for the profit: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
 {%- set needs_fees = fees and 'selling fees' in missing %}

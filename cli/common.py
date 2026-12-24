@@ -18,7 +18,7 @@ from decimal import Decimal
 from functools import wraps
 from typing import NoReturn, TextIO
 
-from inventory.amounts import format_exact, format_money, format_percent
+from inventory.amounts import format_exact, format_money, format_percent, format_share
 from inventory.costs import CostBasis
 from inventory.errors import (
     InventoryNotFoundError,
@@ -37,6 +37,7 @@ from inventory.store import (
 )
 from marketplace.channels import CHANNELS
 from research.comparable_import import ComparableImportError
+from sales.bounds import Bound, with_limit
 
 UNKNOWN = "unknown"
 WIDTH = 80
@@ -282,7 +283,7 @@ def dollars(amount: Decimal | None, currency: str = "USD") -> str:
 
 def percent(share: Decimal) -> str:
     """A share such as 0.249 in percent, rounded for reading."""
-    return f"{share * 100:,.1f}%"
+    return format_share(share)
 
 
 def signed_percent(bps: int) -> str:
@@ -343,11 +344,10 @@ def so_far(amount: Decimal | None, currency: str = "USD", *, complete: bool) -> 
     return dollars(amount, currency) + ("" if complete or amount is None else " so far")
 
 
-def gain(amount: Decimal, *, complete: bool) -> tuple[str, str]:
-    """Name a profit or a loss, and its amount. A cost that is unknown can only make it worse."""
+def gain(amount: Decimal, bound: Bound) -> tuple[str, str]:
+    """Name a profit or a loss, and its amount with what is certain about it."""
     loss = amount < 0
-    limit = "" if complete else "at least " if loss else "at most "
-    return "loss" if loss else "profit", f"{limit}{dollars(abs(amount))}"
+    return "loss" if loss else "profit", with_limit(dollars(abs(amount)), bound, loss=loss)
 
 
 def item_cost(basis: CostBasis) -> str:

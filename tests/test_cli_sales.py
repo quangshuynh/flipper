@@ -332,8 +332,11 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     assert "Every cost is confirmed" not in shown
     assert "The item came back, so what it cost you is not counted here." in shown
 
-    # An unknown cost makes a profit smaller, but a loss bigger.
-    assert "Provisional loss: at least USD 27.00\n" in item("sales costs S000001 --refund 200")
+    # Fees can still come back, so there is no limit to a loss.
+    output = item("sales costs S000001 --refund 200")
+    assert "Provisional loss: USD 27.00 so far\n" in output
+    shown = item("sales show S000001")
+    assert "Provisional loss: USD 27.00 so far\n" in shown and "Margin: -13.5% so far\n" in shown
     assert item("sales cancel-return R000001").startswith(
         f"Cancelled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
         "Entered after the return and still counted: C000002 | refunds | USD -200.00 | "
@@ -342,6 +345,37 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
         "Provisional loss: at least USD 177.00\n"
     )
     assert not SaleCorrections(item.store).get_return("R000001").active
+
+
+def test_fees_that_came_back_are_entered_with_the_other_costs(item):
+    item(f"sales record Q0001 {SOLD} --fees 27 --shipping-cost 9 --nothing-else")
+    returned = item("sales return S000001 --refund 200 --return-shipping 0")
+    assert "Provisional loss: USD 36.00 so far\n" in returned
+    assert item.refused("sales costs S000001 --fee-credit 27.01") == (
+        "USD 27.01 back is more than the USD 27.00 of marketplace fees recorded for S000001; "
+        "enter what you paid first"
+    )
+    done = item("sales costs S000001 --fee-credit 26.60")
+    assert "  Marketplace fees: USD -0.40\n" in done and "Realized loss: USD 9.40\n" in done
+
+
+def test_more_can_neither_be_refunded_nor_come_back_than_was_paid(item):
+    beyond = "refunds of USD 200.01 are more than the USD 200.00 that the buyer paid for "
+    assert item.refused(f"sales record Q0001 {SOLD} --refund 200.01").startswith(beyond)
+    assert item.refused("sales show S000001") == "sale S000001 was not found"
+
+    item(f"sales record Q0001 {SOLD} --fees 27")
+    for command in (
+        "sales costs {} --refund 200.01",
+        "sales add-cost {} --type refund --amount 200.01",
+    ):
+        sale = item.store.list_sales()[0].sale_id
+        assert item.refused(command.format(sale)).startswith(beyond)
+    credit = "--type marketplace_fee --effect increase --amount 27.01"
+    assert item.refused(f"sales add-cost {sale} {credit}").startswith(
+        "USD 27.01 back is more than the USD 27.00 of marketplace fees recorded"
+    )
+    assert [cost.amount for cost in item.store.list_sale_costs(sale)] == [27]
 
 
 def test_the_item_of_two_sales_stays_sold_while_one_of_them_counts(item):

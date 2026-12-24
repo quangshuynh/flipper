@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from reports.portfolio import MonthResult
-from web.context import money
-from web.results_summary import MONTH_NAMES, at_most, month_name, plain
+from web.context import limited, money, plain
+from web.results_summary import MONTH_NAMES, month_name
 
 PLOT = 180  # pixels between the lowest and the highest grid line
 _ABOVE = 22  # room for an amount above the highest bar
@@ -238,7 +238,7 @@ def _text(month: MonthResult) -> str:
     else:
         text = "Nothing sold"
     if month.has_provisional:
-        text += f". Provisional: {at_most(month.provisional_usd)}"
+        text += f". Provisional: {limited(month.provisional_usd, month.provisional_bound)}"
     return f"{month_name(month.month)}: {text}"
 
 

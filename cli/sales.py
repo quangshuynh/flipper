@@ -24,7 +24,6 @@ from cli.common import (
     line,
     moment,
     money,
-    percent,
     print_unknown_costs,
     print_wrapped,
     so_far,
@@ -46,6 +45,7 @@ from marketplace.price_ladder import expected_costs
 from marketplace.pricing import ItemPricing
 from reports.sale_receipt import sale_receipt
 from reports.service import SELLING_COST_NAMES, ProfitState, SaleReportRow, load_sale_row
+from sales.bounds import Bound, share_with_limit
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import (
     ManualSales,
@@ -56,7 +56,7 @@ from sales.recording import (
     parse_selling_costs,
 )
 
-_COST_OPTIONS = ("fees", "shipping_cost", "refund", "other_costs")
+_COST_OPTIONS = ("fees", "fee_credit", "shipping_cost", "refund", "other_costs")
 
 
 def add_sale_commands(sales) -> None:
@@ -162,6 +162,7 @@ def add_sale_commands(sales) -> None:
 
 def _add_cost_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--fees", help="what the marketplace charged, 0 for nothing")
+    parser.add_argument("--fee-credit", help="fees you got back, 0 for nothing")
     parser.add_argument("--shipping-cost", help="what shipping cost you, 0 for nothing")
     parser.add_argument(
         "--refund", help="what you paid back while the buyer kept the item, 0 for nothing"
@@ -190,17 +191,14 @@ def result_text(row: SaleReportRow) -> str:
         return f"profit: {UNKNOWN} until the refund is entered"
     if row.economics is None:
         return f"profit: {UNKNOWN}"
-    return profit_text(row.profit_state, row.economics.recorded_profit)
+    return profit_text(row.economics.recorded_profit, row.bound)
 
 
-def profit_text(state: ProfitState, profit: Decimal) -> str:
-    name, amount = gain(profit, complete=state is ProfitState.REALIZED)
+def profit_text(profit: Decimal, bound: Bound) -> str:
+    """Say a recorded profit, and whether it is final."""
+    name, amount = gain(profit, bound)
+    state = ProfitState.REALIZED if bound is Bound.EXACT else ProfitState.PROVISIONAL
     return f"{state} {name}: {amount}"
-
-
-def share_text(state: ProfitState, share: Decimal) -> str:
-    """A margin or a return. A cost that is still unknown can only take more of it."""
-    return f"{'' if state is ProfitState.REALIZED else 'at most '}{percent(share)}"
 
 
 def _print_result(row: SaleReportRow) -> None:
@@ -233,9 +231,9 @@ def _print_receipt(store: InventoryStore, sale: SaleRecord) -> SaleReportRow:
     _print_result(row)
     final = row.profit_state is ProfitState.REALIZED
     if row.margin is not None:
-        print(f"Margin: {share_text(row.profit_state, row.margin)}")
+        print(f"Margin: {share_with_limit(row.margin, row.bound)}")
     if row.roi is not None:
-        print(f"Return on its cost: {share_text(row.profit_state, row.roi)}")
+        print(f"Return on its cost: {share_with_limit(row.roi, row.roi_bound)}")
     if sale.returned:
         print_wrapped(
             "The item came back, so what it cost you is not counted here. It counts when you sell "

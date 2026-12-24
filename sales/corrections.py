@@ -490,11 +490,12 @@ class SaleCorrections:
         """Decide which categories are still fully known after the return.
 
         A return can change all three again, so a category that was reviewed stays reviewed only
-        if the return's own amount for it is known too. The refund is reviewed once it is entered.
-        Left open, it stays reviewed only if the buyer already had the whole payment back.
+        if the return's own amount for it is known too. Without fees, none can come back. The
+        refund is reviewed once it is entered. Left open, it stays reviewed only if the buyer
+        already had the whole payment back.
         """
         reviewed = set(before)
-        if facts.fee_credit_cents is None:
+        if facts.fee_credit_cents is None and self._recorded(connection, sale, "marketplace_fee"):
             reviewed.discard("fees")
         if facts.return_shipping_cents is None:
             reviewed.discard("shipping")

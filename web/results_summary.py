@@ -20,7 +20,8 @@ from reports.service import (
     SaleReportRow,
     utc_date,
 )
-from web.context import money
+from sales.bounds import Bound
+from web.context import limited, money, percent
 from web.item_summary import Figure
 
 MONTH_NAMES = (
@@ -69,16 +70,6 @@ def month_name(month: str) -> str:
 def signed(amount: Decimal) -> str:
     """A loss is said with a word, so that neither a color nor a small minus has to carry it."""
     return f"{money(-amount)} loss" if amount < 0 else money(amount)
-
-
-def plain(amount: Decimal) -> str:
-    """The same in the middle of a sentence."""
-    return f"a loss of {money(-amount)}" if amount < 0 else money(amount)
-
-
-def at_most(profit: Decimal) -> str:
-    """Say a profit while a cost is unknown, which makes a gain smaller but a loss bigger."""
-    return f"a loss of at least {money(-profit)}" if profit < 0 else f"at most {money(profit)}"
 
 
 def in_currencies(amounts: Mapping[str, Decimal]) -> tuple[str, ...]:
@@ -173,7 +164,7 @@ def _this_month(month: MonthResult) -> Figure:
         one = month.provisional_count + month.written_off_open == 1
         notes.append(
             f"{what_waits(month)} {'is' if one else 'are'} provisional, "
-            f"{at_most(month.provisional_usd)}"
+            f"{limited(month.provisional_usd, month.provisional_bound)}"
         )
     notes += _left_out(month)
     if month.result_usd is None:
@@ -198,7 +189,10 @@ def _provisional(total: MonthResult) -> Figure:
         if total.unavailable_count:
             note = "No other sale is waiting for an unknown cost"
         return Figure("Provisional", "Nothing", note, "/sales", tone="none")
-    limit = "At least" if total.provisional_usd < 0 else "At most"
+    if total.provisional_bound is Bound.OPEN:
+        limit = "So far"
+    else:
+        limit = "At least" if total.provisional_usd < 0 else "At most"
     return Figure(
         "Provisional",
         signed(total.provisional_usd),
@@ -265,7 +259,7 @@ def _middle_profit(sold: HistoricalInsightGroup) -> Figure:
 def _middle_return(sold: HistoricalInsightGroup) -> Figure:
     question, note = "Median return", "Profit compared with what the item cost"
     if sold.median_realized_roi is not None:
-        return Figure(question, f"{sold.median_realized_roi * 100:,.1f}%", note, "")
+        return Figure(question, percent(sold.median_realized_roi), note, "")
     if sold.realized_profit_complete_count:
         return Figure(question, "None", "An item that cost nothing has no return", "", tone="none")
     return Figure(question, "Nothing final yet", note, "", tone="none")

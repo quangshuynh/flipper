@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 from inventory.amounts import required_usd
 from inventory.store import (
     CATEGORY_OF_COST,
+    COST_OF_CATEGORY,
     InventoryStore,
     SaleCostNotFoundError,
     SaleCostRecord,
@@ -56,11 +57,9 @@ from web.context import (
     submitted_forms,
 )
 from web.item_page import CORRECTABLE, explain
-from web.results_summary import at_most
 
 router = APIRouter()
 
-COST_OF_CATEGORY = {category: kind for kind, category in CATEGORY_OF_COST.items()}
 _CORRECTABLE = (*CORRECTABLE, SaleCostValidationError, SaleCostNotFoundError)
 
 # What the list can be narrowed down to. Older links use these names too.
@@ -108,7 +107,6 @@ def sales_page(request: Request, state: str = ""):
         titles={item.internal_id: item.title for item in store.list()},
         states=STATES.items(),
         state=state,
-        at_most=at_most,
     )
 
 
@@ -252,22 +250,29 @@ async def sale_accounting_update(request: Request, sale_id: str):
             amount = required_usd(fields.get("amount"), "amount")
             if amount == 0:
                 raise SaleCostValidationError(
-                    "Enter a positive amount, or use Confirm zero when the reviewed amount is zero."
+                    "Enter a positive amount, or choose There was none if it was zero."
                 )
-            effect = fields.get("effect", "reduce") if category == "adjustments" else "reduce"
             store.add_sale_cost(
                 sale.sale_id,
                 category=COST_OF_CATEGORY[category],
                 amount=Decimal(amount).scaleb(-2),
                 note=fields.get("note", ""),
-                effect=effect,
+                effect=fields.get("effect", "reduce"),
+                confirm=True,
             )
-        store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=action != "unknown")
+        else:
+            store.set_reconciliation_confirmation(
+                sale.sale_id, category, confirmed=action != "unknown"
+            )
     except _CORRECTABLE as exc:
-        return redirect(
-            f"/sales/{sale.sale_id}#accounting",
+        return _show(
+            request,
+            store,
+            sale,
+            editing=True,
+            entered=fields,
             error_message=explain(exc),
-            edit_accounting="true",
+            status_code=400,
         )
     return submitted_forms.remember(
         fields.get("form_token", ""), _after_costs(store, sale.sale_id, messages[action])

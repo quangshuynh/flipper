@@ -26,6 +26,14 @@ SALE_COMPONENT_EFFECTS = ("reduce", "increase")
 RECONCILIATION_CATEGORIES = ("fees", "shipping", "refunds", "adjustments")
 # The category that has to be reviewed for each kind of cost.
 CATEGORY_OF_COST = dict(zip(SALE_COST_TYPES, RECONCILIATION_CATEGORIES, strict=True))
+COST_OF_CATEGORY = {category: kind for kind, category in CATEGORY_OF_COST.items()}
+# What an unconfirmed reconciliation category means to the person reading a profit figure.
+SELLING_COST_NAMES = {
+    "fees": "marketplace fees",
+    "shipping": "shipping you paid",
+    "refunds": "refunds",
+    "adjustments": "other costs and credits",
+}
 ATTACHMENT_CATEGORIES = ("product_photo", "receipt", "supporting_document", "other")
 # Listing-draft conditions are chosen by the user; Flipper never infers one.
 STATUS_TRANSITIONS = {
@@ -2093,8 +2101,12 @@ class InventoryStore:
         source: str = "manual",
         note: str = "",
         effect: str = "reduce",
+        confirm: bool = False,
     ) -> SaleCostRecord:
-        """Persist one explicit, nonnegative component that reduces proceeds."""
+        """Persist one explicit, nonnegative component that lowers proceeds or raises them.
+
+        ``confirm`` also says that there is nothing more of its kind.
+        """
         if category not in SALE_COST_TYPES:
             raise SaleCostValidationError(f"cost type must be one of: {', '.join(SALE_COST_TYPES)}")
         if source not in SALE_COST_SOURCES:
@@ -2123,7 +2135,53 @@ class InventoryStore:
             cost_id = self.write_sale_cost(
                 connection, sale, category=category, amount=amount, note=note, effect=effect
             )
+            reviewed = CATEGORY_OF_COST[category]
+            if confirm:
+                self.review(connection, sale, {reviewed}, confirmed=True)
+            if confirm or effect == "increase" or category == "refund":
+                self.require_possible_costs(connection, sale, {reviewed})
         return self.get_sale_cost(cost_id)
+
+    @staticmethod
+    def require_possible_costs(
+        connection: sqlite3.Connection, sale: SaleRecord, categories: Iterable[str]
+    ) -> None:
+        """Refuse more money back than was charged, and more refunded than the buyer had paid.
+
+        What eBay reported is taken as it is, so a kind of cost is only checked if one of its
+        amounts was entered by hand. Other costs and credits have no such limit.
+        """
+        for category in categories:
+            rows = connection.execute(
+                "SELECT amount_minor, amount_scale, effect, source FROM sale_costs "
+                "WHERE sale_internal_id = ? AND category = ?",
+                (sale.internal_id, COST_OF_CATEGORY[category]),
+            ).fetchall()
+            if category == "adjustments" or all(row["source"] != "manual" for row in rows):
+                continue
+            charged, back = (
+                sum(
+                    (
+                        Decimal(row["amount_minor"]).scaleb(-row["amount_scale"])
+                        for row in rows
+                        if row["effect"] == effect
+                    ),
+                    Decimal(0),
+                )
+                for effect in ("reduce", "increase")
+            )
+            if back > charged:
+                raise SaleCostValidationError(
+                    f"{format_exact(back, sale.currency)} back is more than the "
+                    f"{format_exact(charged, sale.currency)} of {SELLING_COST_NAMES[category]} "
+                    f"recorded for {sale.sale_id}; enter what you paid first"
+                )
+            if category == "refunds" and charged - back > sale.gross_amount:
+                raise SaleCostValidationError(
+                    f"refunds of {format_exact(charged - back, sale.currency)} are more than the "
+                    f"{format_exact(sale.gross_amount, sale.currency)} that the buyer paid for "
+                    f"{sale.sale_id}"
+                )
 
     def write_sale_cost(
         self,
@@ -2402,6 +2460,8 @@ class InventoryStore:
                 raise SaleCostValidationError(
                     f"{sale.sale_id} is voided; restore it before reviewing its costs"
                 )
+            if confirmed:
+                self.require_possible_costs(connection, sale, {category})
             self.review(connection, sale, {category}, confirmed=confirmed)
 
     def review(

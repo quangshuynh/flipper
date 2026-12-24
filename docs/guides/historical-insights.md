@@ -9,7 +9,7 @@ does not rank anything, recommend a purchase, or predict a result.
 | Name | What it is | How it is shown |
 | --- | --- | --- |
 | **Realized** | The result of a sale with every cost known | A final amount |
-| **Provisional** | The result of a sale with a cost that is still unknown | *At most* a profit, or *at least* a loss, because the missing cost can only make it worse |
+| **Provisional** | The result of a sale with a cost that is still unknown | *At most* a profit, or *at least* a loss, because the missing cost can only make it worse. *So far* after a return, while fees can still come back |
 | **Unrealized** | The value of what is in stock compared with what it cost, before selling costs | A difference that nobody has paid yet |
 
 The three are never added up. What is unknown is left out, counted, and named, and it never counts

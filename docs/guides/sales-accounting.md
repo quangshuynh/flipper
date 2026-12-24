@@ -58,9 +58,11 @@ A result is **realized** when nothing about it is open any more:
    trip that you recorded.
 
 Until then it is **provisional**. The page names what is missing and takes you there with **Enter
-selling costs** or **Enter what you paid**. The list of sales shows such a profit as "at most",
-because a cost that is still missing can only lower it. When the purchase price itself is unknown,
-there is no profit at all. The same goes for a sale that came back while you do not know the refund.
+selling costs** or **Enter what you paid**. The profit then reads "at most", and a loss "at least",
+because a cost that is still missing can only make it worse. After a return there is one more
+possibility: the marketplace can give fees back. As long as you have not said how much, the result
+reads "so far" and claims no limit. When the purchase price itself is unknown, there is no profit at
+all. The same goes for a sale that came back while you do not know the refund.
 
 [Reports](reports-dashboard.md) keep the two apart. A provisional profit is never added to what you
 have realized.
@@ -78,8 +80,10 @@ other costs** settles the other two. Each of the four can also be changed on its
 | **Not confirmed after all** | Makes it unknown again. The amounts stay |
 | **Remove** | Takes out an amount that you entered by mistake. The cost is then open again |
 
-Money that a marketplace gives back goes under **Other costs and credits**: choose **I got this
-back**. Costs that were [imported from eBay](ebay.md#orders-and-finances) cannot be removed here.
+Money can also come back, for example a part of the fees. Open **Add or change** at the cost that it
+belongs to and choose **I got this back**. After a return, the page asks for **Fees you got back**
+by itself. No more can come back than was charged, and no more can be refunded than the buyer paid.
+Costs that were [imported from eBay](ebay.md#orders-and-finances) cannot be removed here.
 
 ## When something went wrong
 
@@ -93,8 +97,9 @@ earned.
 **The buyer sent it back.** **Record a return** asks for the day, the refund, the fees you got back,
 and the return shipping you paid. The item is in stock again at its full cost. What the sale cost
 you, such as fees that were not returned and two shipping labels, stays in your books as a loss. You
-can leave the refund blank and enter it later. Until then the sale has no result, because what the
-buyer paid may have to go back. You can sell the item again.
+can leave amounts blank and enter them later, on the page of the sale. Until you know the refund,
+the sale has no result, because what the buyer paid may have to go back. You can sell the item
+again.
 
 If it did not come back after all, **Cancel return** takes back what the return had entered. An
 amount that you entered afterwards stays, because it can belong to the sale. The page names it, and

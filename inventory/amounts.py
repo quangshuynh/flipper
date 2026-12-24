@@ -154,6 +154,12 @@ def currency_name(code: str) -> str:
     return "US dollars" if code == "USD" else code
 
 
+def format_share(share: Decimal) -> str:
+    """Write a share such as 0.249 in percent with one decimal, and never as a negative zero."""
+    text = f"{share * 100:,.1f}%"
+    return "0.0%" if text == "-0.0%" else text
+
+
 def format_percent(basis_points: int) -> str:
     """Format a rate without trailing zeros, for example ``13.6`` for 1360 basis points."""
     whole, hundredths = divmod(abs(basis_points), 100)

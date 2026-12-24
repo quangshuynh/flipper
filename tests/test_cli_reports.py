@@ -199,7 +199,25 @@ def test_the_months_name_a_return_whose_refund_is_unknown(busy):
     assert (
         "| provisional profit: at most USD 19.50 (2 sales) | profit: unknown (1 sale) |" in months
     )
-    assert "the refund" not in months
+    assert "the refund" not in months and "make it better" not in months
+    # Only fees that are recorded can come back.
+    busy("sales add-cost S000004 --type marketplace_fee --amount 9")
+    months = busy("reports monthly")
+    assert "| provisional profit: USD 10.50 so far (2 sales) |" in months
+    assert months.endswith(
+        "Provisional means that a cost is still unknown, which can only make it worse.\n"
+        "  After a return, fees that come back can also make it better.\n"
+    )
+
+
+def test_an_average_says_when_a_cost_in_it_is_not_complete(fan):
+    assert "  Average cost: USD 10.00\n" in fan("reports summary")
+    fan("inventory set-costs Q0001 --tax 1")
+    summary = fan("reports summary")
+    assert "  other costs unknown: 1 item\n  Average cost: USD 11.00 so far\n" in summary
+    fan("inventory archive Q0001 --reason lost")
+    fan('inventory add --title "Another fan" --cost 7')
+    assert "  Average cost: USD 7.00\n" in fan("reports summary")
 
 
 def test_the_months_name_a_loss_whose_cost_is_not_complete(fan):

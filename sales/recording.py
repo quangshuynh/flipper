@@ -25,12 +25,14 @@ if TYPE_CHECKING:
     from inventory.store import InventoryStore, SaleRecord
 
 SALE_NOTE_MAX = 500
-# What messages call an amount that the seller enters for each kind of cost.
+# What messages call an amount that the seller enters, by how it is stored: the kind of cost, and
+# whether it reduces or increases what the sale brought in.
 _COST_NAMES = {
-    "marketplace_fee": "marketplace fees",
-    "shipping_cost": "shipping you paid",
-    "refund": "refund",
-    "other_adjustment": "other costs",
+    ("marketplace_fee", "reduce"): "marketplace fees",
+    ("marketplace_fee", "increase"): "fees you got back",
+    ("shipping_cost", "reduce"): "shipping you paid",
+    ("refund", "reduce"): "refund",
+    ("other_adjustment", "reduce"): "other costs",
 }
 
 
@@ -58,22 +60,24 @@ class SellingCosts:
     nothing_else: bool = False  # no refund and no other cost, beyond the ones named here
     refund_cents: int | None = None
     other_cents: int | None = None
+    fee_credit_cents: int | None = None  # fees that the marketplace gave back
 
     @property
-    def amounts(self) -> dict[str, int | None]:
-        """Every amount under the kind of cost that it is stored as."""
+    def amounts(self) -> dict[tuple[str, str], int | None]:
+        """Every amount under the kind of cost and the effect that it is stored with."""
         return {
-            "marketplace_fee": self.fees_cents,
-            "shipping_cost": self.shipping_cents,
-            "refund": self.refund_cents,
-            "other_adjustment": self.other_cents,
+            ("marketplace_fee", "reduce"): self.fees_cents,
+            ("marketplace_fee", "increase"): self.fee_credit_cents,
+            ("shipping_cost", "reduce"): self.shipping_cents,
+            ("refund", "reduce"): self.refund_cents,
+            ("other_adjustment", "reduce"): self.other_cents,
         }
 
     @property
-    def reviewed(self) -> frozenset[str]:
-        """Reconciliation categories the seller has answered, including an explicit zero."""
+    def answered(self) -> frozenset[str]:
+        """Reconciliation categories the seller has said something about, even if it is zero."""
         answered = {
-            CATEGORY_OF_COST[kind] for kind, cents in self.amounts.items() if cents is not None
+            CATEGORY_OF_COST[kind] for (kind, _), cents in self.amounts.items() if cents is not None
         }
         if self.nothing_else:
             answered |= {"refunds", "adjustments"}
@@ -104,12 +108,18 @@ def parse_sale_facts(fields: Mapping[str, str], *, now: str | None = None) -> Sa
 
 def parse_selling_costs(fields: Mapping[str, str]) -> SellingCosts:
     """Build selling costs from form or command-line text."""
+
+    def cents(field: str, kind: str, effect: str = "reduce") -> int | None:
+        return parse_usd(fields.get(field), _COST_NAMES[kind, effect])
+
+    no_others = fields.get("no_other_costs") == "yes"
     return SellingCosts(
-        fees_cents=parse_usd(fields.get("fees"), _COST_NAMES["marketplace_fee"]),
-        shipping_cents=parse_usd(fields.get("shipping_cost"), _COST_NAMES["shipping_cost"]),
+        fees_cents=cents("fees", "marketplace_fee"),
+        shipping_cents=cents("shipping_cost", "shipping_cost"),
         nothing_else=fields.get("nothing_else") == "yes",
-        refund_cents=parse_usd(fields.get("refund"), _COST_NAMES["refund"]),
-        other_cents=parse_usd(fields.get("other_costs"), _COST_NAMES["other_adjustment"]),
+        refund_cents=cents("refund", "refund"),
+        other_cents=0 if no_others else cents("other_costs", "other_adjustment"),
+        fee_credit_cents=cents("fee_credit", "marketplace_fee", "increase"),
     )
 
 
@@ -133,10 +143,28 @@ def check_order(item: sqlite3.Row, sold_on: str) -> None:
 
 def _write_costs(
     store: InventoryStore, connection: sqlite3.Connection, sale: SaleRecord, costs: SellingCosts
-) -> None:
-    for kind, cents in costs.amounts.items():
+) -> frozenset[str]:
+    """Store every amount and return the categories that nothing is missing from any more.
+
+    Fees have two sides once an item came back: what was charged, and what was given back. An
+    answer to one of them says nothing about the other, unless nothing was charged at all.
+    """
+    for (kind, effect), cents in costs.amounts.items():
         if cents:
-            store.write_sale_cost(connection, sale, category=kind, amount=_usd(cents))
+            amount = _usd(cents)
+            store.write_sale_cost(connection, sale, category=kind, amount=amount, effect=effect)
+    store.require_possible_costs(connection, sale, costs.answered)
+    complete = set(costs.answered)
+    charged = connection.execute(
+        "SELECT 1 FROM sale_costs WHERE sale_internal_id = ? AND category = 'marketplace_fee' "
+        "AND effect = 'reduce' LIMIT 1",
+        (sale.internal_id,),
+    ).fetchone()
+    if charged is None and costs.fees_cents is None:
+        complete.discard("fees")
+    if charged is not None and sale.returned and costs.fee_credit_cents is None:
+        complete.discard("fees")
+    return frozenset(complete)
 
 
 def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) -> SaleRecord:
@@ -147,7 +175,7 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
     that is complete already is refused, because it would most likely be the same one again. So is
     exactly the amount that eBay reported for it.
     """
-    if not costs.reviewed:
+    if not costs.answered:
         raise InventoryValidationError(
             "enter at least one amount, with 0 where there was none; nothing was changed"
         )
@@ -161,23 +189,23 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
             raise InventoryValidationError(
                 f"{sale.sale_id} was paid in {sale.currency}; enter each cost in that currency"
             )
-        complete = store.confirmed_categories(connection, sale.internal_id)
-        for kind, cents in costs.amounts.items():
-            if cents and CATEGORY_OF_COST[kind] in complete:
+        confirmed = store.confirmed_categories(connection, sale.internal_id)
+        for (kind, effect), cents in costs.amounts.items():
+            name = _COST_NAMES[kind, effect]
+            if cents and CATEGORY_OF_COST[kind] in confirmed:
                 raise InventoryValidationError(
-                    f"{_COST_NAMES[kind]}: already confirmed for {sale.sale_id}, "
-                    "so nothing was changed"
+                    f"{name}: already confirmed for {sale.sale_id}, so nothing was changed"
                 )
             reported = store.recorded_costs(
-                connection, sale.internal_id, kind, effect="reduce", source="ebay_finances"
+                connection, sale.internal_id, kind, effect=effect, source="ebay_finances"
             )
             if cents and reported == _usd(cents):
                 raise InventoryValidationError(
-                    f"eBay already reported {format_money(cents)} of {_COST_NAMES[kind]} for "
+                    f"eBay already reported {format_money(cents)} of {name} for "
                     f"{sale.sale_id}; enter 0 if there is nothing more"
                 )
-        _write_costs(store, connection, sale, costs)
-        store.review(connection, sale, costs.reviewed, confirmed=True)
+        complete = _write_costs(store, connection, sale, costs)
+        store.review(connection, sale, complete, confirmed=True)
     return store.get_sale(sale_id)
 
 
@@ -245,8 +273,8 @@ class ManualSales:
                 changes={"status": (item["status"], "sold")},
             )
             sale = store.sale_in(connection, sale_id)
-            _write_costs(store, connection, sale, costs)
-            store.write_confirmations(connection, sale.internal_id, costs.reviewed)
+            complete = _write_costs(store, connection, sale, costs)
+            store.write_confirmations(connection, sale.internal_id, complete)
             if listing_id is not None:
                 from marketplace.listings import end_for_sale
 
@@ -339,6 +367,9 @@ class ManualSales:
                     sale.internal_id,
                 ),
             )
+            if facts.gross_cents != _cents(sale.gross_amount):
+                changed = store.sale_in(connection, sale.sale_id)
+                store.require_possible_costs(connection, changed, {"refunds"})
             connection.execute(
                 "UPDATE manual_sales SET note = ?, updated_at = ? WHERE sale_internal_id = ?",
                 (facts.note, at, sale.internal_id),

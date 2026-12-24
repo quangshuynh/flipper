@@ -207,7 +207,7 @@ def test_a_provisional_sale_stands_beside_a_final_one_of_the_same_month(browser,
     assert _table(insights, 'id="money-title"') == [
         "Realized | 1 | USD 150.00 | USD 100.00 | USD 0.00 | USD 50.00 | 33.3%",
         "Provisional | 1 | USD 130.00 | USD 100.00 | USD 15.00 at least | at most USD 15.00 | "
-        "11.5% at most",
+        "at most 11.5%",
     ]
     # Nowhere do the two become one amount.
     assert "65.00" not in dashboard.text and "65.00" not in insights.text
@@ -237,6 +237,40 @@ def test_an_unknown_cost_can_only_make_a_loss_bigger(browser, store):
     ]
     for page in (dashboard, insights):
         assert "at most a loss" not in page.text
+
+
+def test_fees_that_can_still_come_back_leave_a_result_without_a_limit(browser, store):
+    """After a return, what is unknown can also be money back."""
+    costs = SellingCosts(1900, 600, nothing_else=True)
+    sale = sell(store, add(store, "A", "100"), "2026-12-04", 14000, costs)
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-12-06", 14000, None, 900))
+    dashboard, insights = browser.get("/"), browser.get("/insights")
+
+    figures = _figures(dashboard)
+    assert figures["Realized in December"] == (
+        "Nothing final yet",
+        "1 sale is provisional, a loss of USD 34.00 so far",
+    )
+    assert figures["Provisional"] == (
+        "USD 34.00 loss",
+        "So far, from 1 sale with unknown costs. Not part of what you realized",
+    )
+    assert _table(insights, 'id="months-title"') == [
+        "December 2026 so far | 1 sale came back | Nothing final | "
+        "a loss of USD 34.00 so far from 1 sale"
+    ]
+    assert "Provisional: a loss of USD 34.00 so far" in insights.text
+    assert _table(insights, 'id="money-title"') == [
+        "Provisional | 1 | USD 140.00 | USD 0.00 | USD 174.00 at least | "
+        "a loss of USD 34.00 so far | -24.3% so far"
+    ]
+    # One such sale also takes the limit from the month and from everything it is added to.
+    sell(store, add(store, "B", "100"), "2026-12-10", 15000, UNFINISHED)
+    figures = _figures(browser.get("/"))
+    assert figures["Provisional"] == (
+        "USD 1.00",
+        "So far, from 2 sales with unknown costs. Not part of what you realized",
+    )
 
 
 def test_a_write_off_with_an_unknown_cost_is_provisional(browser, store):

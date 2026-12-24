@@ -26,10 +26,11 @@ from jinja2 import pass_context
 from markupsafe import Markup, escape
 from starlette.templating import Jinja2Templates
 
-from inventory.amounts import currency_name, format_exact
+from inventory.amounts import currency_name, format_exact, format_share
 from inventory.attachments import AttachmentService
 from inventory.profile import is_demo
 from inventory.store import InventoryStore
+from sales.bounds import Bound, share_with_limit, with_limit
 from storage_config import StorageConfig, resolve_storage
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,7 +113,23 @@ def _snapshot_money(value: Mapping[str, str] | None) -> str:
 
 
 def percent(value: Decimal | None) -> str:
-    return "Unavailable" if value is None else f"{value * 100:,.1f}%"
+    return "Unavailable" if value is None else format_share(value)
+
+
+def plain(amount: Decimal) -> str:
+    """A result in the middle of a sentence. A word says that it is a loss."""
+    return f"a loss of {money(-amount)}" if amount < 0 else money(amount)
+
+
+def limited(profit: Decimal, bound: Bound) -> str:
+    """The same for a result that is not final, with the limit that is certain."""
+    text = _limited_amount(profit, bound)
+    return f"a loss of {text}" if profit < 0 else text
+
+
+def _limited_amount(profit: Decimal, bound: Bound) -> str:
+    """Only the amount, for a place that already says whether it is a profit or a loss."""
+    return with_limit(money(abs(profit)), bound, loss=profit < 0)
 
 
 def _cents(value: int | None, currency: str = "USD") -> str:
@@ -150,6 +167,9 @@ def unbroken(sentence: str) -> Markup:
 templates.env.filters["money"] = money
 templates.env.filters["money2"] = money_to_cents
 templates.env.filters["percent"] = percent
+templates.env.filters["limited"] = limited
+templates.env.filters["limited_amount"] = _limited_amount
+templates.env.filters["limited_share"] = share_with_limit
 templates.env.filters["snapshot_money"] = _snapshot_money
 templates.env.filters["cents"] = _cents
 templates.env.filters["cents_input"] = cents_input

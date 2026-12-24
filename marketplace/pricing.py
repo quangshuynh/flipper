@@ -21,6 +21,7 @@ from inventory.amounts import format_percent, parse_percent, parse_usd
 from inventory.costs import CostBasis
 from inventory.errors import InventoryValidationError
 from marketplace.fee_profiles import FeeProfile, describe_fees, profile_in
+from sales.bounds import Bound, bound_of_return
 from sales.profitability import (
     FeeSchedule,
     PriceTarget,
@@ -73,14 +74,27 @@ class PricingInputs:
 
 @dataclass(frozen=True)
 class Outcome:
-    """What a sale at one price would leave. ``profit_cents`` is ``None`` while anything is unknown.
+    """What a sale at one price would leave.
 
-    The return is the profit divided by what the item has cost so far.
+    ``profit_cents`` is ``None`` while the item has no cost or a part of the sale is unknown. The
+    return is the profit divided by what the item has cost so far. ``cost_known`` says whether that
+    is all of it.
     """
 
     estimate: SellingEstimate
     profit_cents: int | None
     roi: Decimal | None
+    cost_known: bool
+
+    @property
+    def bound(self) -> Bound:
+        """What is certain about the estimated profit."""
+        return Bound.EXACT if self.cost_known else Bound.HIGHEST
+
+    @property
+    def roi_bound(self) -> Bound:
+        """What is certain about the estimated return."""
+        return bound_of_return(self.estimate.net_cents or 0, cost_known=self.cost_known)
 
     @property
     def price_cents(self) -> int:
@@ -138,7 +152,8 @@ class PricingPlan:
             return None
         estimate = estimate_sale(price_cents, self.selling)
         profit = net_profit_cents(estimate, self.cost_cents)
-        return Outcome(estimate, profit, return_on_investment(profit, self.cost_cents))
+        roi = return_on_investment(profit, self.cost_cents)
+        return Outcome(estimate, profit, roi, cost_known=not self.unknown_costs)
 
     def fees_on(self, price_cents: int, buyer_shipping_cents: int | None) -> int | None:
         """The fees to expect on a sale with its real price and shipping, to check a payout."""

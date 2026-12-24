@@ -345,6 +345,7 @@ def test_unknown_costs_keep_an_offer_from_promising_too_much(browser, store):
     assert "USD 400.00 on Corner shop What it would leave is not known yet." in text
     receipt = _text(browser.get(f"/inventory/{item}/offers/O000001"))
     assert "It cost you, so far known USD -310.00 Profit, at most USD 40.00" in receipt
+    assert "At most 12.9% of what it cost you." in receipt
     assert "Not counted, because unknown: purchase tax. The profit is lower if there" in receipt
 
 
@@ -628,7 +629,7 @@ def test_a_sold_item_shows_its_result_and_no_forms(browser, store, item):
     text = _text(page)
 
     assert "What it earned you Price USD 500.00 Marketplace fees Unknown" in text
-    assert "Recorded profit (provisional) USD 100.00" in text
+    assert "Recorded profit (provisional) at most USD 100.00" in text
     assert 'href="/sales/S000001">Open sale S000001</a>' in page.text
     assert "1 ended eBay USD 520.00 Sold on 2026-06-20" in text
     assert "1 earlier USD 450.00 on eBay Not answered, received 2026-06-05" in text

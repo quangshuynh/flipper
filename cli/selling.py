@@ -21,7 +21,6 @@ from cli.common import (
     heading,
     line,
     money,
-    percent,
     print_unknown,
     print_unknown_costs,
     print_wrapped,
@@ -51,6 +50,7 @@ from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, Outcome, PricingPlan, parse_pricing, pricing_fields
 from reports.service import ACTIVE_INVENTORY_STATUSES
 from research.values import ItemValues
+from sales.bounds import share_with_limit
 
 _FEES = "selling fees"
 # How to enter what an estimate still needs. The names come from sales/profitability.py.
@@ -165,9 +165,9 @@ def _left(outcome: Outcome, plan: PricingPlan) -> str:
     known.append(f"you receive {format_money(estimate.net_cents)}")
     if profit is None:
         return ", ".join([*known, "profit unknown"])
-    known.append(" ".join(gain(Decimal(profit).scaleb(-2), complete=not plan.unknown_costs)))
+    known.append(" ".join(gain(Decimal(profit).scaleb(-2), outcome.bound)))
     if outcome.roi is not None:
-        known.append(f"{percent(outcome.roi)} of its cost")
+        known.append(share_with_limit(outcome.roi, outcome.roi_bound, "of its cost"))
     return ", ".join(known)
 
 

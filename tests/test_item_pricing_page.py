@@ -140,10 +140,11 @@ def test_a_cost_that_is_still_unknown_turns_results_into_limits(browser, store):
 
     rows = _ladder(page)
     assert rows["Break even"][0] == "at least USD 100.00"
-    assert rows["Your asking price"][2] == "at most USD 45.00"
-    assert rows["Your lowest offer"][2] == "at least USD 9.00 loss"
+    assert rows["Your asking price"][2:] == ["at most USD 45.00", "at most 56.2%"]
+    assert rows["Your lowest offer"][2:] == ["at least USD 9.00 loss", "-11.2% or lower"]
     receipt = _receipt(page)
     assert "It cost you, so far known USD -80.00 Profit, at most USD 45.00" in receipt
+    assert "At most 56.2% of what it cost you." in receipt
     assert "Not counted, because unknown: purchase tax, inbound shipping." in receipt
 
 

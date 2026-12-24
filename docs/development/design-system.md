@@ -40,7 +40,9 @@ Financial state is never carried by color alone; every state also has a text lab
 - **Realized** profit uses the profit tokens and appears only when every cost of the sale is
   confirmed and nothing about the cost of the item is unknown.
 - **Provisional** (recorded but incomplete) uses the provisional tokens and says *provisional*, or
-  "at most" in a table. A loss or a break-even price that still lacks a cost says "at least".
+  "at most" in a table. A loss or a break-even price that still lacks a cost says "at least", and a
+  result that can still move both ways says "so far". `sales/bounds.py` decides which it is, and the
+  filters `limited`, `limited_amount`, and `limited_share` write it.
 - **Unknown** values use `.unknown-value`: a dashed chip reading *Unknown* or *Unavailable*, so an
   unknown never looks like `USD 0.00`.
 - A sum is headed by its kind of result. Realized and provisional results are never added up.

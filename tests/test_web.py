@@ -672,7 +672,7 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
         '<td data-label="Selling costs"><span class="unknown-value">Unknown</span>' in listing.text
     )
     assert "The profit is provisional until then." in inventory.text
-    assert "Provisional, some costs are unknown" in inventory.text
+    assert "Provisional, at most. Some costs are unknown" in inventory.text
     # The whole price of a free item, and still not a result that was realized.
     assert "<span>Provisional</span><strong>USD 75.00</strong>" in dashboard.text
     assert "<span>Realized in total</span><strong>Nothing final yet</strong>" in dashboard.text

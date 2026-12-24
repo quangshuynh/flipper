@@ -16,11 +16,13 @@ from inventory.costs import CostBasis
 from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.store import (
     RECONCILIATION_CATEGORIES,
+    SELLING_COST_NAMES,
     InventoryRecord,
     InventoryStore,
     SaleCostRecord,
     SaleRecord,
 )
+from sales.bounds import Bound, bound_of_return
 from sales.economics import EconomicComponent, SaleEconomics, calculate_sale_economics
 
 ACTIVE_INVENTORY_STATUSES = frozenset({"acquired", "listed"})
@@ -29,13 +31,6 @@ _NOT_CHARGED = CostBasis(Decimal(0))
 UNKNOWN_CATEGORY = "Unknown"
 # What an item is filed under while nobody has chosen a category for it.
 _UNSPECIFIC_CATEGORY = ItemDetails().category
-# What an unconfirmed reconciliation category means to the person reading a profit figure.
-SELLING_COST_NAMES = {
-    "fees": "marketplace fees",
-    "shipping": "shipping you paid",
-    "refunds": "refunds",
-    "adjustments": "other costs and credits",
-}
 
 
 class ProfitState(StrEnum):
@@ -85,6 +80,7 @@ class SaleReportRow:
     days_held: int | None
     cost_basis: CostBasis
     awaits_refund: bool  # the item came back, and it is open how much of the payment goes back
+    awaits_fees: bool  # the item came back, and it is open how much of the paid fees does too
 
     @property
     def profit_state(self) -> ProfitState:
@@ -94,6 +90,26 @@ class SaleReportRow:
         if self.missing_categories or not self.cost_basis.complete:
             return ProfitState.PROVISIONAL
         return ProfitState.REALIZED
+
+    @property
+    def bound(self) -> Bound:
+        """What is certain about the profit and the margin.
+
+        Whatever is unknown is a cost, except for the fees that a marketplace gives back.
+        """
+        if self.profit_state is ProfitState.REALIZED:
+            return Bound.EXACT
+        return Bound.OPEN if self.awaits_fees else Bound.HIGHEST
+
+    @property
+    def roi_bound(self) -> Bound:
+        """What is certain about :attr:`roi`."""
+        if self.economics is None or self.cost_basis.recorded is None:
+            return Bound.OPEN
+        left = self.economics.recorded_profit + self.cost_basis.recorded
+        return Bound.of_sum(
+            [self.bound, bound_of_return(left, cost_known=self.cost_basis.complete)]
+        )
 
     @property
     def unknown_costs(self) -> tuple[str, ...]:
@@ -145,6 +161,7 @@ class SalesTotals:
     selling_costs_known: bool
     credits: Decimal
     profit: Decimal | None  # None when no sale of this kind has a result
+    bound: Bound  # what is certain about the profit and the margin
     not_entered: tuple[str, ...]  # what a result cannot do without: a purchase price, a refund
 
     @property
@@ -306,6 +323,18 @@ def _reconciliation_state(
     return state, missing
 
 
+def _paid(components: list[SaleCostRecord], kind: str) -> Decimal:
+    """What one kind of selling cost comes to, after anything of it that came back."""
+    return sum(
+        (
+            component.amount if component.effect == "reduce" else -component.amount
+            for component in components
+            if component.category == kind
+        ),
+        Decimal(0),
+    )
+
+
 def _awaits_refund(
     sale: SaleRecord, components: list[SaleCostRecord], missing_categories: tuple[str, ...]
 ) -> bool:
@@ -316,15 +345,7 @@ def _awaits_refund(
     """
     if not sale.returned or "refunds" not in missing_categories:
         return False
-    refunded = sum(
-        (
-            component.amount if component.effect == "reduce" else -component.amount
-            for component in components
-            if component.category == "refund"
-        ),
-        Decimal(0),
-    )
-    return refunded < sale.gross_amount
+    return _paid(components, "refund") < sale.gross_amount
 
 
 def _sale_economics(
@@ -390,6 +411,9 @@ def sales_report(
         reconciliation_counts[state] += 1
         basis = _NOT_CHARGED if sale.returned else item.cost_basis
         awaits_refund = _awaits_refund(sale, components, missing)
+        awaits_fees = (
+            sale.returned and "fees" in missing and _paid(components, "marketplace_fee") > 0
+        )
         economics = None if awaits_refund else _sale_economics(basis, sale, components)
         margin = None
         if economics is not None and sale.gross_amount > 0:
@@ -414,6 +438,7 @@ def sales_report(
                 days_held=days_held,
                 cost_basis=basis,
                 awaits_refund=awaits_refund,
+                awaits_fees=awaits_fees,
             )
         )
     return SalesReport(
@@ -453,6 +478,7 @@ def _totals(currency: str, state: ProfitState, rows: list[SaleReportRow]) -> Sal
         selling_costs_known=not any(row.missing_categories for row in rows),
         credits=sum((row.increasing_credits for row in rows), Decimal(0)),
         profit=sum(profits, Decimal(0)) if profits else None,
+        bound=Bound.of_sum(row.bound for row in rows),
         not_entered=tuple(not_entered),
     )
 

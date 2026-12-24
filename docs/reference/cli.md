@@ -259,11 +259,13 @@ sale are known, and the cost of the item too. A provisional profit is shown as *
 as *at least*, because a missing cost can only make it worse. `sales costs` enters what you know by
 now. What you leave out stays unknown, and `--nothing-else` says that there was no refund and no
 other cost. When you know everything at once, `sales record` takes the same options.
+`--fee-credit` is for fees that you got back.
 
 `sales return` keeps the sale and what it lost, and puts the item back in stock. Without
-`--refund` the sale has no result until you enter it with `sales costs`. `sales cancel-return` takes
-a return back, with the amounts that the return itself had entered. What you entered afterwards
-stays, and the command names it:
+`--refund` the sale has no result until you enter it with `sales costs`. Without `--fee-credit` the
+result is what you know *so far*, because fees can still come back. `sales cancel-return` takes a
+return back, with the amounts that the return itself had entered. What you entered afterwards stays,
+and the command names it:
 
 ```bash
 python main.py sales return S000001 --refund 247 --fee-credit 36.28 --return-shipping 0 --reason "arrived damaged"
