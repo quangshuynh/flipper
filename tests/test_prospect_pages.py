@@ -123,7 +123,7 @@ def test_a_double_click_adds_one(browser, store):
         ({"source": ""}, "Say where you found it."),
         ({"currency": "dollars"}, "Currency must be a three-letter code such as USD."),
         ({"source_url": "http://localhost/private"}, "The link must start with https://"),
-        ({"inbound_shipping": "-1"}, "Inbound shipping must be a dollar amount"),
+        ({"inbound_shipping": "-1"}, "Shipping to you must be a dollar amount"),
     ],
 )
 def test_a_mistake_keeps_what_was_typed_and_stores_nothing(browser, store, change, problem):
@@ -396,7 +396,7 @@ def test_the_limit_is_the_only_verdict_on_a_possible_purchase(browser, store):
 
     score = shown.partition("Deal Score")[2]
     assert score.startswith(" 4.2 / 10 Medium confidence ")
-    assert "Economic spread Lowers the score " in score
+    assert "What you would earn Lowers the score " in score
     assert "Full marks need a return of 300%." in score
     assert "4.2 / 10 Medium confidence" in listed
     assert "comparing finds with each other, and full marks need a return of 300%." in listed

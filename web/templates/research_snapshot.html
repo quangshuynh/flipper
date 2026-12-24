@@ -45,13 +45,13 @@
 
 <div class="stack">
 <section class="panel" aria-labelledby="prices-title"><h2 id="prices-title">Prices you had found</h2>
-{% if research.prices %}<ul class="ledger prices">{% for price in research.prices %}<li><div><strong>{{ price.amount }}</strong> <span>{{ price.when }}</span><small>{{ price.condition }}.{% if price.title %} {{ price.title }}.{% endif %}{% if price.url %} <a href="{{ price.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>{% if price.notes %}<small>{{ price.notes }}</small>{% endif %}</div></li>{% endfor %}</ul>
+{% if research.prices %}<ul class="ledger prices">{% for price in research.prices %}<li><div><strong>{{ price.amount }}</strong> <span>{{ price.when }}</span><small>{{ price.condition }}.{% if price.title %} {{ price.title|sentence }}{% endif %}{% if price.url %} <a href="{{ price.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>{% if price.notes %}<small>{{ price.notes }}</small>{% endif %}</div></li>{% endfor %}</ul>
 <p class="muted">You entered these yourself, and Flipper did not check them.</p>{% else %}<p>No prices of similar things were saved.</p>{% endif %}
 {% if research.limits %}<details><summary>What this research left open</summary><ul>{% for text in research.limits %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}</section>
 
 <section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score at decision time</h2>
 {% if research.score and research.score.value is not none %}{{ d.explained(research.score) }}
-{% elif research.score %}<p>There was no Deal Score, because {{ research.score.unavailable_reasons|join(', and ') }}.</p>
+{% elif research.score %}<p>It has no Deal Score, because {{ research.score.unavailable_reasons|join(', and ') }}.</p>
 {% else %}<p>There was no Deal Score yet when this was saved.</p>{% endif %}
 <p class="muted">What happened later never changes this score.</p></section>
 </div>

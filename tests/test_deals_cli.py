@@ -62,8 +62,8 @@ def test_what_was_not_named_is_said_beside_the_profit(capsys):
     assert "Expected net profit: USD 1,057.90\nCapital tied up: USD 42.60\n" in output
     assert (
         "Expected ROI: 2,483.3%\n"
-        "Not counted, because you did not name it: inbound shipping, travel, other costs\n"
-        "  of buying, outbound shipping, other costs of selling\n"
+        "Not counted, because you did not name it: shipping to you, travel, other costs\n"
+        "  of buying, shipping to the buyer, other costs of selling\n"
     ) in output
 
     everything = ("tax", "inbound-shipping", "travel-cost", "other-acquisition-cost")

@@ -40,7 +40,8 @@ The commands in this part record what you know and what you did. They look nothi
 nothing on a marketplace.
 
 - Amounts are US dollars, printed as `USD 1,234.56`, and dates are `YYYY-MM-DD`. A date that you
-  leave out is today where a record needs one, and the output shows the day that was used.
+  leave out is today where a record needs one, and the output shows the day that was used. The
+  option is always `--date`. For the day of a purchase, the older `--acquired-at` works as well.
 - What you leave out stays **unknown**, which is not zero. Enter `0` when there was no such cost.
 - Each command prints what it recorded and names what is still unknown.
 
@@ -60,7 +61,7 @@ python main.py comparables template
 python main.py comparables import P0001 prices.csv
 python main.py comparables list P0001
 python main.py comparables estimate P0001
-python main.py prospects buy P0001 --cost 160 --acquired-at 2026-12-03
+python main.py prospects buy P0001 --cost 160 --date 2026-12-03
 ```
 
 Prices belong to a possible purchase or to an item, so `P0001` and `Q0001` work in the same places.
@@ -360,7 +361,7 @@ worth, and sends an alert for the good ones when Discord is configured. See
 
 ```bash
 python main.py
-python main.py acquire --listing-id fb_101 --cost 640 --acquired-at 2026-12-06
+python main.py acquire --listing-id fb_101 --cost 640 --date 2026-12-06
 ```
 
 `acquire` records one listing of that feed as bought and keeps what was estimated then, so that

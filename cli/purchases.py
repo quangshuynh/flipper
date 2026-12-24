@@ -34,8 +34,10 @@ def add_new_item_command(inventory) -> None:
         more="What you leave out stays unknown until you enter it.",
     )
     add.add_argument("--title", required=True)
-    add.add_argument("--source", help="acquisition source")
-    add.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD)")
+    add.add_argument("--source", help="where you bought it")
+    add.add_argument(
+        "--acquired-at", "--date", metavar="DATE", help="day you bought it (YYYY-MM-DD)"
+    )
     _add_purchase_options(add, cost_required=False)
     add.add_argument("--marketplace")
     add.add_argument("--marketplace-item-id")
@@ -54,8 +56,13 @@ def add_buy_command(prospects) -> None:
     )
     buy.add_argument("prospect_id")
     buy.add_argument("--title")
-    buy.add_argument("--source", help="acquisition source")
-    buy.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD, default today)")
+    buy.add_argument("--source", help="where you bought it")
+    buy.add_argument(
+        "--acquired-at",
+        "--date",
+        metavar="DATE",
+        help="day you bought it (YYYY-MM-DD, default today)",
+    )
     _add_purchase_options(buy, cost_required=True)
     buy.set_defaults(notes=None)
 
@@ -110,7 +117,7 @@ def _add(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _unknown_origin(record: InventoryRecord) -> tuple[str, ...]:
-    facts = (("source", record.source), ("acquisition date", record.acquired_at))
+    facts = (("source", record.source), ("purchase date", record.acquired_at))
     return tuple(name for name, value in facts if not value)
 
 

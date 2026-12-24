@@ -362,7 +362,7 @@ def test_unknown_purchase_costs_are_named_beside_the_difference(browser, store):
     page = browser.get(RESEARCH)
 
     assert "More than it cost USD 20.00" in _receipt(page)
-    assert "more than counted here if there was any purchase tax or inbound shipping." in _receipt(
+    assert "more than counted here if there was any purchase tax or shipping to you." in _receipt(
         page
     )
     assert "It cost you at least USD 165.00" in page.text

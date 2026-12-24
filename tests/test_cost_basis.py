@@ -129,7 +129,7 @@ def test_itemized_costs_add_up_exactly_and_unknown_parts_stay_visible(store):
     ledger.set_purchase_costs("Q0001", PurchaseCosts(18000, True, 1485, None))
     basis = store.get("Q0001").cost_basis
     assert basis.recorded == Decimal("194.85")
-    assert basis.missing == ("inbound shipping",)
+    assert basis.missing == ("shipping to you",)
 
     # A typed zero is a fact, a blank is not.
     ledger.set_purchase_costs(

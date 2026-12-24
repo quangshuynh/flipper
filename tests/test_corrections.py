@@ -88,7 +88,7 @@ def test_an_edit_of_the_purchase_costs_is_undone_with_what_the_price_covers(stor
     ledger = CostLedger(store)
     ledger.set_purchase_costs("Q0001", PurchaseCosts(17000, True, tax_cents=1500))
     edit = newest(store)
-    assert store.get("Q0001").cost_basis.missing == ("inbound shipping",)
+    assert store.get("Q0001").cost_basis.missing == ("shipping to you",)
 
     summary = corrections.undo("Q0001", edit.event_id)
 

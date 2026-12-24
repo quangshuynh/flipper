@@ -50,7 +50,7 @@ STATUS_TRANSITIONS = {
 ITEM_FIELD_LABELS = {
     "title": "title",
     "source": "source",
-    "acquired_at": "acquisition date",
+    "acquired_at": "purchase date",
     "acquisition_cost_cents": "purchase price",
     "quantity": "quantity",
     "notes": "notes",
@@ -58,11 +58,12 @@ ITEM_FIELD_LABELS = {
     "marketplace_item_id": "marketplace item ID",
     "marketplace_sku": "marketplace SKU",
 }
+# With the direction behind it, as in "shipping cost" or "other credit".
 _SALE_COST_LABELS = {
     "marketplace_fee": "marketplace fee",
-    "shipping_cost": "seller-paid shipping",
+    "shipping_cost": "shipping",
     "refund": "refund",
-    "other_adjustment": "other adjustment",
+    "other_adjustment": "other",
 }
 _DIRECTIONS = {"reduce": "cost", "increase": "credit"}
 _UNSET = object()

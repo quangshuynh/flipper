@@ -244,7 +244,7 @@ def test_a_bought_prospect_is_read_only(store, prospects, comparables, change):
         ("source_url", "https://name:secret@example.com/1", "the link must"),
         ("source_url", "https://[broken", "the link must"),
         ("condition", "mint", "condition must be"),
-        ("inbound_shipping", "free", "inbound shipping must be"),
+        ("inbound_shipping", "free", "shipping to you must be"),
         ("notes", "x" * 2001, "notes must be at most 2000"),
     ],
 )

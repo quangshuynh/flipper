@@ -159,7 +159,7 @@ def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
     if not form["source"]:
         raise InventoryValidationError("say where you found it")
     category = _category(form["category"])
-    shipping = parse_usd(form["inbound_shipping"], "inbound shipping")
+    shipping = parse_usd(form["inbound_shipping"], "shipping to you")
     form |= {
         "title": clean_text(form["title"], "title", MAX_TITLE_LENGTH),
         "category": category,

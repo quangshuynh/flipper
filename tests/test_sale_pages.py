@@ -191,7 +191,7 @@ def test_the_lines_always_add_up_to_the_profit_in_every_report(
     )
     if split:
         assert _amounts(receipt.item)["Shipping to you"] is None
-        assert "inbound shipping" in row.unknown_costs
+        assert "shipping to you" in row.unknown_costs
 
 
 def test_a_payment_without_a_split_is_shown_as_one_amount(store):
@@ -677,9 +677,7 @@ def test_an_amount_can_turn_out_to_be_money_that_came_back(browser, store):
     assert (
         store.reconciliation_status("S000001") == before == ("partially_reconciled", ("refunds",))
     )
-    assert _history(store)[0] == (
-        "S000001: other adjustment cost USD 4.00 changed to credit USD 4.00"
-    )
+    assert _history(store)[0] == ("S000001: other cost USD 4.00 changed to credit USD 4.00")
 
 
 def test_saving_an_amount_without_a_change_leaves_no_trace(browser, store):
@@ -695,7 +693,7 @@ def test_saving_an_amount_without_a_change_leaves_no_trace(browser, store):
     assert _history(store) == before
     _press(browser, path, **{**form, "note": "Insurance"})
     assert store.get_sale_cost("C000003").amount == Decimal("0.125")
-    assert _history(store)[0] == "S000001: note of other adjustment cost USD 0.125 changed"
+    assert _history(store)[0] == "S000001: note of other cost USD 0.125 changed"
 
 
 @pytest.mark.parametrize(

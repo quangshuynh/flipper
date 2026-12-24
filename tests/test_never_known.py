@@ -74,7 +74,7 @@ def test_a_price_that_nobody_will_ever_know_stays_unknown(store):
 
 def test_only_what_is_unknown_now_is_given_up(store):
     CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(None, itemized=True, tax_cents=0))
-    assert stop_asking(store, "Q0001") == ("purchase price", "inbound shipping")
+    assert stop_asking(store, "Q0001") == ("purchase price", "shipping to you")
 
     # Something that turns up later can still be found out.
     store.set_sourcing_travel("Q0001", additional_expense="4")

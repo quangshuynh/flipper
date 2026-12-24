@@ -81,7 +81,7 @@ def test_a_title_is_enough_to_add_an_item_and_nothing_else_is_made_up(browser, s
     assert "Only a title is required." in page.text
     assert answer.headers["location"].startswith("/inventory/Q0001/details?message=")
     assert (
-        "Q0001 added. Still unknown: purchase price, purchase tax, inbound shipping, purchase date."
+        "Q0001 added. Still unknown: purchase price, purchase tax, shipping to you, purchase date."
         in _text(_follow(browser, answer))
     )
     record = store.get("Q0001")
@@ -100,11 +100,11 @@ def test_blank_tax_and_shipping_stay_unknown_unless_the_price_is_everything_paid
         data={"title": "T700 4TB", "price": "310", "tax": "24.80", "shipping": "0"},
     )
 
-    assert store.get("Q0001").cost_basis.missing == ("purchase tax", "inbound shipping")
+    assert store.get("Q0001").cost_basis.missing == ("purchase tax", "shipping to you")
     assert store.get("Q0002").cost_basis.complete
     assert store.get("Q0003").cost_basis.recorded == Decimal("334.80")
     listing = _text(browser.get("/inventory"))
-    assert "USD 165.00 Purchase tax, inbound shipping unknown" in listing
+    assert "USD 165.00 Purchase tax, shipping to you unknown" in listing
     assert "USD 334.80" in listing
 
 
@@ -209,7 +209,7 @@ def test_a_purchase_date_is_never_made_up(browser, store):
     form = read_form(browser.get("/inventory/new"), "/inventory/new")
     assert form["acquired_on"] == ""
     added = _follow(browser, _press(browser, "/inventory/new", **form | {"title": "Old fan"}))
-    assert "inbound shipping, purchase date." in _text(added)
+    assert "shipping to you, purchase date." in _text(added)
     assert store.get("Q0001").acquired_at is None
 
     known = form | {"title": "Fan", "acquired_on": "2026-03-04", "price": "5", "all_in": "yes"}
@@ -533,7 +533,7 @@ def test_a_wrong_source_or_date_can_be_made_unknown_again(browser, store):
     assert (record.source, record.acquired_at) == (None, None)
     # An undo brings both back, as for every other edit.
     event = ItemHistory(store).list("Q0001")[0]
-    assert event.summary == "Edited source, acquisition date"
+    assert event.summary == "Edited source, purchase date"
     _press(browser, f"/inventory/Q0001/history/{event.event_id}/undo")
     record = store.get("Q0001")
     assert (record.source, record.acquired_at) == ("Wrong shop", "2026-12-01")
@@ -840,7 +840,7 @@ def test_costs_add_up_on_the_receipt_and_say_what_is_missing(browser, store):
     fields = {"price": "420.00", "tax": "33.60"}
     page = _follow(browser, browser.post("/inventory/Q0001/costs", data=fields))
     assert "Known so far USD 453.60" in _text(page)
-    assert "Still unknown: inbound shipping. No sale has a final result until you enter it" in (
+    assert "Still unknown: shipping to you. No sale has a final result until you enter it" in (
         _text(page)
     )
 

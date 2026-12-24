@@ -193,7 +193,7 @@ def test_a_plan_says_when_the_cost_is_not_complete(item):
     # What is unknown makes breaking even the best that can happen at this price.
     assert ", profit at most USD 0.00, at most 0.0%\n      of its cost\n" in output
     assert output.endswith(
-        "Still unknown: inbound shipping (inventory set-costs Q0001)\n"
+        "Still unknown: shipping to you (inventory set-costs Q0001)\n"
         "The estimates leave this out, so the real profit can be lower.\n"
     )
     item("inventory set-costs Q0001 --inbound-shipping 0")

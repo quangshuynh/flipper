@@ -105,7 +105,7 @@ def _print_costs(store: InventoryStore, record: InventoryRecord) -> None:
     print(f"Purchase price: {UNKNOWN if price is None else f'{dollars(price)}, {covers}'}")
     if basis.itemized:
         print(f"Purchase tax: {dollars(basis.purchase_tax)}")
-        print(f"Inbound shipping: {dollars(basis.inbound_shipping)}")
+        print(f"Shipping to you: {dollars(basis.inbound_shipping)}")
     for expense in CostLedger(store).list_expenses(record.inventory_id):
         print(f"Expense: {expense_line(expense)}")
     if travel := store.get_sourcing_travel(record.inventory_id):

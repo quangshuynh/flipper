@@ -30,12 +30,12 @@ def test_costs_are_shown_part_by_part_with_what_is_unknown(fan):
         "Q0001: Case fan\n"
         "Purchase price: USD 9.00, without tax and shipping\n"
         "Purchase tax: USD 0.80\n"
-        "Inbound shipping: unknown\n"
+        "Shipping to you: unknown\n"
         "Expense: E000001 | 2026-12-02 | Repair or service | USD 5.00 | oil\n"
         f"Expense: E000002 | {TODAY} | Rebate or cashback | USD -2.00\n"
         "Sourcing travel: USD 3.10, other expenses unknown\n"
         "Cost so far: USD 15.90\n"
-        "Still unknown: inbound shipping, other expenses of the trip\n"
+        "Still unknown: shipping to you, other expenses of the trip\n"
     )
 
 
@@ -44,7 +44,7 @@ def test_a_long_list_of_unknown_costs_fits_a_terminal(fan):
     fan("inventory set-costs Q0001 --tax unknown")
     assert fan("inventory travel Q0001 --miles 24").endswith(
         "Cost so far: USD 10.00\n"
-        "Still unknown: purchase tax, inbound shipping, fuel for the trip, other expenses\n"
+        "Still unknown: purchase tax, shipping to you, fuel for the trip, other expenses\n"
         "  of the trip\n"
     )
 

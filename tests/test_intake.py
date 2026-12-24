@@ -56,7 +56,7 @@ def test_a_filled_form_becomes_an_item_with_its_costs_and_details(store):
     assert (record.status, record.quantity, record.notes) == ("acquired", 1, "Met at the library.")
     assert record.cost_basis.purchase_price == Decimal("185.00")
     assert record.cost_basis.purchase_tax == 0
-    assert record.cost_basis.missing == ("inbound shipping",)
+    assert record.cost_basis.missing == ("shipping to you",)
     details = ItemDetailsRepository(store).get("Q0001")
     assert (details.category, details.condition) == ("cpu", "used_tested")
     assert details.attributes == {"cores": 8}
@@ -69,7 +69,7 @@ def test_only_a_title_is_needed_and_everything_else_stays_unknown(store):
 
     assert (record.source, record.acquired_at, record.acquisition_cost_cents) == (None, None, None)
     assert record.cost_basis.recorded is None
-    assert record.cost_basis.missing == ("purchase price", "purchase tax", "inbound shipping")
+    assert record.cost_basis.missing == ("purchase price", "purchase tax", "shipping to you")
     assert ItemDetailsRepository(store).get("Q0001") is None
 
 
@@ -153,4 +153,4 @@ def test_the_store_still_requires_the_facts_that_its_older_callers_promise(store
     CostLedger(store).set_purchase_costs(
         record.inventory_id, PurchaseCosts(500, itemized=True, tax_cents=40)
     )
-    assert store.get(record.inventory_id).cost_basis.missing == ("inbound shipping",)
+    assert store.get(record.inventory_id).cost_basis.missing == ("shipping to you",)

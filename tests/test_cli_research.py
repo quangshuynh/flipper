@@ -64,11 +64,11 @@ def test_a_prospect_shows_what_is_unknown_and_keeps_what_is_not_named(prospect):
     added = prospect('prospects add --title "RAM kit" --source local --asking-price 0')
     assert added == (
         "Recorded P0002 | watching | asking USD 0.00 | Local seller | RAM kit\n"
-        "Still unknown: condition, inbound shipping\n"
+        "Still unknown: condition, shipping to you\n"
     )
     shown = prospect("prospects update P0001 --condition unknown --location Springfield")
     assert "Asking price: USD 180.00\n" in shown
-    assert "Inbound shipping: unknown\nCondition: unknown\n" in shown
+    assert "Shipping to you: unknown\nCondition: unknown\n" in shown
     assert "Location: Springfield\n" in shown
     assert prospect("prospects show P0001") == shown
 
@@ -105,7 +105,7 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
         f"Acquired on: {TODAY}\n"
         "Asking price: USD 180.00\n"
         "Cost so far: USD 162.00\n"
-        "Still unknown: inbound shipping\n"
+        "Still unknown: shipping to you\n"
         "Prices moved to Q0001: 1\n"
     )
     record = prospect.store.get("Q0001")

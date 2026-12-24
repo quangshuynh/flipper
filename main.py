@@ -447,7 +447,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--cost", type=exact_number, required=True, help="actual acquisition cost in USD"
     )
     acquire.add_argument(
-        "--acquired-at", required=True, help="actual acquisition date (YYYY-MM-DD)"
+        "--acquired-at",
+        "--date",
+        metavar="DATE",
+        required=True,
+        help="day you bought it (YYYY-MM-DD)",
     )
     acquire.add_argument("--source", help="actual acquisition source; defaults to listing source")
     acquire.add_argument("--notes", default="")
@@ -540,12 +544,15 @@ def build_parser() -> argparse.ArgumentParser:
         "import-listing", help="adopt one missing-local listing; unknown history may be omitted"
     )
     import_listing.add_argument("sku")
-    import_listing.add_argument("--source", help="actual acquisition source, if known")
+    import_listing.add_argument("--source", help="where you bought it, if known")
     import_listing.add_argument(
-        "--acquired-at", help="actual acquisition date (YYYY-MM-DD), if known"
+        "--acquired-at",
+        "--date",
+        metavar="DATE",
+        help="day you bought it (YYYY-MM-DD), if known",
     )
     import_listing.add_argument(
-        "--cost", type=exact_number, help="actual acquisition cost in USD, if known"
+        "--cost", type=exact_number, help="what you paid in USD, in total, if known"
     )
     import_listing.add_argument("--database", default=None, help=argparse.SUPPRESS)
     inventory = commands.add_parser("inventory", help="manage local inventory")
@@ -559,8 +566,13 @@ def build_parser() -> argparse.ArgumentParser:
     update = inventory_commands.add_parser("update", help="update an inventory record")
     update.add_argument("inventory_id")
     update.add_argument("--title")
-    update.add_argument("--source", help="acquisition source, or unknown")
-    update.add_argument("--acquired-at", help="acquisition date (YYYY-MM-DD), or unknown")
+    update.add_argument("--source", help="where you bought it, or unknown")
+    update.add_argument(
+        "--acquired-at",
+        "--date",
+        metavar="DATE",
+        help="day you bought it (YYYY-MM-DD), or unknown",
+    )
     update.add_argument(
         "--cost", dest="acquisition_cost", type=exact_number, help="acquisition cost in USD"
     )
@@ -770,11 +782,11 @@ def run_deals_command(args: argparse.Namespace) -> int:
             name
             for name, value in (
                 ("purchase tax", args.tax),
-                ("inbound shipping", args.inbound_shipping),
+                ("shipping to you", args.inbound_shipping),
                 ("travel", trip if component_trip_supplied else args.travel_cost),
                 ("other costs of buying", args.other_acquisition_cost),
                 ("selling fees", args.selling_fees),
-                ("outbound shipping", args.outbound_shipping),
+                ("shipping to the buyer", args.outbound_shipping),
                 ("other costs of selling", args.other_selling_cost),
             )
             if value is None
@@ -792,7 +804,7 @@ def run_deals_command(args: argparse.Namespace) -> int:
         else:
             print("Deal Score: Unavailable")
             for reason in deal_score.unavailable_reasons:
-                print(f"  Evidence needed: {reason}")
+                print(f"  Reason: {reason}")
         if trip:
             miles, gallons = trip.round_trip_miles, trip.estimated_gallons
             print(f"Round-trip mileage: {'unknown' if miles is None else f'{miles:,.1f} miles'}")

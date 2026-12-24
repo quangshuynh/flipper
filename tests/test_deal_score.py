@@ -128,6 +128,74 @@ def test_unknowns_are_unavailable_while_known_zero_costs_are_complete():
     assert known_zero.available
 
 
+def test_a_score_explains_itself_without_the_words_of_an_accountant():
+    explained = score("50", "250", [245, 250, 255], travel="10", fees="25")
+    assert [(part.name, part.explanation) for part in explained.components] == [
+        (
+            "Asking price against sold prices",
+            "The asking price is compared with the median of 3 sold prices.",
+        ),
+        (
+            "What you would earn",
+            "The profit is compared with all that it would cost you, and with what the sale would "
+            "leave you. The cost includes what you named besides the asking price.",
+        ),
+    ]
+    assert explained.confidence_reasons == (
+        "only 3 sold prices",
+        "the sold prices are close together",
+        "the condition is known",
+    )
+
+    alone = score("50", "250", [250])
+    assert alone.components[0].explanation == "The asking price is compared with one sold price."
+    assert alone.components[1].explanation.endswith("with what the sale would leave you.")
+    assert alone.confidence_reasons[:2] == (
+        "only one sold price",
+        "one price does not show how far prices differ",
+    )
+
+    for prices, reason in (
+        ([200, 250, 300], "the sold prices differ somewhat"),
+        ([100, 250, 400], "the sold prices differ a lot"),
+    ):
+        assert score("50", "250", prices).confidence_reasons[1] == reason
+
+
+def test_a_missing_score_says_what_is_missing():
+    def reasons(asking="50", costs=None, prices=(250,)):
+        return calculate_deal_score(
+            asking_price=asking and Money.of(asking),
+            economics=costs or economics("50", "250"),
+            evidence=evidence(*prices),
+        ).unavailable_reasons
+
+    assert reasons(asking=None) == ("the asking price is unknown",)
+    assert reasons(prices=()) == ("there is no sold price in USD",)
+    unknown = calculate_economics(base_price=Money.of("50"))
+    assert reasons(costs=unknown) == ("what you would earn is unknown",)
+    assert reasons(costs=economics("0", "250")) == ("it would cost you nothing",)
+    assert reasons(costs=economics("50", "20", fees="20")) == ("the sale would leave you nothing",)
+
+
+@pytest.mark.parametrize(
+    ("asking", "costs", "prices", "expected"),
+    [
+        (None, economics("50", "250"), (250,), "Needs asking price"),
+        ("50", economics("50", "250"), (), "Needs sold prices"),
+        ("50", calculate_economics(base_price=Money.of("50")), (250,), "Needs evaluation"),
+        ("50", economics("0", "250"), (250,), "Needs cost estimate"),
+        ("50", economics("50", "20", fees="20"), (250,), "Needs resale estimate"),
+        ("50", calculate_economics(base_price=Money.of("50")), (), "Needs evaluation"),
+    ],
+)
+def test_a_card_says_in_two_words_what_a_score_needs(asking, costs, prices, expected):
+    missing = calculate_deal_score(
+        asking_price=asking and Money.of(asking), economics=costs, evidence=evidence(*prices)
+    )
+    assert present_deal_score(missing).unavailable_reason == expected
+
+
 def test_travel_and_explicit_repair_cost_reduce_score_once_and_repeatability_is_exact():
     baseline = score("50", "250", [250, 250, 250], travel="0")
     travel = score("50", "250", [250, 250, 250], travel="50")
@@ -167,7 +235,7 @@ def test_cli_uses_authoritative_score_and_explains_unavailable(capsys):
     output = capsys.readouterr().out
     assert "Deal Score:" in output and "/ 10" in output
     assert "Confidence: Low" in output
-    assert "Price vs. sold comparables: raises the score a lot." in output
+    assert "Asking price against sold prices: raises the score a lot." in output
 
 
 def test_card_presentations_project_authoritative_results_without_rescoring():

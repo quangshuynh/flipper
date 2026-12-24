@@ -32,7 +32,7 @@
         <a class="{{ nav_class('insights') }}" href="/insights"{% if section == 'insights' %} aria-current="page"{% endif %}>Insights</a>
         <a class="{{ nav_class('settings') }}" href="/settings"{% if section == 'settings' %} aria-current="page"{% endif %}>Settings</a>
       </nav>
-      <p class="local-note"><span aria-hidden="true"></span> Local database is authoritative</p>
+      <p class="local-note"><span aria-hidden="true"></span> Kept in your own database</p>
       {% if request.state.signed_in %}<form class="sidebar-signout" method="post" action="/logout"><button class="button secondary" type="submit">Sign out</button></form>{% endif %}
     </aside>
     <main id="content">

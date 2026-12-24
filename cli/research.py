@@ -185,7 +185,7 @@ def _add_prospect(store: InventoryStore, args: argparse.Namespace) -> None:
         name
         for name, text in (
             ("condition", prospect.fields["condition"].replace(UNKNOWN, "")),
-            ("inbound shipping", prospect.fields["inbound_shipping"]),
+            ("shipping to you", prospect.fields["inbound_shipping"]),
         )
         if not text
     )
@@ -209,7 +209,7 @@ def _print_prospect(store: InventoryStore, prospect: ProspectRecord) -> None:
     print(f"{prospect.prospect_id}: {prospect.title}")
     print(f"Status: {_status(prospect)}")
     print(f"Asking price: {asking_price(prospect)}")
-    print(f"Inbound shipping: {_prospect_amount(prospect, 'inbound_shipping')}")
+    print(f"Shipping to you: {_prospect_amount(prospect, 'inbound_shipping')}")
     print(f"Condition: {CONDITIONS.get(fields['condition'], fields['condition'])}")
     print(f"Source: {PROSPECT_SOURCES[fields['source']]}")
     print(f"Category: {PROSPECT_CATEGORIES[fields['category']]}")

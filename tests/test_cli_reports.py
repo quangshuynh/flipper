@@ -164,7 +164,7 @@ def test_every_sale_is_listed_with_what_it_earned(busy):
         "item cost: USD 21.00 so far\n"
         "  selling costs: USD 4.50 so far | provisional profit: at most USD 19.50 | "
         "margin: at most 43.3%\n"
-        "  still unknown: inbound shipping, shipping you paid, refunds, other costs and\n"
+        "  still unknown: shipping to you, shipping you paid, refunds, other costs and\n"
         "    credits\n"
         "S000003 | Q0003 | Local sale | 2026-12-12 | revenue: USD 60.00 | item cost: unknown\n"
         "  selling costs: USD 0.00 | profit: unknown\n"

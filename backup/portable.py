@@ -101,7 +101,7 @@ _TABLE_NOTES = {
     "marketplace_listings": "Your listings on any marketplace.",
     "prospect_plans": "What you assumed about a possible purchase.",
     "prospects": "Items you considered buying.",
-    "purchase_costs": "What the price covers, purchase tax, inbound shipping.",
+    "purchase_costs": "What the price covers, the tax, and the shipping to you.",
     "research_snapshots": "Saved results of checking a listing before buying.",
     "sale_costs": "Fees, shipping, refunds and other amounts of a sale.",
     "sale_reconciliation_confirmations": "Which costs of a sale you confirmed as complete.",

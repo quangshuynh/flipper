@@ -148,6 +148,9 @@ economic spread = 60% ROI component + 40% net-margin component (55%)
 Deal Score = 45% price component + 55% economic-spread component
 ```
 
+The pages call the first component **Asking price against sold prices** and the second one **What
+you would earn**.
+
 Full marks need a return of 300% and an asking price 75% below the sold median. Each component is
 worded by what it does to the score: from 8.5 it raises the score a lot, from 6.5 it raises it, from
 4.5 it neither raises nor lowers it, from 2.5 it lowers it, and below 2.5 it lowers it a lot. A

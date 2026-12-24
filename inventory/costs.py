@@ -37,14 +37,14 @@ PURCHASE_FIELD_LABELS = {
     "acquisition_cost_cents": "purchase price",
     "cost_scope": "what the price covers",
     "purchase_tax_cents": "purchase tax",
-    "inbound_shipping_cents": "inbound shipping",
+    "inbound_shipping_cents": "shipping to you",
 }
 
 # The parts of what an item cost that can be unknown, and what they are called then.
 COST_PARTS = {
     "purchase_price": "purchase price",
     "purchase_tax": "purchase tax",
-    "inbound_shipping": "inbound shipping",
+    "inbound_shipping": "shipping to you",
     "trip_fuel": "fuel for the trip",
     "trip_other": "other expenses of the trip",
 }
@@ -178,7 +178,7 @@ def parse_purchase_costs(
         price_cents=parse_usd(price, "purchase price"),
         itemized=not all_in,
         tax_cents=parse_usd(tax, "purchase tax"),
-        shipping_cents=parse_usd(shipping, "inbound shipping"),
+        shipping_cents=parse_usd(shipping, "shipping to you"),
     )
 
 

@@ -80,7 +80,9 @@ def test_summaries_separate_types_and_currencies_with_exact_medians():
     assert cad.median.amount == Decimal("150")
     assert evidence.summaries(ComparableType.ACTIVE_ASKING)[0].count == 1
     assert len(evidence.sold) == 5 and len(evidence.active) == 1
-    assert "Multiple currencies" in evidence.limitations()[0]
+    assert evidence.limitations() == (
+        "The prices are in several currencies. Each currency counts for itself.",
+    )
 
 
 def test_odd_duplicate_median_recency_condition_mix_and_limitations():
@@ -105,8 +107,8 @@ def test_odd_duplicate_median_recency_condition_mix_and_limitations():
 def test_active_only_and_empty_sets_disclose_no_sold_evidence():
     active = ComparableEvidenceSet((_comp(kind=ComparableType.ACTIVE_ASKING),))
     assert active.summaries(ComparableType.SOLD) == ()
-    assert active.limitations() == ("No sold evidence", "Active-only evidence")
-    assert ComparableEvidenceSet().limitations() == ("No sold evidence",)
+    assert active.limitations() == ("It found only what sellers ask, and no sold price.",)
+    assert ComparableEvidenceSet().limitations() == ("It found no sold price.",)
 
 
 def test_comparable_set_is_bounded():

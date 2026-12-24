@@ -78,31 +78,28 @@ class DealScorePresentation:
     frozen: bool = False
 
 
+# What a card says when a score lacks only one thing. The first words that a reason contains decide.
+# Snapshots keep their reasons, so the words of earlier versions stay here beside the present ones.
+_NEEDS = (
+    ("sold comparable", "Needs sold prices"),
+    ("sold price", "Needs sold prices"),
+    ("asking price", "Needs asking price"),
+    ("landed cost", "Needs cost estimate"),
+    ("would cost you", "Needs cost estimate"),
+    ("modeled economics", "Needs assumptions"),
+    ("expected net proceeds", "Needs resale estimate"),
+    ("would leave you", "Needs resale estimate"),
+)
+
+
 def _concise_unavailable_reason(reasons: tuple[str, ...]) -> str | None:
-    categories: set[str] = set()
-    for reason in reasons:
-        if "sold comparable evidence" in reason or "sold comparable median" in reason:
-            categories.add("sold_comps")
-        elif "asking price" in reason:
-            categories.add("asking_price")
-        elif "landed cost" in reason:
-            categories.add("cost")
-        elif "modeled economics" in reason:
-            categories.add("assumptions")
-        elif "expected net proceeds" in reason:
-            categories.add("resale")
-        else:
-            categories.add("other")
-    if len(categories) != 1:
-        return "Needs evaluation" if categories else None
-    return {
-        "sold_comps": "Needs sold prices",
-        "asking_price": "Needs asking price",
-        "cost": "Needs cost estimate",
-        "assumptions": "Needs assumptions",
-        "resale": "Needs resale estimate",
-        "other": "Needs evaluation",
-    }[next(iter(categories))]
+    needs = {
+        next((need for words, need in _NEEDS if words in reason), "Needs evaluation")
+        for reason in reasons
+    }
+    if len(needs) > 1:
+        return "Needs evaluation"
+    return next(iter(needs), None)
 
 
 def present_deal_score(score: DealScore, *, frozen: bool = False) -> DealScorePresentation:
@@ -196,27 +193,27 @@ def _confidence(
     reasons: list[str] = []
     if summary.count >= 5:
         points += 2
-        reasons.append(f"{summary.count} sold comparables")
+        reasons.append(f"{summary.count} sold prices")
     elif summary.count >= 2:
         points += 1
-        reasons.append(f"only {summary.count} sold comparables")
+        reasons.append(f"only {summary.count} sold prices")
     else:
-        reasons.append("only one sold comparable")
+        reasons.append("only one sold price")
     if summary.count < 2:
-        reasons.append("price dispersion needs at least two sold comparables")
+        reasons.append("one price does not show how far prices differ")
     elif dispersion is not None and dispersion <= Decimal("0.25"):
         points += 2
-        reasons.append("sold prices are tightly grouped")
+        reasons.append("the sold prices are close together")
     elif dispersion is not None and dispersion <= Decimal("0.75"):
         points += 1
-        reasons.append("sold prices have moderate dispersion")
+        reasons.append("the sold prices differ somewhat")
     else:
-        reasons.append("sold-price dispersion is high or unavailable")
+        reasons.append("the sold prices differ a lot")
     if condition_known:
         points += 1
-        reasons.append("source condition is recorded")
+        reasons.append("the condition is known")
     else:
-        reasons.append("source condition is unknown")
+        reasons.append("the condition is unknown")
     confidence = (
         DealScoreConfidence.HIGH
         if points >= 5
@@ -241,22 +238,21 @@ def calculate_deal_score(
     """
     reasons: list[str] = []
     if asking_price is None:
-        reasons.append("asking price is unknown")
+        reasons.append("the asking price is unknown")
         summary = None
     else:
         summary = _matching_sold_summary(evidence, asking_price.currency)
         if summary is None:
-            reasons.append("sold comparable evidence in the asking-price currency is unavailable")
+            reasons.append(f"there is no sold price in {asking_price.currency}")
         elif summary.median.amount <= 0:
-            reasons.append("sold comparable median must be greater than zero")
-    if economics.state is not CalculationState.AVAILABLE:
-        reasons.append("modeled economics are incomplete")
-    if economics.landed_cost is None or economics.expected_net_proceeds is None:
-        reasons.append("landed cost and expected net proceeds are required")
-    elif economics.landed_cost.amount <= 0:
-        reasons.append("landed cost must be greater than zero")
-    elif economics.expected_net_proceeds.amount <= 0:
-        reasons.append("expected net proceeds must be greater than zero")
+            reasons.append("the median sold price is zero")
+    landed, proceeds = economics.landed_cost, economics.expected_net_proceeds
+    if economics.state is not CalculationState.AVAILABLE or landed is None or proceeds is None:
+        reasons.append("what you would earn is unknown")
+    elif landed.amount <= 0:
+        reasons.append("it would cost you nothing")
+    elif proceeds.amount <= 0:
+        reasons.append("the sale would leave you nothing")
     if reasons:
         return DealScore(
             DEAL_SCORE_VERSION, None, None, None, unavailable_reasons=tuple(dict.fromkeys(reasons))
@@ -276,29 +272,29 @@ def calculate_deal_score(
     economics_weight = Decimal("0.55")
     raw = price_weight * price_score + economics_weight * economics_score
     value = _clamp(raw, Decimal(1), Decimal(10)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    travel_text = (
-        " Modeled travel and other recorded acquisition costs are included in landed cost."
+    found = "one sold price" if summary.count == 1 else f"the median of {summary.count} sold prices"
+    besides = (
+        " The cost includes what you named besides the asking price."
         if economics.landed_cost.amount != asking_price.amount
-        else " No additional modeled acquisition cost changes landed cost."
+        else ""
     )
     components = (
         ScoreComponent(
-            "Price vs. sold comparables",
+            "Asking price against sold prices",
             price_score,
             price_weight,
             price_weight * price_score,
             _assessment(price_score),
-            f"Asking price is compared with the {summary.currency} sold median "
-            f"from {summary.count} comparable(s).",
+            f"The asking price is compared with {found}.",
         ),
         ScoreComponent(
-            "Economic spread",
+            "What you would earn",
             economics_score,
             economics_weight,
             economics_weight * economics_score,
             _assessment(economics_score),
-            "Uses existing modeled ROI and net margin; no missing cost is treated as zero."
-            + travel_text,
+            "The profit is compared with all that it would cost you, and with what the sale would "
+            f"leave you.{besides}",
         ),
     )
     confidence, confidence_reasons = _confidence(summary, condition_known=condition_known)

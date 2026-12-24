@@ -34,10 +34,19 @@ def details(flipper, inventory_id="Q0001"):
 # Adding
 
 
+def test_the_day_of_a_purchase_is_a_date_like_any_other(cpu):
+    cpu("inventory update Q0001 --date 2026-12-02")
+    assert cpu.store.get("Q0001").acquired_at == "2026-12-02"
+    cpu("inventory add --title Fan --date 2026-12-03")
+    assert cpu.store.get("Q0002").acquired_at == "2026-12-03"
+    cpu("inventory add --title Fan --acquired-at 2026-12-04")
+    assert cpu.store.get("Q0003").acquired_at == "2026-12-04"
+
+
 @pytest.mark.parametrize("options", ["", " --source unknown --acquired-at Unknown --cost unknown"])
 def test_what_is_left_out_of_a_new_item_stays_unknown(flipper, options):
     assert flipper(f'inventory add --title "Case fan"{options}') == (
-        "Created inventory item Q0001\nStill unknown: source, acquisition date, purchase price\n"
+        "Created inventory item Q0001\nStill unknown: source, purchase date, purchase price\n"
     )
     record = flipper.store.get("Q0001")
     assert (record.source, record.acquired_at, record.cost_basis.recorded) == (None, None, None)
@@ -51,7 +60,7 @@ def test_what_is_left_out_of_a_new_item_stays_unknown(flipper, options):
     ("options", "paid", "missing"),
     [
         ("--cost 150", "150.00", ()),
-        ("--cost 150 --tax 12.38", "162.38", ("inbound shipping",)),
+        ("--cost 150 --tax 12.38", "162.38", ("shipping to you",)),
         ("--cost 150 --inbound-shipping 0", "150.00", ("purchase tax",)),
         ("--cost 150 --tax 12.38 --inbound-shipping 9.5", "171.88", ()),
         ("--cost 150 --tax unknown --inbound-shipping 9.5", "159.50", ("purchase tax",)),
@@ -274,7 +283,7 @@ def test_an_archived_item_says_why_it_left_and_what_was_lost(cpu):
     assert cpu('inventory archive Q0001 --reason lost --note "gone in the post"') == (
         "Archived Q0001: Lost, stolen, or destroyed\n"
         "Counted as a loss: at least USD 86.60\n"
-        "Still unknown: inbound shipping\n"
+        "Still unknown: shipping to you\n"
         f"Still online: L000001 | Q0001 | Mercari | USD 100.00 | since {TODAY} (0 days)\n"
         "  Take it down on Mercari, then: listings end L000001\n"
     )
@@ -432,7 +441,7 @@ def test_show_adds_what_is_known_below_the_lines_it_always_had(cpu):
     assert added == (
         "Costs\n"
         "  Cost so far: USD 89.00\n"
-        "  Still unknown: inbound shipping\n"
+        "  Still unknown: shipping to you\n"
         "Details\n"
         "  Category: Processor (CPU)\n"
         "  Condition: Used, tested working\n"

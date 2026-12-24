@@ -95,7 +95,7 @@ def test_an_unknown_cost_of_the_item_keeps_its_sale_provisional(item):
     output = item(f"sales record Q0001 {SOLD} --fees 0 --shipping-cost 0 --nothing-else")
     assert output.endswith(
         "Provisional profit: at most USD 38.00\n"
-        "Still unknown: inbound shipping (inventory set-costs Q0001)\n"
+        "Still unknown: shipping to you (inventory set-costs Q0001)\n"
     )
     assert "  Shipping to you: unknown\n" in item("sales show S000001")
 
@@ -106,7 +106,7 @@ def test_a_trip_without_every_amount_keeps_the_sale_provisional(item):
     output = item(f"sales record Q0001 {SOLD} --fees 0 --shipping-cost 0 --nothing-else")
     assert output.endswith(
         "Provisional profit: at most USD 34.90\n"
-        "Still unknown: inbound shipping (inventory set-costs Q0001)\n"
+        "Still unknown: shipping to you (inventory set-costs Q0001)\n"
         "Still unknown: other expenses of the trip (inventory travel Q0001)\n"
     )
     assert "  Other expenses of the trip: unknown\n" in item("sales show S000001")

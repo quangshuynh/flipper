@@ -146,7 +146,7 @@ def test_a_cost_that_is_still_unknown_turns_results_into_limits(browser, store):
     receipt = _receipt(page)
     assert "It cost you, so far known USD -80.00 Profit, at most USD 45.00" in receipt
     assert "At most 56.2% of what it cost you." in receipt
-    assert "Not counted, because unknown: purchase tax, inbound shipping." in receipt
+    assert "Not counted, because unknown: purchase tax, shipping to you." in receipt
 
 
 def test_offers_listings_and_the_value_stand_between_the_targets(browser, store):

@@ -264,8 +264,8 @@ def test_the_copy_shows_what_the_seller_said_and_what_was_assumed(browser, store
     assert "Condition not stated" in said
     # No limit stands beside the score here, so it keeps the label that was saved with it.
     assert "/ 10 Weak, low confidence" in said
-    assert "Price vs. sold comparables Neither raises nor lowers the score " in said
-    assert "Economic spread Lowers the score " in said
+    assert "Asking price against sold prices Neither raises nor lowers the score " in said
+    assert "What you would earn Lowers the score " in said
     # Costs that were known to be zero are left out here, as on the page it was saved from.
     assert "Tax on the purchase" not in said
     for link in ("https://example.com/ssd", "https://example.com/sold"):

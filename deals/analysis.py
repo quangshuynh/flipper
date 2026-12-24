@@ -124,15 +124,15 @@ def analyze_deal(
     risks = [
         RiskFactor(
             "no-sold-evidence",
-            "Browse supplies active listings, not sold comparables."
+            "The eBay search shows what sellers ask, not what buyers paid."
             if from_api
-            else "Manual source facts do not establish sold comparable evidence.",
+            else "What the seller asks does not say what buyers pay.",
         )
     ]
     if shipping.status is AmountStatus.UNKNOWN:
-        risks.append(RiskFactor("unknown-inbound-shipping", "Inbound shipping is unknown."))
+        risks.append(RiskFactor("unknown-inbound-shipping", "The shipping to you is unknown."))
     if time_to_sale is None:
-        risks.append(RiskFactor("unknown-time-to-sale", "Time-to-sale is unknown."))
+        risks.append(RiskFactor("unknown-time-to-sale", "How long it takes to sell is unknown."))
     evaluation = DealEvaluation(
         economics=economics,
         time_to_sale=time_to_sale,

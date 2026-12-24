@@ -143,11 +143,13 @@ class ComparableEvidenceSet:
     def limitations(self) -> tuple[str, ...]:
         limits: list[str] = []
         if not self.sold:
-            limits.append("No sold evidence")
-            if self.active:
-                limits.append("Active-only evidence")
+            limits.append(
+                "It found only what sellers ask, and no sold price."
+                if self.active
+                else "It found no sold price."
+            )
         if len({row.price.currency for row in self.records}) > 1:
-            limits.append("Multiple currencies; summaries remain separate")
+            limits.append("The prices are in several currencies. Each currency counts for itself.")
         return tuple(limits)
 
     def _summary(self, evidence_type, currency, selected) -> EvidenceSummary:
