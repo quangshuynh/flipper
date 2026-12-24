@@ -3,6 +3,7 @@
 {% import "partials/forms.html" as f with context %}
 {% import "partials/sale_receipt.html" as r %}
 {% set page = '/sales/' ~ sale.sale_id %}
+{% set effects = (('reduce', 'It cost me this'), ('increase', 'I got this back')) %}
 {% block state %}{{ r.kind_of_result(row) }}{% endblock %}
 {% block actions %}<a class="button secondary" href="/inventory/{{ sale.inventory_id }}">Open {{ sale.inventory_id }}</a>{% endblock %}
 {# Messages about the costs stand with the costs, because that is where the page opens. #}
@@ -37,13 +38,19 @@
 <div class="recon-grid">{% for line in receipt.selling %}<article class="recon-card {{ 'is-confirmed' if line.confirmed else 'is-unknown' }}">
 <header><h3>{{ line.label }}</h3><span class="badge {{ 'fully_reconciled' if line.confirmed else 'unknown' }}">{{ 'Confirmed' if line.confirmed else 'Not confirmed' }}</span></header>
 <strong>{% if line.amount is none %}{{ v.unknown() }}{% else %}{{ line.amount|money(sale.currency) }}{% endif %}</strong>
-{% if line.entries %}<ul class="ledger">{% for cost in line.entries %}<li><div>{% if line.entries|length > 1 %}<span class="nowrap">{{ (cost.amount if cost.effect == 'increase' else -cost.amount)|money(cost.currency) }}</span>{% endif %}{% if cost.note %} <span>{{ cost.note }}</span>{% endif %}<small>{{ cost.cost_id }}, {{ 'recorded by you' if cost.source == 'manual' else 'from eBay' }}{% if cost.related_cost_id %}, reverses {{ cost.related_cost_id }}{% endif %}</small></div>{% if editing and cost.source == 'manual' %}<form method="post" action="{{ page }}/costs/{{ cost.cost_id }}/remove"><button class="button secondary small" type="submit" aria-label="Remove {{ cost.cost_id }}, {{ line.label }}">Remove</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if line.entries %}<ul class="ledger">{% for cost in line.entries %}<li><div>{% if line.entries|length > 1 %}<span class="nowrap">{{ (cost.amount if cost.effect == 'increase' else -cost.amount)|money(cost.currency) }}</span>{% endif %}{% if cost.note %} <span>{{ cost.note }}</span>{% endif %}<small>{{ cost.cost_id }}, {{ 'recorded by you' if cost.source == 'manual' else 'from eBay' }}{% if cost.related_cost_id %}, reverses {{ cost.related_cost_id }}{% endif %}</small></div>{% if editing and cost.source == 'manual' %}
+{% set scope = 'cost-' ~ cost.cost_id %}{% set form = edits[scope] %}<details id="{{ scope }}"{% if problems[scope] %} open{% endif %}><summary aria-label="Change or remove {{ cost.cost_id }}, {{ line.label }}">Change or remove</summary>
+{{ f.problem(scope) }}<form class="stacked-form" method="post" action="{{ page }}/costs/{{ cost.cost_id }}/change#{{ scope }}">{{ f.opened(scope) }}
+{{ f.field(scope, 'amount', 'Amount (' ~ sale.currency ~ ')', form.values.amount, kind='decimal') }}
+{{ f.choice(scope, 'effect', 'Effect', effects, form.values.effect) }}
+{{ f.field(scope, 'note', 'Note', form.values.note, maxlength=500, optional=true) }}
+<div class="form-actions"><button class="button secondary small" type="submit" aria-label="Save changes to {{ cost.cost_id }}">Save changes</button><button class="button secondary small" type="submit" formaction="{{ page }}/costs/{{ cost.cost_id }}/remove" aria-label="Remove {{ cost.cost_id }}, {{ line.label }}">Remove</button></div></form></details>{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% if line.entries and not line.confirmed %}<small>There may be more.</small>{% elif line.confirmed and not line.entries %}<small>There was none.</small>{% endif %}
-{% if editing %}<details{% if entered.get('category') == line.category %} open{% endif %}><summary>Add or change</summary>
+{% if editing %}<details{% if entered.get('category') == line.category %} open{% endif %}><summary>{{ 'Add another amount' if line.entries else 'Enter this cost' }}</summary>
 <form class="stacked-form" method="post" action="{{ page }}/accounting">{{ f.token() }}<input type="hidden" name="category" value="{{ line.category }}">
 {% set typed = entered if entered.get('category') == line.category else {} %}
 <label>Amount ({{ sale.currency }})<input name="amount" value="{{ typed.get('amount', '') }}" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
-<label>Effect<select name="effect"><option value="reduce">It cost me this</option><option value="increase"{% if typed.get('effect') == 'increase' %} selected{% endif %}>I got this back</option></select></label>
+<label>Effect<select name="effect">{% for key, name in effects %}<option value="{{ key }}"{% if typed.get('effect') == key %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <label>Note (optional)<input name="note" value="{{ typed.get('note', '') }}" maxlength="500" autocomplete="off"></label>
 <button class="button secondary small" type="submit" name="action" value="record">Add and confirm</button></form>
 <div class="card-actions">{% if not line.confirmed %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="{{ 'confirm_existing' if line.entries else 'confirm_zero' }}">{{ 'Nothing more' if line.entries else 'There was none' }}</button></form>{% else %}<form method="post" action="{{ page }}/accounting"><input type="hidden" name="category" value="{{ line.category }}"><button class="button secondary small" type="submit" name="action" value="unknown">Not confirmed after all</button></form>{% endif %}</div>

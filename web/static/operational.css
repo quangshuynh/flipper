@@ -137,9 +137,12 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .recon-card{align-content:start}
 .recon-card header .badge{flex:none}
 .recon-card .ledger{margin:0}
-.recon-card .ledger li{padding:.35rem 0}
+.recon-card .ledger li{display:grid;gap:.25rem;padding:.35rem 0}
 .recon-card details{margin-top:.35rem;border-top:1px solid var(--line-soft);padding-top:.5rem}
-.recon-card details>.stacked-form{margin:.6rem 0}
+.recon-card details>.stacked-form{min-width:0;margin:.6rem 0}
+.recon-card .field>label{display:block;font-size:.78rem}
+.recon-card .ledger details{margin:0;border:0;padding:0}
+.recon-card .ledger summary{font-size:.82rem}
 .stack .recon-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cost-entry{margin:.9rem 0 1.2rem}
 .cost-entry>p{margin:0;max-width:62ch}

@@ -70,7 +70,7 @@ have realized.
 ## Enter the selling costs
 
 Choose **Edit selling costs**. Fees and shipping can be entered together, and **No refund and no
-other costs** settles the other two. Each of the four can also be changed on its own:
+other costs** settles the other two. Each of the four can also be answered on its own:
 
 | Choice | What it does |
 | --- | --- |
@@ -78,12 +78,16 @@ other costs** settles the other two. Each of the four can also be changed on its
 | **There was none** | Says that this cost was zero |
 | **Nothing more** | Says that the amounts recorded so far are all |
 | **Not confirmed after all** | Makes it unknown again. The amounts stay |
-| **Remove** | Takes out an amount that you entered by mistake. The cost is then open again |
 
-Money can also come back, for example a part of the fees. Open **Add or change** at the cost that it
-belongs to and choose **I got this back**. After a return, the page asks for **Fees you got back**
-by itself. No more can come back than was charged, and no more can be refunded than the buyer paid.
-Costs that were [imported from eBay](ebay.md#orders-and-finances) cannot be removed here.
+**Change or remove** corrects an amount that you entered. What you save replaces it, and the history
+of the item keeps the old one. When you remove it, that kind of cost is open again. **Add another
+amount** is for a second cost of the same kind, such as a second label. Both amounts then count.
+
+Money can also come back, for example a part of the fees. Enter it as another amount of the cost
+that it belongs to, and choose **I got this back**. After a return, the page asks for **Fees you got
+back** by itself. No more can come back than was charged, and no more can be refunded than the buyer
+paid. Costs that were [imported from eBay](ebay.md#orders-and-finances) cannot be changed or removed
+here.
 
 ## When something went wrong
 

@@ -278,13 +278,15 @@ python main.py sales cancel-return R000001
 ```
 
 These correct a sale. `sales edit` is for sales that you recorded by hand, because imported ones
-keep what eBay reported. `sales add-cost` adds one amount and `sales remove-cost` takes one away.
-`sales confirm` says that you know all costs of one kind, and `sales unconfirm` takes that back.
-`sales void` takes a sale that never happened out of the books:
+keep what eBay reported. `sales change-cost` corrects an amount that you entered, `sales add-cost`
+adds another one, and `sales remove-cost` takes one away. `sales confirm` says that you know all
+costs of one kind, and `sales unconfirm` takes that back. `sales void` takes a sale that never
+happened out of the books:
 
 ```bash
 python main.py sales edit S000001 --price 236 --note "Paid by card"
 python main.py sales add-cost S000001 --type other_adjustment --amount 2 --note "insurance"
+python main.py sales change-cost C000005 --amount 2.50
 python main.py sales remove-cost C000005
 python main.py sales unconfirm S000001 --category adjustments
 python main.py sales confirm S000001 --category adjustments

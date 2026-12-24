@@ -73,6 +73,11 @@ def _import(store, *, currency="USD", **fields):
     )[0]
 
 
+def _text_of(markup):
+    """The words of a part of a page."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
 def _receipt(store, sale_id):
     sale = store.get_sale(sale_id)
     row = load_sale_row(store, sale)
@@ -629,6 +634,159 @@ def test_no_more_can_go_back_than_was_paid(browser, store, fields, problem):
     assert page.status_code == 400
     assert problem in _text(page)
     assert _receipt(store, "S000001") == before
+
+
+FEE = "/sales/S000001/costs/C000001/change"
+
+
+def _history(store, item="Q0001"):
+    return [event.summary for event in ItemHistory(store).list(item)]
+
+
+def test_an_amount_is_corrected_in_its_place(browser, store):
+    """Entering the right amount as well would count both, and call the result final."""
+    _sell(store, costs=ALL_KNOWN)
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    form = read_form(page, FEE)
+    assert (form["amount"], form["effect"], form["note"]) == ("30.30", "reduce", "")
+    assert f'action="{FEE}#cost-C000001"' in page.text
+    assert page.text.count("<summary>Add another amount</summary>") == 2
+    assert page.text.count("<summary>Enter this cost</summary>") == 2
+
+    done = _press(browser, FEE, **{**form, "amount": "31.30", "note": "13.6% and 0.40"})
+    text = _text(_follow(browser, done))
+    assert "C000001 changed. Every cost is confirmed, so the result is final." in text
+    fee, _shipping = store.list_sale_costs("S000001")
+    assert (fee.cost_id, fee.amount, fee.note) == ("C000001", Decimal("31.30"), "13.6% and 0.40")
+    assert _receipt(store, "S000001")[0].realized_profit == Decimal("36.23")
+    assert _history(store)[0] == ("S000001: marketplace fee cost USD 30.30 changed to USD 31.30")
+    assert "13.6%" not in " ".join(_history(store))  # a note can name a person
+
+
+def test_an_amount_can_turn_out_to_be_money_that_came_back(browser, store):
+    _sell(store, costs={**ALL_KNOWN, "nothing_else": "", "other_costs": "4"})
+    path = "/sales/S000001/costs/C000003/change"
+    form = read_form(browser.get("/sales/S000001?edit_accounting=true"), path)
+    before = store.reconciliation_status("S000001")
+    _press(browser, path, **{**form, "effect": "increase"})
+    assert store.get_sale_cost("C000003").effect == "increase"
+    # Refunds were open before, and a corrected amount says nothing about them.
+    assert (
+        store.reconciliation_status("S000001") == before == ("partially_reconciled", ("refunds",))
+    )
+    assert _history(store)[0] == (
+        "S000001: other adjustment cost USD 4.00 changed to credit USD 4.00"
+    )
+
+
+def test_saving_an_amount_without_a_change_leaves_no_trace(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    # An older version took fractions of a cent, which no form accepts for a new amount.
+    store.add_sale_cost("S000001", category="other_adjustment", amount=Decimal("0.125"))
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    path = "/sales/S000001/costs/C000003/change"
+    form = read_form(page, path)
+    before = _history(store)
+    assert form["amount"] == "0.125"
+    assert _press(browser, path, **form).status_code == 303
+    assert _history(store) == before
+    _press(browser, path, **{**form, "note": "Insurance"})
+    assert store.get_sale_cost("C000003").amount == Decimal("0.125")
+    assert _history(store)[0] == "S000001: note of other adjustment cost USD 0.125 changed"
+
+
+@pytest.mark.parametrize(
+    ("cost", "fields", "problem"),
+    [
+        ("C000001", {"amount": ""}, "Amount is required."),
+        ("C000001", {"amount": "3.999"}, "Amount must have at most two decimal places."),
+        ("C000001", {"amount": "0"}, "Enter a positive amount, or remove C000001 if there was"),
+        ("C000001", {"effect": "double"}, "Effect must be reduce or increase."),
+        ("C000001", {"note": "x" * 501}, "Note must be at most 500 characters"),
+        (
+            "C000003",
+            {"amount": "205.01"},
+            "Refunds of USD 205.01 are more than the USD 205.00 that the buyer paid for S000001.",
+        ),
+        ("C000002", {"effect": "increase"}, "USD 5.47 back is more than the USD 0.00 of shipping"),
+    ],
+)
+def test_a_corrected_amount_has_to_be_possible(browser, store, cost, fields, problem):
+    _sell(store, costs={**ALL_KNOWN, "refund": "12"})
+    path = f"/sales/S000001/costs/{cost}/change"
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    sent = {**read_form(page, path), "note": "Label", **fields}
+    before = _receipt(store, "S000001")
+    refused = _press(browser, path, **sent)
+
+    assert refused.status_code == 400
+    # The reason stands beside the form, which is open and holds what was typed.
+    (part,) = re.findall(rf'<details id="cost-{cost}" open>(.*?)</details>', refused.text, re.S)
+    assert problem in _text_of(part)
+    kept = read_form(refused, path)
+    assert {**kept, "effect": sent["effect"]} == sent
+    assert _receipt(store, "S000001") == before
+
+
+def test_an_amount_that_was_corrected_elsewhere_is_not_replaced_unseen(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    form = read_form(page, FEE)
+    store.change_sale_cost("C000001", amount=Decimal("31.30"))
+    refused = _press(browser, FEE, **{**form, "amount": "29"})
+    assert refused.status_code == 400
+    assert "Stored now: 31.30. Saving replaces it." in _text(refused)
+    assert store.get_sale_cost("C000001").amount == Decimal("31.30")
+    again = read_form(refused, FEE)
+    assert _press(browser, FEE, **again).status_code == 303
+    assert store.get_sale_cost("C000001").amount == Decimal("29")
+
+
+def test_only_an_amount_of_this_sale_that_was_typed_can_be_corrected(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    imported = _import(store)
+    store.import_ebay_finances_cost(
+        imported.sale_id,
+        category="marketplace_fee",
+        amount=Decimal("13"),
+        currency="USD",
+        external_transaction_id="T1",
+        external_component_key="fee",
+    )
+    page = browser.get(f"/sales/{imported.sale_id}?edit_accounting=true")
+    assert "/costs/C000003/" not in page.text
+    fields = {"amount": "1", "effect": "reduce", "note": ""}
+    for sale, cost, problem in (
+        (imported.sale_id, "C000003", "C000003 comes from eBay, so it cannot be changed here."),
+        (imported.sale_id, "C000001", f"Cost C000001 was not found on {imported.sale_id}."),
+        ("S000001", "C000099", "Sale cost C000099 was not found."),
+    ):
+        answer = _press(browser, f"/sales/{sale}/costs/{cost}/change", **fields)
+        assert answer.status_code == 400
+        assert f"{problem} Nothing was saved." in _text(answer)
+    SaleCorrections(store).void("S000001", reason="Mistake")
+    answer = _press(browser, FEE, **fields)
+    assert "S000001 is voided; restore it before changing its costs. Nothing was saved." in _text(
+        answer
+    )
+    assert store.get_sale_cost("C000001").amount == Decimal("30.30")
+
+
+def test_a_corrected_cost_of_a_return_still_belongs_to_the_return(store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    corrections = SaleCorrections(store)
+    facts = {"returned_on": "2026-05-25", "refund": "205", "fee_credit": "0"}
+    record = corrections.record_return(
+        sale.sale_id, parse_return_facts({**facts, "return_shipping": "9", "reason": ""})
+    )
+    (label,) = [cost for cost in store.list_sale_costs(sale.sale_id) if cost.amount == 9]
+    store.change_sale_cost(label.cost_id, amount=Decimal("8.40"))
+    store.change_sale_cost("C000001", amount=Decimal("31.30"))
+    cancelled = corrections.cancel_return(record.return_id)
+    # The return takes its own cost with it, and the corrected fee is still complete.
+    assert [cost.cost_id for cost in store.list_sale_costs(sale.sale_id)] == ["C000001", "C000002"]
+    assert (cancelled.still_counted, cancelled.to_confirm) == ((), ())
+    assert _receipt(store, sale.sale_id)[0].realized_profit == Decimal("36.23")
 
 
 def test_a_cost_that_cannot_be_true_is_not_confirmed(browser, store):

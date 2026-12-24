@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -60,6 +60,7 @@ _SALE_COST_LABELS = {
     "refund": "refund",
     "other_adjustment": "other adjustment",
 }
+_DIRECTIONS = {"reduce": "cost", "increase": "credit"}
 _UNSET = object()
 # What a trip to fetch an item can cost, and what each part is called while it is unknown.
 _TRAVEL_EXPENSES = {
@@ -247,6 +248,12 @@ def _require_bought_first(
             f"{item['inventory_id']} left your stock on {left['left_on']}, so it cannot have been "
             f"bought on {acquired_at}; correct one of the two dates"
         )
+
+
+def _sale_cost_in_words(category: str, effect: str, amount: Decimal, currency: str) -> str:
+    """Name one component of a sale for the history, such as "refund cost USD 12.00"."""
+    direction = _DIRECTIONS[effect]
+    return f"{_SALE_COST_LABELS[category]} {direction} {format_exact(amount, currency)}"
 
 
 def _first_active_listing(connection: sqlite3.Connection, internal_id: int) -> sqlite3.Row | None:
@@ -2198,6 +2205,12 @@ class InventoryStore:
                     f"{sale.sale_id}"
                 )
 
+    def _scaled_cost(self, amount: Decimal) -> tuple[int, int]:
+        try:
+            return self.scaled_amount(amount)
+        except SaleImportError as exc:
+            raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
+
     def write_sale_cost(
         self,
         connection: sqlite3.Connection,
@@ -2209,10 +2222,7 @@ class InventoryStore:
         effect: str = "reduce",
     ) -> str:
         """Insert one manual component in the caller's transaction and return its C-number."""
-        try:
-            amount_minor, amount_scale = self.scaled_amount(amount)
-        except SaleImportError as exc:
-            raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
+        amount_minor, amount_scale = self._scaled_cost(amount)
         cost_id = self.next_identifier(connection, "sale_cost_id_sequence", "C")
         connection.execute(
             """INSERT INTO sale_costs (
@@ -2429,7 +2439,6 @@ class InventoryStore:
         effect: str,
     ) -> None:
         """Keep the exact amount in history so a removed component stays traceable."""
-        direction = "credit" if effect == "increase" else "cost"
         record_event(
             connection,
             sale.inventory_internal_id,
@@ -2437,8 +2446,7 @@ class InventoryStore:
             kind=kind,
             subject_id=cost_id,
             summary=(
-                f"{sale.sale_id}: {_SALE_COST_LABELS[category]} {direction} "
-                f"{currency} {amount:f} {verb}"
+                f"{sale.sale_id}: {_sale_cost_in_words(category, effect, amount, currency)} {verb}"
             ),
         )
 
@@ -2612,6 +2620,61 @@ class InventoryStore:
             confirmations.setdefault(row["sale_internal_id"], set()).add(row["category"])
         return {sale_id: frozenset(categories) for sale_id, categories in confirmations.items()}
 
+    def change_sale_cost(
+        self,
+        cost_id: str,
+        *,
+        amount: Decimal | None = None,
+        effect: str | None = None,
+        note: str | None = None,
+    ) -> SaleCostRecord:
+        """Correct a component that was entered by hand, in its place. What is left out stays.
+
+        Whether its category is confirmed does not change, because only the amount was wrong.
+        """
+        with self.transaction() as connection:
+            before = self._manual_sale_cost(connection, cost_id, "changed")
+            sale = self.sale_in(connection, before.sale_id)
+            if sale.voided:
+                raise SaleCostValidationError(
+                    f"{sale.sale_id} is voided; restore it before changing its costs"
+                )
+            minor, scale = self._scaled_cost(before.amount if amount is None else amount)
+            after = replace(
+                before,
+                amount_minor=minor,
+                amount_scale=scale,
+                effect=before.effect if effect is None else effect,
+                note=before.note if note is None else clean_text(note, "note", 500),
+            )
+            if after.effect not in SALE_COMPONENT_EFFECTS:
+                raise SaleCostValidationError("effect must be reduce or increase")
+            same_amount = (after.amount, after.effect) == (before.amount, before.effect)
+            if same_amount and after.note == before.note:
+                return before
+            connection.execute(
+                """UPDATE sale_costs SET amount_minor = ?, amount_scale = ?, effect = ?, note = ?
+                WHERE internal_id = ?""",
+                (minor, scale, after.effect, after.note, before.internal_id),
+            )
+            was = _sale_cost_in_words(before.category, before.effect, before.amount, sale.currency)
+            if same_amount:
+                # A note can name a person, so the history never repeats one.
+                change = f"note of {was} changed"
+            else:
+                turned = "" if after.effect == before.effect else f"{_DIRECTIONS[after.effect]} "
+                change = f"{was} changed to {turned}{format_exact(after.amount, sale.currency)}"
+            record_event(
+                connection,
+                sale.inventory_internal_id,
+                at=self._utc_now(),
+                kind="sale_cost_changed",
+                subject_id=before.cost_id,
+                summary=f"{sale.sale_id}: {change}",
+            )
+            self.require_possible_costs(connection, sale, {CATEGORY_OF_COST[before.category]})
+        return self.get_sale_cost(before.cost_id)
+
     def remove_sale_cost(self, cost_id: str) -> SaleCostRecord:
         """Remove an erroneous component without reusing its stable identifier.
 
@@ -2630,6 +2693,25 @@ class InventoryStore:
 
     def delete_sale_cost(self, connection: sqlite3.Connection, cost_id: str) -> SaleCostRecord:
         """Remove one manual component in the caller's transaction. History keeps its amount."""
+        record = self._manual_sale_cost(connection, cost_id, "removed")
+        connection.execute("DELETE FROM sale_costs WHERE internal_id = ?", (record.internal_id,))
+        self._record_sale_cost_event(
+            connection,
+            self.sale_in(connection, record.sale_id),
+            kind="sale_cost_removed",
+            verb="removed",
+            cost_id=record.cost_id,
+            category=record.category,
+            amount=record.amount,
+            currency=record.currency,
+            effect=record.effect,
+        )
+        return record
+
+    def _manual_sale_cost(
+        self, connection: sqlite3.Connection, cost_id: str, verb: str
+    ) -> SaleCostRecord:
+        """Find a component that was entered by hand. What eBay reported is never touched."""
         row = connection.execute(
             """SELECT sale_costs.*, sales.sale_id,
                        related.cost_id AS related_cost_id
@@ -2644,20 +2726,8 @@ class InventoryStore:
         record = self._sale_cost_record(row)
         if record.source != "manual":
             raise SaleCostValidationError(
-                "externally sourced sale costs cannot be removed with the manual command"
+                f"{record.cost_id} comes from eBay, so it cannot be {verb} here"
             )
-        connection.execute("DELETE FROM sale_costs WHERE internal_id = ?", (row["internal_id"],))
-        self._record_sale_cost_event(
-            connection,
-            self.sale_in(connection, record.sale_id),
-            kind="sale_cost_removed",
-            verb="removed",
-            cost_id=record.cost_id,
-            category=record.category,
-            amount=record.amount,
-            currency=record.currency,
-            effect=record.effect,
-        )
         return record
 
     @staticmethod

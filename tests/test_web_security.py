@@ -123,6 +123,7 @@ EXPECTED_ROUTES = {
     ("GET", "/sales/{sale_id}"): READ,
     ("POST", "/sales/{sale_id}/accounting"): MUTATION,
     ("POST", "/sales/{sale_id}/costs"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/{cost_id}/change"): MUTATION,
     ("POST", "/sales/{sale_id}/costs/{cost_id}/remove"): MUTATION,
     ("GET", "/sales/{sale_id}/edit"): READ,
     ("POST", "/sales/{sale_id}/edit"): MUTATION,
@@ -279,6 +280,7 @@ SAMPLE_FORMS = {
     "/inventory/{inventory_id}/sourcing-travel": {"round_trip_miles": "10", "fuel_cost": "5"},
     "/sales/{sale_id}/accounting": {"category": "fees", "action": "record", "amount": "9.99"},
     "/sales/{sale_id}/costs": {"fees": "9.99", "shipping_cost": "1.00", "nothing_else": "yes"},
+    "/sales/{sale_id}/costs/{cost_id}/change": {"amount": "1.00", "effect": "reduce"},
     "/sales/{sale_id}/edit": {
         "marketplace": "eBay",
         "sold_on": "2026-09-02",

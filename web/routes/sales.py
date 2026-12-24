@@ -47,6 +47,7 @@ from sales.recording import (
 )
 from web.buying_advice import listed
 from web.context import (
+    amount_input,
     cents_input,
     local_today,
     money,
@@ -153,21 +154,26 @@ def _show(
     *,
     editing: bool = False,
     entered: dict[str, str] | None = None,
+    sent: dict[str, str] | None = None,
     void_reason: str = "",
     problems: dict[str, str] | None = None,
     **context,
 ) -> Response:
     row = load_sale_row(store, sale)
-    receipt = sale_receipt(row, store.list_sale_costs(sale.sale_id))
+    costs = store.list_sale_costs(sale.sale_id)
     item = store.get(sale.inventory_id)
+    editing = editing and not sale.voided
+    edits = _cost_forms(costs, sent) if editing else {}
+    on_page = {form: form in edits for form in problems or {}} | {"void": sale.is_open}
     return _sale_page(
         request,
         store,
         sale,
         "page",
         row=row,
-        receipt=receipt,
-        editing=editing and not sale.voided,
+        receipt=sale_receipt(row, costs),
+        editing=editing,
+        edits=edits,
         entered=entered or {},
         hints=(
             expected_costs(
@@ -181,9 +187,21 @@ def _show(
         estimated=compare_with_estimates(store, [item], [row]) if sale.is_open else (),
         linked_snapshots=store.list_research_snapshots(sale.inventory_id),
         void_reason=void_reason,
-        **refusals(problems, void=sale.is_open),
+        **refusals(problems, **on_page),
         **context,
     )
+
+
+def _cost_forms(costs: list[SaleCostRecord], sent: dict[str, str] | None) -> dict[str, EditForm]:
+    """One form for every amount that was typed. ``sent`` came back from one of them."""
+    forms = {}
+    for cost in costs:
+        if cost.source == "manual":
+            scope = f"cost-{cost.cost_id}"
+            stored = {"amount": amount_input(cost.amount), "effect": cost.effect, "note": cost.note}
+            came_back = sent if sent and sent["cost"] == cost.cost_id else None
+            forms[scope] = EditForm(scope, stored, came_back)
+    return forms
 
 
 @router.get("/sales/{sale_id}", response_class=HTMLResponse)
@@ -282,6 +300,56 @@ async def sale_accounting_update(request: Request, sale_id: str):
     return submitted_forms.remember(fields, _after_costs(store, sale.sale_id, messages[action]))
 
 
+def _cost_of(store: InventoryStore, sale: SaleRecord, cost_id: str) -> SaleCostRecord:
+    cost = store.get_sale_cost(cost_id)
+    if cost.sale_internal_id != sale.internal_id:
+        raise SaleCostNotFoundError(f"cost {cost_id} was not found on {sale.sale_id}")
+    return cost
+
+
+@router.post("/sales/{sale_id}/costs/{cost_id}/change")
+async def change_selling_cost(request: Request, sale_id: str, cost_id: str):
+    """Correct one amount in its place. Adding the right one as well would count both."""
+    fields = await post_fields(request)
+    store = open_store()
+    sale = _find(store, sale_id)
+    sent = {**fields, "cost": cost_id.upper()}
+    scope = f"cost-{sent['cost']}"
+    try:
+        cost = _cost_of(store, sale, cost_id)
+        if (form := _cost_forms([cost], sent).get(scope)) is not None:
+            form.check()
+        store.change_sale_cost(
+            cost.cost_id,
+            amount=_corrected_amount(cost, fields.get("amount", "")),
+            effect=fields.get("effect"),
+            note=fields.get("note", ""),
+        )
+    except _CORRECTABLE as exc:
+        return _show(
+            request,
+            store,
+            sale,
+            editing=True,
+            sent=sent,
+            problems={scope: explain(exc)},
+            status_code=400,
+        )
+    return _after_costs(store, sale.sale_id, f"{cost.cost_id} changed.")
+
+
+def _corrected_amount(cost: SaleCostRecord, typed: str) -> Decimal | None:
+    """Read the amount, or nothing if it is the stored one. An old one can have more decimals."""
+    if typed == amount_input(cost.amount):
+        return None
+    cents = required_usd(typed, "amount")
+    if cents == 0:
+        raise SaleCostValidationError(
+            f"enter a positive amount, or remove {cost.cost_id} if there was no such cost"
+        )
+    return Decimal(cents).scaleb(-2)
+
+
 @router.post("/sales/{sale_id}/costs/{cost_id}/remove")
 async def remove_selling_cost(request: Request, sale_id: str, cost_id: str):
     await post_fields(request)
@@ -289,9 +357,7 @@ async def remove_selling_cost(request: Request, sale_id: str, cost_id: str):
     sale = _find(store, sale_id)
     page = f"/sales/{sale.sale_id}#accounting"
     try:
-        cost = store.get_sale_cost(cost_id)
-        if cost.sale_internal_id != sale.internal_id:
-            raise SaleCostNotFoundError(f"cost {cost_id} was not found on {sale.sale_id}")
+        cost = _cost_of(store, sale, cost_id)
         store.remove_sale_cost(cost.cost_id)
     except _CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc), edit_accounting="true")

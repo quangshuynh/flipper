@@ -11,6 +11,7 @@ from decimal import Decimal
 from cli.common import (
     DATE,
     MARKETPLACES,
+    NOTHING_TO_CHANGE,
     UNKNOWN,
     add_command,
     amount_text,
@@ -92,8 +93,7 @@ def add_sale_commands(sales) -> None:
         "enter what selling it cost, in one step",
         more="An amount is added to what is recorded already and completes that kind of cost. 0 "
         "says that there was nothing more, and what you leave out stays unknown. Without options "
-        "it shows what is still unknown. To correct an amount, remove it with sales remove-cost "
-        "first.",
+        "it shows what is still unknown. To correct an amount, use sales change-cost.",
     )
     costs.add_argument("sale_id")
     _add_cost_options(costs)
@@ -148,6 +148,17 @@ def add_sale_commands(sales) -> None:
         default="reduce",
         help="whether it lowers the profit (default) or raises it",
     )
+    change = add_command(
+        sales,
+        "change-cost",
+        _change_cost,
+        "correct a selling cost that you entered",
+        more="sales show lists the C-numbers. The history of the item keeps the old amount.",
+    )
+    change.add_argument("cost_id")
+    change.add_argument("--amount", type=exact_number)
+    change.add_argument("--effect", choices=("reduce", "increase"), help="as for sales add-cost")
+    change.add_argument("--note")
     remove = add_command(sales, "remove-cost", _remove_cost, "remove a selling cost")
     remove.add_argument("cost_id")
     for name, run, help_text in (
@@ -374,11 +385,15 @@ def _cost_line(cost: SaleCostRecord) -> str:
     )
 
 
-def _add_cost(store: InventoryStore, args: argparse.Namespace) -> None:
-    if args.amount < 0:
+def _require_no_minus(amount: Decimal | None) -> None:
+    if amount is not None and amount < 0:
         raise InventoryValidationError(
             "--amount cannot be negative; for money you got back, add --effect increase"
         )
+
+
+def _add_cost(store: InventoryStore, args: argparse.Namespace) -> None:
+    _require_no_minus(args.amount)
     cost = store.add_sale_cost(
         args.sale_id,
         category=args.category,
@@ -388,6 +403,18 @@ def _add_cost(store: InventoryStore, args: argparse.Namespace) -> None:
         effect=args.effect,
     )
     print(f"Recorded for {cost.sale_id}: {_cost_line(cost)}")
+    _print_result(load_sale_row(store, store.get_sale(cost.sale_id)))
+
+
+def _change_cost(store: InventoryStore, args: argparse.Namespace) -> None:
+    given = (args.amount, args.effect, args.note)
+    if all(value is None for value in given):
+        raise InventoryValidationError(NOTHING_TO_CHANGE)
+    _require_no_minus(args.amount)
+    cost = store.change_sale_cost(
+        args.cost_id, amount=args.amount, effect=args.effect, note=args.note
+    )
+    print(f"Changed on {cost.sale_id}: {_cost_line(cost)}")
     _print_result(load_sale_row(store, store.get_sale(cost.sale_id)))
 
 

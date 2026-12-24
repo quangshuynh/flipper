@@ -292,8 +292,10 @@ def test_database_unique_identity_and_manual_independence(tmp_path):
 def test_external_cost_cannot_be_removed_by_manual_command(tmp_path):
     store = sold_store(tmp_path)
     cost = import_finance_transactions([normalize_transaction(raw_transaction())], store)[0].cost
-    with pytest.raises(SaleCostValidationError, match="externally sourced"):
+    with pytest.raises(SaleCostValidationError, match="C000001 comes from eBay"):
         store.remove_sale_cost(cost.cost_id)
+    with pytest.raises(SaleCostValidationError, match="C000001 comes from eBay"):
+        store.change_sale_cost(cost.cost_id, amount=Decimal("1"))
     assert store.get_sale_cost(cost.cost_id) == cost
 
 

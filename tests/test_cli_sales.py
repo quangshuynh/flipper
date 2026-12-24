@@ -212,6 +212,19 @@ def test_single_costs_can_be_recorded_and_removed(sold):
     assert "  C000002 | marketplace fees | USD 1.50 |" in sold("sales show S000001")
 
 
+def test_an_amount_can_be_corrected(sold):
+    sold("sales costs S000001 --fees 34.60 --shipping-cost 5 --nothing-else")
+    assert sold("sales change-cost C000001 --amount 35.60").startswith(
+        "Changed on S000001: C000001 | marketplace fees | USD -35.60 | recorded by you\nRealized "
+    )
+    changed = sold("sales change-cost C000002 --effect increase --amount 0 --note refunded")
+    assert "C000002 | shipping you paid | USD 0.00 | recorded by you | refunded\n" in changed
+    assert sold.refused("sales change-cost C000001") == (
+        "nothing to change; name what to change with an option"
+    )
+    assert "cannot be negative" in sold.refused("sales change-cost C000001 --amount -3")
+
+
 def test_a_confirmation_can_be_taken_back(sold):
     sold("sales costs S000001 --fees 0 --shipping-cost 0 --nothing-else")
     assert sold("sales unconfirm S000001 --category shipping") == (
@@ -436,6 +449,7 @@ def test_a_cancelled_return_names_the_costs_that_are_open_again(item):
         ("add-cost S000001 --type refund --amount -5", "--amount cannot be negative; for money"),
         ("add-cost S000009 --type refund --amount 5", "sale S000009 was not found"),
         ("remove-cost C000009", "sale cost C000009 was not found"),
+        ("change-cost C000009 --amount 3", "sale cost C000009 was not found"),
         ("confirm S000009 --category fees", "sale S000009 was not found"),
         ("show S000009", "sale S000009 was not found"),
         ("void S000009", "sale S000009 was not found"),
