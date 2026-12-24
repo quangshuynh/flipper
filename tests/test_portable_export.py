@@ -401,6 +401,22 @@ def test_the_spreadsheets_are_flippers_own_csv_exports(database, tmp_path):
     assert _tables(members)["sale_voids"][0]["reason"] == "Wrong item"
 
 
+def test_a_trip_with_a_fraction_of_a_cent_is_only_exact_in_its_table(database, tmp_path):
+    InventoryStore(database).set_sourcing_travel("Q0001", fuel_cost="7", additional_expense="0")
+    # Earlier versions took such an amount.
+    _run(database, [("UPDATE sourcing_travel SET fuel_cost_minor = 7125, fuel_cost_scale = 3", ())])
+
+    members = _members(export_portable(database, tmp_path / "out", now=NOW).path)
+
+    assert _csv_rows(members["inventory.csv"])[0]["sourcing_fuel_cost_usd"] == "7.13"
+    assert _csv_rows(members["sales.csv"])[0]["sourcing_travel_expense_usd"] == "7.13"
+    trip = _tables(members)["sourcing_travel"][0]
+    assert (trip["fuel_cost_minor"], trip["fuel_cost_scale"]) == (7125, 3)
+    readme = " ".join(members["README.txt"].decode().split())
+    assert "Nothing was rounded, except a trip with a fraction of a cent" in readme
+    assert "The table sourcing_travel has it exactly" in readme
+
+
 @pytest.mark.parametrize("include_attachments", [False, True])
 def test_the_readme_explains_every_file_and_table(database, tmp_path, include_attachments):
     _run(database, [("CREATE TABLE a_later_table_with_a_longer_name_than_all_others (id)", ())])

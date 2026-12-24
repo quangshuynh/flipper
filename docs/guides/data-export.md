@@ -111,7 +111,8 @@ the previous one as it was. No export changes a record or asks eBay for anything
 
 - **An empty cell means unknown, not recorded, or not applicable. `0.00` is a known zero.**
 - Amounts are exact, with at least two decimals, and without a currency sign or separators. Nothing
-  is rounded or converted.
+  is converted. Only a trip with a fraction of a cent, such as 7.125, from an earlier version is
+  rounded, and the [export of everything](#export-everything) still has it exactly.
 - Moments are written in UTC as `YYYY-MM-DDTHH:MM:SSZ`, days as `YYYY-MM-DD`.
 - Items are in the order of their Q-numbers, sales in the order they happened. The same records
   always give the same file, byte by byte.

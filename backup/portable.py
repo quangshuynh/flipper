@@ -872,7 +872,8 @@ Money
     Columns ending in _bps are hundredths of a percent. 1360 is 13.6 percent.
     Amounts are US dollars, unless the row has a currency column that says otherwise.
     inventory.csv, sales.csv and the table research_snapshots have ordinary amounts such as
-    249.99. Nothing was rounded.
+    249.99. Nothing was rounded, except a trip with a fraction of a cent, such as 7.125, from
+    an earlier version of Flipper. The table sourcing_travel has it exactly.
 
 Dates and times
     Dates are written as year-month-day: 2026-09-20.
