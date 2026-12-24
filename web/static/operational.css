@@ -237,7 +237,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt .receipt-total{margin-top:.3rem;border-top:var(--stroke) solid var(--line)}
 .receipt .receipt-total dt{color:var(--ink);font-weight:800}
 .receipt .receipt-total dd{font:900 1.25rem/1.2 var(--font-display)}
-.receipt.is-void dl{opacity:.65}
+.receipt.is-void dd{color:var(--muted);text-decoration:line-through}
 .receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
 .receipt>:is(details,.form){margin-top:.9rem}

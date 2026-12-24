@@ -52,7 +52,7 @@
 <div class="field-row">{{ f.field(scope, 'observed_date', 'Seen on', price.get('observed_date', local_today), kind='date', required=true) }}{{ f.area(scope, 'notes', 'Note', price.get('notes', ''), maxlength=1000, rows=2) }}</div></div></details>
 {% endmacro %}
 
-{% macro edit_form(comparable_id, price, page) %}<section class="panel" aria-labelledby="price-title"><h2 id="price-title">Edit {{ comparable_id }}</h2>
+{% macro edit_form(comparable_id, price, page) %}<section class="panel" aria-labelledby="edit-title"><h2 id="edit-title">Edit {{ comparable_id }}</h2>
 <form class="form" method="post" action="{{ page }}/comparables/{{ comparable_id }}/edit">{{ f.opened('price') }}{{ price_fields('price', price) }}<div class="form-actions"><button type="submit">Save price</button><a class="button secondary" href="{{ page }}">Cancel</a></div></form>
 <form class="separated-action" method="post" action="{{ page }}/comparables/{{ comparable_id }}/remove"><button class="button secondary" type="submit">Remove price</button></form></section>{% endmacro %}
 
