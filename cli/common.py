@@ -78,13 +78,17 @@ class Parser(argparse.ArgumentParser):
 
     private = False  # whether what was typed must not even be repeated as a wrong command
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.set_defaults(parser=self)  # that of the command itself takes the place of the others
+
     def parse_args(self, args=None, namespace=None):
         parsed, unknown = self.parse_known_args(args, namespace)
         if unknown:
             names = (text.partition("=")[0] for text in unknown)
             options = ", ".join(name for name in names if re.fullmatch("--[a-z-]+", name))
             # The parser of the command shows how it is written.
-            getattr(parsed, "parser", self).error(
+            parsed.parser.error(
                 f"unknown option: {options}"
                 if options
                 else "there is more here than the command takes"
@@ -136,7 +140,7 @@ def add_command(
     parser = group.add_parser(
         name, help=help_text, description=description, formatter_class=_HelpFormatter
     )
-    parser.set_defaults(handler=_handler(run), parser=parser)
+    parser.set_defaults(handler=_handler(run))
     return parser
 
 

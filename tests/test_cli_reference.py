@@ -64,6 +64,17 @@ def test_every_option_says_what_to_type():
     assert silent == []
 
 
+@pytest.mark.parametrize(
+    "command", ["inventory list", "ebay orders", "auth hash-password", "web lan", "fees list"]
+)
+def test_an_option_that_does_not_exist_shows_how_that_command_is_written(capsys, command):
+    with pytest.raises(SystemExit):
+        main.build_parser().parse_args([*command.split(), "--nosuch"])
+    usage, _, message = capsys.readouterr().err.partition("error: ")
+    assert f" {command} [-h]" in usage
+    assert message == "unknown option: --nosuch\n"
+
+
 def test_no_option_ends_in_an_error_of_python_when_it_is_no_number():
     # argparse only catches what these raise when it is a ValueError, and that of Decimal is not.
     # A bare int or float would name the function instead of the number that belongs there.
