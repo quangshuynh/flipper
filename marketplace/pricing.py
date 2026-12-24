@@ -192,10 +192,6 @@ class PricingPlan:
         return self.at(self.inputs.asking_price_cents)
 
     @property
-    def lowest_offer(self) -> Outcome | None:
-        return self.at(self.inputs.minimum_offer_cents)
-
-    @property
     def break_even(self) -> PriceTarget:
         return break_even_price(self.cost_cents, self.selling)
 

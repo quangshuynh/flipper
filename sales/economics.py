@@ -23,8 +23,6 @@ class SaleEconomics:
     gross: Decimal
     acquisition_cost: Decimal
     sourcing_travel_cost: Decimal
-    components_by_category: dict[str, Decimal]
-    increasing_by_category: dict[str, Decimal]
     recorded_profit: Decimal
     currency: str
     additional_cost: Decimal = Decimal(0)
@@ -52,8 +50,7 @@ def calculate_sale_economics(
             f"sale currency {currency} does not match acquisition currency "
             f"{acquisition_currency}; currency conversion is not supported"
         )
-    totals: dict[str, Decimal] = {}
-    increases: dict[str, Decimal] = {}
+    paid = received = Decimal(0)
     for component in components:
         if component.currency != currency:
             raise ValueError(
@@ -63,26 +60,21 @@ def calculate_sale_economics(
             raise ValueError("component amounts must be finite and nonnegative")
         if component.effect not in {"reduce", "increase"}:
             raise ValueError("component effect must be reduce or increase")
-        target = totals if component.effect == "reduce" else increases
-        target[component.category] = target.get(component.category, Decimal(0)) + component.amount
+        if component.effect == "reduce":
+            paid += component.amount
+        else:
+            received += component.amount
     if not sourcing_travel_cost.is_finite() or sourcing_travel_cost < 0:
         raise ValueError("sourcing travel cost must be finite and nonnegative")
     if not additional_cost.is_finite():
         raise ValueError("additional item cost must be finite")
     recorded_profit = (
-        gross
-        - acquisition_cost
-        - sourcing_travel_cost
-        - additional_cost
-        - sum(totals.values(), Decimal(0))
-        + sum(increases.values(), Decimal(0))
+        gross - acquisition_cost - sourcing_travel_cost - additional_cost - paid + received
     )
     return SaleEconomics(
         gross,
         acquisition_cost,
         sourcing_travel_cost,
-        totals,
-        increases,
         recorded_profit,
         currency,
         additional_cost,

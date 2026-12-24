@@ -47,7 +47,7 @@ def test_an_item_nobody_has_priced_has_no_result_and_says_what_it_needs(pricing)
     plan = pricing.plan("q0001")
 
     assert plan.inputs == PricingInputs()
-    assert (plan.asking, plan.lowest_offer) == (None, None)
+    assert plan.asking is None
     assert plan.missing == ("selling fees", "shipping you pay")
     assert plan.break_even.price_cents is None
     assert plan.break_even.missing == ("selling fees", "shipping you pay")
@@ -154,7 +154,6 @@ def test_targets_give_the_lowest_price_that_reaches_them(pricing):
     plan = pricing.save(
         "Q0001",
         PricingInputs(
-            minimum_offer_cents=6000,
             own_rate_bps=1000,
             own_fixed_cents=0,
             buyer_shipping_cents=1000,
@@ -170,7 +169,7 @@ def test_targets_give_the_lowest_price_that_reaches_them(pricing):
     assert plan.for_target_profit.price_cents == 6667
     assert plan.for_target_return.price_cents == 6389
     assert plan.at(6667).profit_cents == 2000
-    assert plan.lowest_offer.profit_cents == 7000 - 700 - 1250 - 150 - 3500
+    assert plan.at(6000).profit_cents == 7000 - 700 - 1250 - 150 - 3500
 
 
 def test_a_target_return_on_a_free_item_is_explained(store, pricing):

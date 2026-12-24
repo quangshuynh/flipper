@@ -43,7 +43,7 @@ def sold_inventory(store: InventoryStore, *, currency: str = "USD"):
     )[0]
 
 
-def test_domain_calculates_exact_recorded_profit_and_aggregates_components():
+def test_domain_calculates_exact_recorded_profit_from_every_component():
     economics = calculate_sale_economics(
         gross=Decimal("72.00"),
         acquisition_cost=Decimal("15.00"),
@@ -57,12 +57,6 @@ def test_domain_calculates_exact_recorded_profit_and_aggregates_components():
             EconomicComponent("other_adjustment", Decimal("0.30"), "USD"),
         ],
     )
-    assert economics.components_by_category == {
-        "marketplace_fee": Decimal("10.45"),
-        "shipping_cost": Decimal("7.25"),
-        "refund": Decimal("5.00"),
-        "other_adjustment": Decimal("0.30"),
-    }
     assert economics.recorded_profit == Decimal("34.00")
 
 

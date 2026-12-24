@@ -127,11 +127,6 @@ class MonthResult:
         """What is certain about ``provisional_usd``."""
         return Bound.OPEN if self.provisional_open else Bound.HIGHEST
 
-    @property
-    def is_final(self) -> bool:
-        """Whether nothing in this month is still waiting for an unknown amount."""
-        return not (self.has_provisional or self.unavailable_count or self.written_off_unknown)
-
 
 @dataclass(frozen=True)
 class SetAside:

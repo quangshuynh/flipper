@@ -140,12 +140,13 @@ def test_months_keep_final_and_unfinished_results_apart(store):
 
     october, november, december = result.months
     assert [month.month for month in result.months] == ["2026-10", "2026-11", "2026-12"]
-    assert (october.sold_count, october.result_usd, october.is_final) == (1, Decimal("50"), True)
-    assert (november.sold_count, november.result_usd, november.is_final) == (0, None, True)
+    assert (october.sold_count, october.result_usd) == (1, Decimal("50"))
+    assert (november.sold_count, november.result_usd) == (0, None)
+    assert not october.has_provisional and not november.has_provisional
     assert december.sold_count == 2
     assert (december.realized_usd, december.realized_count) == (Decimal("-10"), 1)
     assert (december.provisional_usd, december.provisional_count) == (Decimal("15"), 1)
-    assert december.is_final is False
+    assert december.has_provisional
     assert result.total.result_usd == Decimal("40")
     assert (result.average_days_to_sell, result.timed_sales) == (Decimal(19 + 62 + 63) / 3, 3)
 
@@ -186,7 +187,7 @@ def test_writing_off_an_item_without_a_price_is_not_a_loss_of_zero(store):
     archive_item(store, item, reason="lost")
     (december,) = load_portfolio(store, {}, today=TODAY).months
     assert (december.written_off_count, december.written_off_unknown) == (1, 1)
-    assert (december.result_usd, december.is_final) == (None, False)
+    assert (december.result_usd, december.has_provisional) == (None, False)
 
 
 def test_a_write_off_with_an_unknown_cost_waits_like_a_sale(store):
@@ -198,12 +199,12 @@ def test_a_write_off_with_an_unknown_cost_waits_like_a_sale(store):
     (december,) = load_portfolio(store, {}, today=TODAY).months
     assert (december.written_off_count, december.written_off_open) == (1, 1)
     assert (december.written_off_usd, december.provisional_usd) == (Decimal(0), Decimal("-15"))
-    assert (december.result_usd, december.is_final) == (None, False)
+    assert (december.result_usd, december.has_provisional) == (None, True)
 
     costs.set_purchase_costs(item, PurchaseCosts(1000, True, 100, 500))
     (december,) = load_portfolio(store, {}, today=TODAY).months
     assert (december.written_off_usd, december.provisional_usd) == (Decimal("16"), Decimal(0))
-    assert (december.result_usd, december.is_final) == (Decimal("-16"), True)
+    assert (december.result_usd, december.has_provisional) == (Decimal("-16"), False)
 
 
 def test_a_sale_in_another_currency_is_counted_but_never_converted(store):
