@@ -248,14 +248,14 @@ def new_prospect_form(request: Request):
 @router.post("/deals/opportunities")
 async def new_prospect(request: Request):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     try:
         prospect = Prospects(open_store()).create(fields)
     except CORRECTABLE as exc:
         return _form(request, fields, None, error_message=explain(exc), status_code=400)
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         _top(prospect, message=f"{prospect.prospect_id} added. Now find out what it sells for."),
     )
 

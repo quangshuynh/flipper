@@ -7,6 +7,7 @@ no route module has to import the application itself.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -261,9 +262,10 @@ def redirect(path: str, **params: str) -> RedirectResponse:
 class SubmittedForms:
     """Where each recently submitted form led, so that a double click records something once.
 
-    Forms that create a record carry a random token. A second submission with the same token goes
-    to the page the first one led to. Tokens are kept in memory only: after a restart an old form
-    simply works again.
+    Forms that create a record carry a random token. The same form with the same values goes to the
+    page it led to before. With other values it is a new entry, because a browser can bring back a
+    page with its form filled in, ready to be changed and sent once more. All of this is kept in
+    memory only: after a restart an old form simply works again.
     """
 
     LIMIT = 500
@@ -274,18 +276,23 @@ class SubmittedForms:
     def new_token(self) -> str:
         return uuid4().hex
 
-    def remember(self, token: str, response: RedirectResponse) -> RedirectResponse:
+    def remember(self, fields: Mapping[str, str], response: RedirectResponse) -> RedirectResponse:
         """Keep where a form led. Call this only once the record is stored."""
-        if token:
-            self._targets[token[:64]] = response.headers["location"]
+        if fields.get("form_token"):
+            self._targets[self._fingerprint(fields)] = response.headers["location"]
             while len(self._targets) > self.LIMIT:
                 self._targets.popitem(last=False)
         return response
 
-    def earlier(self, token: str) -> RedirectResponse | None:
+    def earlier(self, fields: Mapping[str, str]) -> RedirectResponse | None:
         """The answer the same form got before, or ``None`` when it is new."""
-        target = self._targets.get(token[:64]) if token else None
+        target = self._targets.get(self._fingerprint(fields)) if fields.get("form_token") else None
         return None if target is None else RedirectResponse(target, status_code=303)
+
+    @staticmethod
+    def _fingerprint(fields: Mapping[str, str]) -> str:
+        """Stand for everything that was sent, without keeping any of it."""
+        return hashlib.sha256(json.dumps(sorted(fields.items())).encode()).hexdigest()
 
 
 submitted_forms = SubmittedForms()

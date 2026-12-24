@@ -692,6 +692,10 @@ async def research_snapshot_link(request: Request, snapshot_id: str):
 async def comparable_add(request: Request, item_id: str):
     fields = await _post_fields(request)
     session_id = _research_session(request) or uuid4().hex
+    # A browser that missed the first answer also missed its cookie, and gets a list of its own.
+    sent = {**fields, "session": session_id}
+    if (earlier := submitted_forms.earlier(sent)) is not None:
+        return earlier
     try:
         found = await run_in_threadpool(_ebay_listing, item_id)
     except _NO_LISTING as exc:
@@ -716,7 +720,7 @@ async def comparable_add(request: Request, item_id: str):
         samesite="strict",
         secure=request.state.secure_cookies,
     )
-    return response
+    return submitted_forms.remember(sent, response)
 
 
 @app.post("/deals/ebay/{item_id}/comparables/{comparable_id}/edit")
@@ -759,7 +763,7 @@ async def comparable_remove(request: Request, item_id: str, comparable_id: str):
 @app.post("/deals/ebay/{item_id}/acquire")
 async def deal_acquire(request: Request, item_id: str):
     fields = await _post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     try:
         found = await run_in_threadpool(_ebay_listing, item_id)
@@ -789,7 +793,7 @@ async def deal_acquire(request: Request, item_id: str):
             request, item_id, found, bought=fields, bought_problem=problem, status_code=400
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         _redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} added."),
     )
 

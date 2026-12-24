@@ -69,7 +69,7 @@
 
 {% set is_refused = price_problem and not edited %}<section class="panel" id="add" aria-labelledby="add-title"><h2 id="add-title">Add a price you found</h2>
 {% if is_refused %}<p class="notice error" role="alert">{{ price_problem }}</p>{% endif %}
-<form class="form" method="post" action="{{ detail_path }}/comparables{{ kept }}#{{ 'add' }}">{{ price_fields('price', price if is_refused else {}) }}<div class="form-actions"><button type="submit">Add price</button></div></form></section>
+<form class="form" method="post" action="{{ detail_path }}/comparables{{ kept }}#{{ 'add' }}">{{ f.token() }}{{ price_fields('price', price if is_refused else {}) }}<div class="form-actions"><button type="submit">Add price</button></div></form></section>
 
 <section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score</h2>
 {% if research.score.value is not none %}{{ d.explained(research.score) }}<p class="muted">It weighs the asking price against the sold prices you found, and what you would earn. It is no advice to buy.</p>

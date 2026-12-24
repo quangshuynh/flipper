@@ -9,6 +9,7 @@ import re
 import shutil
 import sqlite3
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -175,10 +176,10 @@ def _stored(made: BackupResult) -> str:
     return text
 
 
-def _back_up(request: Request, token: str):
+def _back_up(request: Request, fields: Mapping[str, str]):
     """Make one backup. A second click waits for the first one, and then gets its answer."""
     with _one_backup_at_a_time:
-        if (earlier := submitted_forms.earlier(token)) is not None:
+        if (earlier := submitted_forms.earlier(fields)) is not None:
             return earlier
         settings = storage()
         try:
@@ -186,13 +187,13 @@ def _back_up(request: Request, token: str):
         except (BackupError, OSError) as exc:
             reason = _why(exc, settings.backup_dir)
             return _page(request, error_message=f"No backup was made. {reason}", status_code=503)
-        return submitted_forms.remember(token, redirect("/settings/data", message=_stored(made)))
+        return submitted_forms.remember(fields, redirect("/settings/data", message=_stored(made)))
 
 
 @router.post("/settings/data/backup")
 async def back_up(request: Request):
     fields = await post_fields(request)
-    return await run_in_threadpool(_back_up, request, fields.get("form_token", ""))
+    return await run_in_threadpool(_back_up, request, fields)
 
 
 # Export

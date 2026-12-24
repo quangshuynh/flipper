@@ -223,10 +223,10 @@ No template contains inline scripts, inline styles, or third-party resources, an
 of this. Asset URLs are rendered as paths, so they stay same-origin behind an HTTPS proxy.
 
 `no-store` stops private and accounting pages, attachments, redirects, and rejections from being
-written to browser or intermediary caches. Browsers generally keep `no-store` pages out of the
-back/forward cache and evict them when cookies change at sign-out. HTTP cannot control what a
-browser still shows in an already-open tab or its app switcher. Sign out and close the tab on a
-shared device.
+written to browser or intermediary caches. A browser may still keep a page in memory for its Back
+button. Chrome does, and drops those pages when the cookie changes at sign-out. HTTP cannot control
+what a browser still shows in an already-open tab or its app switcher. Sign out and close the tab on
+a shared device.
 
 ## Login throttling
 

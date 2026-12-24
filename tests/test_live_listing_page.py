@@ -116,6 +116,23 @@ def test_an_assumption_that_makes_no_sense_is_explained_beside_the_form(
     assert "Save snapshot" not in page.text  # it would keep a result without them
 
 
+def test_a_double_click_notes_a_price_once(browser):
+    price = PRICE | {"form_token": _token(browser.get(PAGE))}
+    first = _press(browser, f"{PAGE}/comparables", **price)
+    again = _press(browser, f"{PAGE}/comparables", **price)
+    assert first.headers["location"] == again.headers["location"]
+    assert len(_rows(browser)) == 1
+
+    # The browser gave up on the first answer, so it does not know that list of prices.
+    browser.cookies.clear()
+    _press(browser, f"{PAGE}/comparables", **price)
+    assert _text(browser.get(PAGE)).count("USD 145.50 sold 2026-09-10 on eBay") == 1
+
+    _press(browser, f"{PAGE}/comparables", **price | {"price": "150"})
+    text = _text(browser.get(PAGE))
+    assert "USD 145.50 sold" in text and "USD 150.00 sold" in text
+
+
 def test_a_price_is_noted_without_losing_the_assumptions(browser):
     page = browser.get(PAGE, params=ASSUMED)
     add = re.search(r'action="([^"]+/comparables[^"/]*)"', page.text).group(1).replace("&amp;", "&")

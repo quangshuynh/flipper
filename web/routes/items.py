@@ -239,7 +239,7 @@ def new_item_form(request: Request, like: str = "", prospect: str = ""):
 @router.post("/inventory/new")
 async def new_item(request: Request):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     prospect_id = fields.get("prospect", "")
@@ -258,7 +258,7 @@ async def new_item(request: Request):
             status_code=400,
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(f"/inventory/{record.inventory_id}/details", message=_added(record)),
     )
 
@@ -429,6 +429,8 @@ async def inventory_notes_update(request: Request, inventory_id: str):
 @router.post("/inventory/{inventory_id}/archive")
 async def archive(request: Request, inventory_id: str):
     fields = await post_fields(request)
+    if (earlier := submitted_forms.earlier(fields)) is not None:
+        return earlier
     store = open_store()
     record = find_item(store, inventory_id)
     try:
@@ -440,7 +442,10 @@ async def archive(request: Request, inventory_id: str):
         )
     except CORRECTABLE as exc:
         return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
-    return redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} archived.")
+    return submitted_forms.remember(
+        fields,
+        redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} archived."),
+    )
 
 
 @router.post("/inventory/{inventory_id}/bring-back")

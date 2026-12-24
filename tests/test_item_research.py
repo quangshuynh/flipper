@@ -298,6 +298,18 @@ def test_the_estimate_becomes_the_value_with_its_date_and_confidence(browser, st
     assert 'name="shown"' not in after.text
 
 
+def test_a_double_click_uses_the_estimate_once(browser, store):
+    _add(store)
+    _found(store, "690", "700", "710")
+    page = browser.get(RESEARCH)
+    fields = {"shown": "70000", "form_token": _token(page)}
+
+    first, again = (_press(browser, f"{RESEARCH}/value", **fields) for _ in range(2))
+
+    assert first.headers["location"] == again.headers["location"]
+    assert len(ItemValues(store).history("Q0001")) == 1
+
+
 def test_an_estimate_that_changed_since_the_page_was_opened_is_not_adopted(browser, store):
     _add(store)
     _describe(store)

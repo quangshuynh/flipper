@@ -260,7 +260,7 @@ async def not_listed(request: Request, inventory_id: str):
 @router.post("/inventory/{inventory_id}/listings")
 async def add_listing(request: Request, inventory_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
@@ -277,7 +277,7 @@ async def add_listing(request: Request, inventory_id: str):
     except CORRECTABLE as exc:
         return _refused(request, store, record, "listing", fields, exc)
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(
             f"/inventory/{record.inventory_id}/selling{TOP}",
             message=f"Listing on {listing.label} added as {listing.listing_id}.",
@@ -428,7 +428,7 @@ async def reopen_listing(request: Request, inventory_id: str, listing_id: str):
 @router.post("/inventory/{inventory_id}/offers")
 async def add_offer(request: Request, inventory_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
@@ -446,7 +446,7 @@ async def add_offer(request: Request, inventory_id: str):
     except (*CORRECTABLE, ValueError) as exc:
         return _refused(request, store, record, "offer", fields, exc)
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(
             f"/inventory/{record.inventory_id}/offers/{offer.offer_id}{TOP}",
             message=f"Offer {offer.offer_id} added.",
@@ -596,7 +596,7 @@ async def reopen_offer(request: Request, inventory_id: str, offer_id: str):
 @router.post("/inventory/{inventory_id}/sale")
 async def record_sale(request: Request, inventory_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
@@ -617,5 +617,5 @@ async def record_sale(request: Request, inventory_id: str):
         places = " and ".join(one.label for one in left)
         message += f" The item is still listed on {places}. End it there before somebody buys it."
     return submitted_forms.remember(
-        fields.get("form_token", ""), redirect(f"/sales/{sale.sale_id}{TOP}", message=message)
+        fields, redirect(f"/sales/{sale.sale_id}{TOP}", message=message)
     )

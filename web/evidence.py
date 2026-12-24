@@ -214,7 +214,7 @@ async def add_price(
     request: Request, store: InventoryStore, subject: Subject, show: Show
 ) -> Response:
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     try:
         # The form has no field for a currency. Its labels name the one that counts here.
@@ -223,7 +223,7 @@ async def add_price(
     except CORRECTABLE as exc:
         return show(price=fields, error_message=explain(exc), status_code=400)
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(f"{subject.page}#add", added=record.comparable_id),
     )
 

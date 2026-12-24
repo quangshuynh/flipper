@@ -203,7 +203,7 @@ def _after_costs(store: InventoryStore, sale_id: str, message: str):
 @router.post("/sales/{sale_id}/costs")
 async def save_selling_costs(request: Request, sale_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     sale = _find(store, sale_id)
@@ -220,7 +220,7 @@ async def save_selling_costs(request: Request, sale_id: str):
             status_code=400,
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         _after_costs(store, sale.sale_id, "Selling costs saved."),
     )
 
@@ -229,7 +229,7 @@ async def save_selling_costs(request: Request, sale_id: str):
 async def sale_accounting_update(request: Request, sale_id: str):
     """Add an amount to one kind of selling cost, or confirm or reopen it."""
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     sale = _find(store, sale_id)
@@ -274,9 +274,7 @@ async def sale_accounting_update(request: Request, sale_id: str):
             error_message=explain(exc),
             status_code=400,
         )
-    return submitted_forms.remember(
-        fields.get("form_token", ""), _after_costs(store, sale.sale_id, messages[action])
-    )
+    return submitted_forms.remember(fields, _after_costs(store, sale.sale_id, messages[action]))
 
 
 @router.post("/sales/{sale_id}/costs/{cost_id}/remove")
@@ -386,7 +384,7 @@ def return_form(request: Request, sale_id: str):
 @router.post("/sales/{sale_id}/return")
 async def record_return(request: Request, sale_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     sale = _find(store, sale_id)
@@ -398,7 +396,7 @@ async def record_return(request: Request, sale_id: str):
             request, store, sale, fields, error_message=explain(exc), status_code=400
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(
             f"/sales/{sale.sale_id}",
             message=f"Return {record.return_id} recorded. {_where_it_is(store, sale)}",

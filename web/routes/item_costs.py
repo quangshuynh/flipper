@@ -121,7 +121,7 @@ async def save_purchase_costs(request: Request, inventory_id: str):
 @router.post("/inventory/{inventory_id}/expenses")
 async def add_expense(request: Request, inventory_id: str):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
@@ -138,7 +138,7 @@ async def add_expense(request: Request, inventory_id: str):
             request, store, record, expense=fields, error_message=explain(exc), status_code=400
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""),
+        fields,
         redirect(
             f"/inventory/{record.inventory_id}/costs#content",
             message=f"{expense.label} added as {expense.expense_id}.",

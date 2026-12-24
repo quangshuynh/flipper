@@ -26,7 +26,7 @@
 {% if any_price %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">What similar ones sold for</h2>
 {{ e.estimate_text(estimate, confidence) }}
 {% if chart %}{{ e.drawing(chart) }}{% endif %}
-{% if in_stock and estimate.value_cents is not none %}{% if is_current %}<p class="muted">This is the value you use.</p>{% else %}<form method="post" action="{{ prices_page }}/value"><input type="hidden" name="shown" value="{{ estimate.value_cents }}"><button type="submit">Use {{ estimate.value_cents|cents }} as its value</button></form>{% endif %}{% endif %}
+{% if in_stock and estimate.value_cents is not none %}{% if is_current %}<p class="muted">This is the value you use.</p>{% else %}<form method="post" action="{{ prices_page }}/value">{{ f.token() }}<input type="hidden" name="shown" value="{{ estimate.value_cents }}"><button type="submit">Use {{ estimate.value_cents|cents }} as its value</button></form>{% endif %}{% endif %}
 </section>
 <section class="panel" id="found" aria-labelledby="found-title"><h2 id="found-title">Prices you found</h2>{{ e.price_list(sold, asking, left_out, prices_page, in_stock) }}</section>{% endif %}
 {% if in_stock %}

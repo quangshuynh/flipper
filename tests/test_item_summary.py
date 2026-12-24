@@ -377,20 +377,25 @@ def test_another_unit_shares_the_product_and_nothing_about_its_own_state():
 
 def test_a_submitted_form_leads_to_the_same_page_and_is_forgotten_in_time():
     forms = SubmittedForms()
-    token = forms.new_token()
-    assert forms.earlier(token) is None
-    assert forms.earlier("") is None
+    sent = {"form_token": forms.new_token(), "amount": "10", "note": ""}
+    assert forms.earlier(sent) is None
 
-    answer = forms.remember(token, redirect("/inventory/Q0001/costs#added", message="Saved."))
+    answer = forms.remember(sent, redirect("/inventory/Q0001/costs#added", message="Saved."))
     assert answer.headers["location"] == "/inventory/Q0001/costs?message=Saved.#added"
-    again = forms.earlier(token)
+    again = forms.earlier(dict(reversed(sent.items())))
     assert (again.status_code, again.headers["location"]) == (303, answer.headers["location"])
+    for changed in ({"amount": "25"}, {"note": "10"}, {"form_token": forms.new_token()}):
+        assert forms.earlier(sent | changed) is None
 
-    forms.remember("", answer)
-    assert forms.earlier("") is None, "a form without a token is never taken for another one"
+    del sent["form_token"]
+    forms.remember(sent, answer)
+    assert forms.earlier(sent) is None, "a form without a token is never taken for another one"
+    sent["form_token"] = forms.new_token()
+    forms.remember(sent, answer)
     for _ in range(SubmittedForms.LIMIT):
-        forms.remember(forms.new_token(), answer)
-    assert forms.earlier(token) is None
+        assert forms.earlier(sent) is not None
+        forms.remember({"form_token": forms.new_token()}, answer)
+    assert forms.earlier(sent) is None
 
 
 def test_the_cost_of_an_item_includes_what_was_added_to_it(store):

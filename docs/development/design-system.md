@@ -105,8 +105,9 @@ they work without a script:
   `web/context.py` do this. `unbroken` keeps an amount or a date on one line.
 - An accepted form redirects to `#content`, so the confirmation is the first thing on the screen. A
   refused one comes back with what was typed, and says what is wrong and how to correct it.
-- A form that creates something carries a one-time `form_token()`. Sending it twice creates one
-  record.
+- A form that creates something carries a one-time `form_token()`. Sending the same values twice
+  creates one record. Other values are a new entry, because browsers bring back a page with its form
+  filled in.
 
 ## Accessibility and responsiveness
 

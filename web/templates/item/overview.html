@@ -62,7 +62,7 @@
 </section>{% endif %}
 
 {% if in_stock %}<details class="panel put-away"><summary>Take it out of stock without selling it</summary>
-<form class="form" method="post" action="{{ page }}/archive"><p class="muted">For something you keep, give away, or lose. Its costs and history stay, and you can bring it back.</p>
+<form class="form" method="post" action="{{ page }}/archive">{{ f.token() }}<p class="muted">For something you keep, give away, or lose. Its costs and history stay, and you can bring it back.</p>
 <div class="field-row">{{ f.choice('archive', 'reason', 'What happened', archive_reasons.items(), blank='Choose a reason', required=true, hint='Thrown away and lost count as a loss of what the item cost. The other reasons do not.') }}{{ f.field('archive', 'note', 'Note', maxlength=500, optional=true) }}</div>
 <div class="form-actions"><button class="button secondary" type="submit">Archive item</button></div></form></details>
 {% elif record.status == 'archived' %}<section class="panel" aria-labelledby="archived-title"><div class="panel-head"><div><h2 id="archived-title">{{ archive_reason }}</h2>{% if record.archive_note %}<p>{{ record.archive_note }}</p>{% endif %}</div><form method="post" action="{{ page }}/bring-back"><button class="button secondary" type="submit">Bring back to stock</button></form></div></section>{% endif %}

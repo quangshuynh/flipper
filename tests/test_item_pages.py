@@ -111,6 +111,26 @@ def test_a_double_click_adds_one_item(browser, store):
     assert "/inventory/Q0002/" in browser.post("/inventory/new", data=fields).headers["location"]
 
 
+def test_what_is_entered_after_going_back_is_recorded_too(browser, store):
+    """Browsers bring back a page with its form filled in, and with its token."""
+    first = {"title": "Ryzen 7 7700X", "form_token": _token(browser.get("/inventory/new"))}
+    browser.post("/inventory/new", data=first)
+    second = browser.post("/inventory/new", data=first | {"title": "Ryzen 9 9950X"})
+    assert "/inventory/Q0002/" in second.headers["location"]
+    assert [item.title for item in store.list()] == ["Ryzen 7 7700X", "Ryzen 9 9950X"]
+
+    costs = "/inventory/Q0001/costs"
+    repair = {
+        "category": "repair",
+        "incurred_on": "2026-12-03",
+        "form_token": _token(browser.get(costs)),
+    }
+    for amount, number in (("10", "E000001"), ("25", "E000002"), ("25", "E000002")):
+        added = browser.post("/inventory/Q0001/expenses", data=repair | {"amount": amount})
+        assert f"added+as+{number}." in added.headers["location"]
+    assert sorted(cost.amount_cents for cost in CostLedger(store).list_expenses()) == [1000, 2500]
+
+
 @pytest.mark.parametrize(
     ("fields", "problem"),
     [
@@ -407,8 +427,12 @@ def test_putting_an_item_away_and_bringing_it_back(browser, store):
     assert store.get("Q0001").status == "acquired"
 
     fields = {"reason": "disposed", "note": "No longer detected"}
-    away = _follow(browser, browser.post("/inventory/Q0001/archive", data=fields))
+    fields["form_token"] = _token(browser.get("/inventory/Q0001"))
+    away, again = (browser.post("/inventory/Q0001/archive", data=fields) for _ in range(2))
+    assert away.headers["location"] == again.headers["location"]
+    away = _follow(browser, away)
     assert "Q0001 archived." in away.text
+    assert _text(browser.get("/inventory/Q0001/history")).count("Archived") == 1
     assert "You lost USD 40.00 What it had cost" in _text(away)
     assert "Take it out of stock without selling it" not in away.text
 

@@ -62,7 +62,7 @@ def fees_page(request: Request):
 @router.post("/settings/fees")
 async def add_profile(request: Request):
     fields = await post_fields(request)
-    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+    if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     try:
         store = open_store()
@@ -72,7 +72,7 @@ async def add_profile(request: Request):
             request, fields=fields, is_new=True, error_message=explain(exc), status_code=400
         )
     return submitted_forms.remember(
-        fields.get("form_token", ""), redirect("/settings/fees", message=f"{profile.name} added.")
+        fields, redirect("/settings/fees", message=f"{profile.name} added.")
     )
 
 
