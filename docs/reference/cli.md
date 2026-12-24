@@ -178,8 +178,8 @@ python main.py inventory value Q0001
 `inventory set-costs` corrects the price, the tax, and the shipping you paid. Its option `--all-in`
 says that the price is everything. `inventory expense void` stops counting a cost without erasing
 it. A trip needs its fuel and its other expenses: enter 0 where there was none, because a sale stays
-provisional while one of them is unknown. A value is an estimate with a date, and the earlier ones
-are kept.
+provisional while one of them is unknown. A value is an estimate with a date. The one with the
+latest date counts, and the others are kept.
 
 `inventory travel`, `inventory value`, and `inventory price` show what is recorded when you give no
 options. The word `unknown` clears an amount again in `inventory travel`, `inventory set-costs`, and

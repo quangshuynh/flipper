@@ -3,15 +3,15 @@
 An item can be estimated more than once before it is sold. What was expected when it was bought
 counts first, because that is what the money was spent on: the analysis saved with the purchase,
 or the plan of the possible purchase that the item was. Without either, the last value noted on its
-Research tab counts. None of them counts when it was made after the day of the sale, because then it
-knew the answer already.
+Research tab counts. None of them counts when it was made after the sale, because then it knew the
+answer already.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from statistics import median
@@ -79,7 +79,7 @@ def compare_with_estimates(
         if sale is not None:
             sold_on = utc_date(sale.sale.sold_at)
             known = [estimate for estimate in known if estimate.made_on <= sold_on]
-            known += _noted_before(sold_on, values.get(item.internal_id, ()))
+            known += _noted_before(sale.sale, values.get(item.internal_id, ()))
         if known:
             rows.append(_row(item, known, sale))
     return tuple(rows)
@@ -114,12 +114,27 @@ def _plans(store: InventoryStore) -> dict[str, SaleEstimate]:
     }
 
 
-def _noted_before(sold_on: date, values: Iterable[ValueRecord]) -> list[SaleEstimate]:
-    last = next((value for value in values if value.valued_on <= sold_on), None)
+def _noted_before(sale: SaleRecord, values: Iterable[ValueRecord]) -> list[SaleEstimate]:
+    last = next((value for value in values if _was_entered_before(sale, value)), None)
     if last is None:
         return []
     amount = _dollars(last.value_cents)
     return [SaleEstimate(EstimateSource.RESEARCH, amount, "USD", last.valued_on, last.label)]
+
+
+def _was_entered_before(sale: SaleRecord, value: ValueRecord) -> bool:
+    """The day that a value carries proves nothing, because any day can be entered at any time."""
+    entered = _moment(value.created_at)
+    if not sale.is_manual:
+        return entered <= _moment(sale.sold_at)
+    # Such a sale has no time, only a day on the calendar of the owner, whose evening can be the
+    # next day in UTC already.
+    is_in_time = entered.astimezone().date() <= utc_date(sale.sold_at)
+    return is_in_time and entered <= _moment(sale.imported_at)
+
+
+def _moment(value: str) -> datetime:
+    return datetime.fromisoformat(value)
 
 
 def _dollars(cents: int) -> Decimal:

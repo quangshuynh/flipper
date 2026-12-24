@@ -71,7 +71,8 @@ def books(tmp_path_factory):
         sold_at=datetime(2026, 11, 6, tzinfo=timezone.utc),
     )
     archive_item(store, "Q0007", reason="lost")
-    # Q0008: listed twice, with a price change and an offer. Q0009: valued twice.
+    # Q0008: listed twice, with a price change and an offer. Q0009: valued twice, and the value
+    # for the earlier day was entered last.
     listings = MarketplaceListings(store)
     first = listings.start("Q0008", platform="ebay", asking_price="99", listed_on="2026-11-01")
     listings.reprice(first.listing_id, "95", effective_on="2026-11-08")
@@ -79,8 +80,8 @@ def books(tmp_path_factory):
     Offers(store).receive("Q0008", amount="80", received_on="2026-11-09", platform="facebook")
     add_item(store, NewItem("Example part 9"))
     values = ItemValues(store)
-    values.set_own("Q0009", value="75.10", valued_on="2026-11-01")
     values.set_own("Q0009", value="70.05", valued_on="2026-12-01")
+    values.set_own("Q0009", value="75.10", valued_on="2026-11-01")
     values.set_own("Q0008", value="88", valued_on="2026-12-01")
     Prospects(store).create(
         {

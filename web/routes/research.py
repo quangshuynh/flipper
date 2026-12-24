@@ -17,7 +17,7 @@ from marketplace.pricing import ItemPricing
 from reports.portfolio import STALE_VALUE_DAYS
 from research.comparable_import import template_csv
 from research.evidence import Comparables
-from research.values import FROM_COMPARABLES, ItemValues
+from research.values import FROM_COMPARABLES, ItemValues, ValueRecord
 from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
 from web.edits import EditForm
@@ -201,6 +201,18 @@ async def remove_price(request: Request, inventory_id: str, comparable_id: str):
     return await evidence.remove_price(request, store, subject, comparable_id)
 
 
+def _recorded(values: ItemValues, value: ValueRecord) -> str:
+    """Say what became of a value, which only counts now if there is none for a later day."""
+    current = values.current(value.inventory_id)
+    amount = format_money(value.value_cents)
+    if current is None or current == value:
+        return f"{amount} is now its value."
+    return (
+        f"{amount} is kept under the earlier values. Its value is still "
+        f"{format_money(current.value_cents)}, of {current.valued_on}."
+    )
+
+
 @router.post("/inventory/{inventory_id}/research/value")
 async def adopt_estimate(request: Request, inventory_id: str):
     """Keep the estimate as the item's value, but only the one that was on the page."""
@@ -219,12 +231,11 @@ async def adopt_estimate(request: Request, inventory_id: str):
                 "the sold prices have changed since you opened the page, so look at the new "
                 "estimate first"
             )
-        value = ItemValues(store).adopt(record.inventory_id, estimate, valued_on=local_today())
+        values = ItemValues(store)
+        value = values.adopt(record.inventory_id, estimate, valued_on=local_today())
     except CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
-    return submitted_forms.remember(
-        fields, redirect(page, message=f"{format_money(value.value_cents)} is now its value.")
-    )
+    return submitted_forms.remember(fields, redirect(page, message=_recorded(values, value)))
 
 
 @router.post("/inventory/{inventory_id}/research/own-value")
@@ -234,8 +245,9 @@ async def set_own_value(request: Request, inventory_id: str):
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
+    values = ItemValues(store)
     try:
-        value = ItemValues(store).set_own(
+        value = values.set_own(
             record.inventory_id,
             value=fields.get("value", ""),
             low=fields.get("low", ""),
@@ -247,10 +259,5 @@ async def set_own_value(request: Request, inventory_id: str):
         return _show(
             request, store, record, own=fields, error_message=explain(exc), status_code=400
         )
-    return submitted_forms.remember(
-        fields,
-        redirect(
-            f"/inventory/{record.inventory_id}/research",
-            message=f"{format_money(value.value_cents)} is now its value.",
-        ),
-    )
+    page = f"/inventory/{record.inventory_id}/research"
+    return submitted_forms.remember(fields, redirect(page, message=_recorded(values, value)))

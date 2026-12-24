@@ -586,6 +586,10 @@ def _value(store: InventoryStore, args: argparse.Namespace) -> None:
         raise InventoryValidationError("--note needs a value, from --set or --from-comparables")
     else:
         _print_values(record, values.history(record.inventory_id))
+        return
+    current = values.current(record.inventory_id)
+    if current is not None and current != value:  # there is one for a later day
+        print(f"Current value: {value_line(current)}")
 
 
 def _print_values(record: InventoryRecord, values: list[ValueRecord]) -> None:

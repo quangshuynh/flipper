@@ -4,8 +4,9 @@ A value gets here in one of two ways, and the record always says which. It is ad
 estimate, together with the sold prices behind it, or it is the owner's own judgement, which claims
 no evidence at all. Neither is money received: what an item really brought in is its sale.
 
-Nothing here is ever edited or removed. A new opinion is a new row, the latest row is the current
-value, and the earlier ones stay readable next to what the item finally sold for.
+Nothing here is ever edited or removed. A new opinion is a new row with the day that it is for. The
+latest day gives the current value, and the earlier ones stay readable next to what the item finally
+sold for.
 """
 
 from __future__ import annotations
@@ -68,6 +69,8 @@ class ValueRecord:
 _VALUE_SELECT = """SELECT market_values.*, inventory_items.inventory_id
     FROM market_values
     JOIN inventory_items ON inventory_items.internal_id = market_values.inventory_internal_id"""
+# A value can be entered late, for example from paper. For the same day, the last entry counts.
+_NEWEST_FIRST = "ORDER BY market_values.valued_on DESC, market_values.internal_id DESC"
 
 
 def _value(row: sqlite3.Row) -> ValueRecord:
@@ -87,13 +90,12 @@ def _value(row: sqlite3.Row) -> ValueRecord:
     )
 
 
-def _latest(connection: sqlite3.Connection, inventory_internal_id: int) -> ValueRecord | None:
-    row = connection.execute(
-        f"{_VALUE_SELECT} WHERE market_values.inventory_internal_id = ? "
-        "ORDER BY market_values.internal_id DESC LIMIT 1",
+def _history(connection: sqlite3.Connection, inventory_internal_id: int) -> list[ValueRecord]:
+    rows = connection.execute(
+        f"{_VALUE_SELECT} WHERE market_values.inventory_internal_id = ? {_NEWEST_FIRST}",
         (inventory_internal_id,),
-    ).fetchone()
-    return None if row is None else _value(row)
+    ).fetchall()
+    return [_value(row) for row in rows]
 
 
 def _evidence(estimate: MarketEstimate, records: list[ComparableRecord]) -> dict[str, object]:
@@ -169,8 +171,8 @@ class ItemValues:
                 evidence=_evidence(estimate, records),
                 note=text,
                 valued_on=day,
-                summary=(
-                    f"Value estimated at {format_money(estimate.value_cents)} from {sales} sold "
+                how=(
+                    f"estimated at {format_money(estimate.value_cents)} from {sales} sold "
                     f"{'price' if sales == 1 else 'prices'}, {estimate.confidence} confidence"
                 ),
             )
@@ -206,32 +208,24 @@ class ItemValues:
                 evidence={},
                 note=text,
                 valued_on=day,
-                summary=f"Value set to {format_money(value_cents)} by your own judgement",
+                how=f"set to {format_money(value_cents)} by your own judgement",
             )
 
     def current(self, inventory_id: str) -> ValueRecord | None:
-        """Return the latest value, or ``None`` while nobody has given one."""
-        with self._store.reading() as connection:
-            item = self._store.item_row(connection, inventory_id)
-            return _latest(connection, item["internal_id"])
+        """Return the value of the latest day, or ``None`` while nobody has given one."""
+        values = self.history(inventory_id)
+        return values[0] if values else None
 
     def history(self, inventory_id: str) -> list[ValueRecord]:
-        """Return every value an item was given, newest first."""
+        """Return every value an item was given, the one of the latest day first."""
         with self._store.reading() as connection:
             item = self._store.item_row(connection, inventory_id)
-            rows = connection.execute(
-                f"{_VALUE_SELECT} WHERE market_values.inventory_internal_id = ? "
-                "ORDER BY market_values.internal_id DESC",
-                (item["internal_id"],),
-            ).fetchall()
-        return [_value(row) for row in rows]
+            return _history(connection, item["internal_id"])
 
     def by_item(self) -> dict[int, list[ValueRecord]]:
-        """Return every value of every item, newest first, by the item's internal id."""
+        """Return the history of every item that has a value, by the item's internal id."""
         with self._store.reading() as connection:
-            rows = connection.execute(
-                f"{_VALUE_SELECT} ORDER BY market_values.internal_id DESC"
-            ).fetchall()
+            rows = connection.execute(f"{_VALUE_SELECT} {_NEWEST_FIRST}").fetchall()
         found: dict[int, list[ValueRecord]] = defaultdict(list)
         for row in rows:
             found[row["inventory_internal_id"]].append(_value(row))
@@ -239,13 +233,7 @@ class ItemValues:
 
     def current_by_item(self) -> dict[int, ValueRecord]:
         """Return the current value of every item that has one, by the item's internal id."""
-        with self._store.reading() as connection:
-            rows = connection.execute(
-                f"""{_VALUE_SELECT} WHERE market_values.internal_id IN (
-                    SELECT MAX(internal_id) FROM market_values GROUP BY inventory_internal_id
-                )"""
-            ).fetchall()
-        return {row["inventory_internal_id"]: _value(row) for row in rows}
+        return {item: values[0] for item, values in self.by_item().items()}
 
     def _day_and_note(self, valued_on: str | date, note: str) -> tuple[date, str]:
         day = parse_day(valued_on, "value date", now=self._store.now())
@@ -265,11 +253,11 @@ class ItemValues:
         evidence: Mapping[str, object],
         note: str,
         valued_on: date,
-        summary: str,
+        how: str,
     ) -> ValueRecord:
-        previous = _latest(connection, item["internal_id"])
+        previous = next(iter(_history(connection, item["internal_id"])), None)
         at = self._store.now()
-        connection.execute(
+        added = connection.execute(
             """INSERT INTO market_values (
                 inventory_internal_id, value_cents, range_low_cents, range_high_cents, basis,
                 confidence, evidence_json, note, valued_on, created_at
@@ -287,17 +275,18 @@ class ItemValues:
                 at,
             ),
         )
+        values = _history(connection, item["internal_id"])
+        recorded = next(value for value in values if value.internal_id == added.lastrowid)
+        # A value for an earlier day changes nothing about what the item is worth now.
+        is_current = recorded == values[0]
+        before = {"value_cents": previous.value_cents, "basis": previous.basis} if previous else {}
+        after = {"value_cents": value_cents, "basis": basis}
         record_event(
             connection,
             item["internal_id"],
             at=at,
             kind="value_recorded",
-            summary=summary,
-            changes=changed_fields(
-                {"value_cents": previous.value_cents, "basis": previous.basis} if previous else {},
-                {"value_cents": value_cents, "basis": basis},
-            ),
+            summary=f"Value {how}" if is_current else f"Value on {valued_on} {how}",
+            changes=changed_fields(before, after) if is_current else {},
         )
-        recorded = _latest(connection, item["internal_id"])
-        assert recorded is not None
         return recorded

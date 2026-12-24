@@ -100,10 +100,11 @@ A value is what a buyer pays in all, with shipping, because the prices that you 
 too. The [Pricing tab](pricing-and-fees.md) takes the shipping off again to compare it with your
 asking price.
 
-A value is never edited. A new one is a new entry with its own day, and the old ones stay under
-**Earlier values**. After 90 days a value counts as old, and the dashboard asks you to check it.
+A value is never edited. A new one is a new entry with its own day, and the others stay under
+**Earlier values**. The one with the latest day counts, so a value from your old notes can be added
+at any time. After 90 days a value counts as old, and the dashboard asks you to check it.
 
 **More than it cost** compares the value with what the item cost you, before selling costs. Nobody
 has paid that difference yet. The [Pricing tab](pricing-and-fees.md) says what would be left after
-fees and shipping. When the item is sold, Flipper compares the last value from before the sale with
-what the buyer paid.
+fees and shipping. When the item is sold, Flipper compares what the buyer paid with the last value
+that you had entered before the sale.

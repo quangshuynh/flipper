@@ -64,8 +64,9 @@ more than one estimate, and the first of these that exists counts:
 2. The expected selling price of the possible purchase that the item was.
 3. The last value that you noted on its **Research** tab.
 
-An estimate from the day of the sale still counts. One from a later day knew the answer already, so
-it does not, whichever of the three it is.
+An estimate from the day of the sale still counts. One that was made after the sale knew the answer
+already, so it does not, whichever of the three it is. For a value, the moment you entered it
+decides, whatever day it carries.
 
 Only an estimate in the currency of the sale can be compared, because nothing is ever converted. A
 sale that came back is left out. Open the list below the numbers to see every sale beside its

@@ -27,10 +27,11 @@ from web.app import app
 def store(tmp_path, monkeypatch):
     path = tmp_path / "estimates.db"
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(path))
-    today = ["2026-12-22"]
-    clock = lambda: datetime.fromisoformat(f"{today[0]}T12:00:00+00:00")  # noqa: E731
-    store = InventoryStore(path, clock=clock)
-    store.set_day = lambda day: today.__setitem__(0, day)
+    now = []
+    store = InventoryStore(path, clock=lambda: now[-1])
+    store.set_clock = now.append
+    store.set_day = lambda day: now.append(datetime.fromisoformat(f"{day}T12:00:00+00:00"))
+    store.set_day("2026-12-22")
     return store
 
 
@@ -39,8 +40,11 @@ def browser(store):
     return local_client(app)
 
 
-def _note(store, item, value, day):
+def _note(store, item, value, day, *, entered=None, at="12:00"):
+    """Note a value on the day that it is for, or on another one. The owner's clock says when."""
+    store.set_clock(datetime.fromisoformat(f"{entered or day}T{at}").astimezone())
     ItemValues(store).set_own(item, value=value, valued_on=day)
+    store.set_day("2026-12-22")
 
 
 def _bought(store, expected, *, on="2026-10-01", **fields):
@@ -94,6 +98,51 @@ def test_a_value_noted_after_the_sale_knew_the_answer_already(store):
     _note(store, item, "680", "2026-11-22")
     report = valuation_accuracy_report(store)
     assert (report.rows, report.comparable_count) == ((), 0)
+
+
+@pytest.mark.parametrize("day", ["2026-11-20", "2026-11-21"])
+def test_a_value_entered_after_the_sale_is_no_forecast_whatever_day_it_carries(store, day):
+    item = add(store, "RTX 4080", "500")
+    _note(store, item, "640", "2026-11-01")
+    _note(store, item, "680", day, entered="2026-11-22")
+    sell(store, item, "2026-11-21", 68000)
+    assert _only(store).estimate.amount == Decimal("640")
+
+
+def test_the_day_of_a_sale_ends_at_midnight_where_the_owner_is(store):
+    # By then it is another day in UTC already, or still, unless the owner lives there.
+    item = add(store, "RTX 4080", "500")
+    _note(store, item, "700", "2026-11-21", at="23:30")
+    _note(store, item, "680", "2026-11-21", entered="2026-11-22", at="00:30")
+    sell(store, item, "2026-11-21", 68000)
+    assert _only(store).estimate.amount == Decimal("700")
+
+
+def test_a_value_entered_when_the_sale_was_recorded_already_is_no_forecast(store):
+    item = add(store, "RTX 4080", "500")
+    _note(store, item, "700", "2026-11-21", at="10:00")
+    store.set_clock(datetime.fromisoformat("2026-11-21T14:00").astimezone())
+    sell(store, item, "2026-11-21", 68000)
+    _note(store, item, "680", "2026-11-21", at="15:00")
+    assert _only(store).estimate.amount == Decimal("700")
+
+
+def test_an_order_from_ebay_says_to_the_minute_when_it_was_sold(store):
+    item = add(store, "RTX 4080", "500")
+    _note(store, item, "700", "2026-11-21", at="09:59")
+    _note(store, item, "680", "2026-11-21", at="10:01")
+    store.import_sale(
+        inventory_id=item,
+        marketplace="eBay",
+        external_order_id="1",
+        external_line_item_id="1",
+        marketplace_sku=item,
+        quantity=1,
+        gross_amount=Decimal("680"),
+        currency="USD",
+        sold_at=datetime.fromisoformat("2026-11-21T10:00").astimezone(),
+    )
+    assert _only(store).estimate.amount == Decimal("700")
 
 
 def test_what_was_expected_when_it_was_bought_counts_first(store):
@@ -254,6 +303,7 @@ def test_an_estimate_from_sold_prices_is_called_one(store):
     comparables = Comparables(store)
     for price in ("690", "700", "710"):
         comparables.add(item, sold(price, event_date="2026-11-10", observed_date="2026-11-15"))
+    store.set_day("2026-11-20")
     estimate = comparables.estimate(item, condition=None, today=date(2026, 11, 20))
     ItemValues(store).adopt(item, estimate, valued_on="2026-11-20")
     sell(store, item, "2026-11-21", 68000)

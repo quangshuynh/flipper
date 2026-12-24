@@ -347,6 +347,19 @@ def test_a_value_is_dated_and_the_earlier_ones_stay(item):
     ]
 
 
+def test_a_value_for_an_earlier_day_is_not_the_current_one(item):
+    item("inventory value Q0001 --set 250")
+    assert item("inventory value Q0001 --set 90 --date 2026-12-01") == (
+        "Recorded for Q0001: USD 90.00 | 2026-12-01 | Your own judgement\n"
+        f"Current value: USD 250.00 | {TODAY} | Your own judgement\n"
+    )
+    assert item("inventory value Q0001") == (
+        "Q0001: RTX 3070\n"
+        f"Current value: USD 250.00 | {TODAY} | Your own judgement\n"
+        "Earlier value: USD 90.00 | 2026-12-01 | Your own judgement\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [

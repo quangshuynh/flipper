@@ -362,6 +362,21 @@ def test_unknown_purchase_costs_are_named_beside_the_difference(browser, store):
     assert "It cost you at least USD 165.00" in page.text
 
 
+def test_a_value_for_an_earlier_day_joins_the_earlier_ones(browser, store):
+    _add(store, paid="560")
+    ItemValues(store).set_own("Q0001", value="700", valued_on=TODAY.isoformat())
+    before = (TODAY - timedelta(days=30)).isoformat()
+
+    page = _follow(browser, _press(browser, f"{RESEARCH}/own-value", value="610", valued_on=before))
+
+    assert (
+        f"USD 610.00 is kept under the earlier values. Its value is still USD 700.00, of {TODAY}."
+        in _text(page)
+    )
+    assert f"As of {TODAY} USD 700.00 More than it cost USD 140.00" in _receipt(page)
+    assert f"Earlier values {before} Your own judgement USD 610.00" in _text(page)
+
+
 def test_a_wrong_own_value_is_explained_and_kept_in_the_form(browser, store):
     _add(store)
 

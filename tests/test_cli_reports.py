@@ -108,7 +108,9 @@ def test_a_loss_is_a_loss_in_the_summary(fan):
 
 
 def test_money_in_another_currency_is_never_added_to_dollars(fan):
+    fan.set_clock("2026-12-10T15:00:00Z")
     fan("inventory value Q0001 --set 30 --date 2026-12-10")
+    fan.set_clock(f"{TODAY}T15:00:00Z")
     fan.store.import_sale(
         inventory_id="Q0001",
         marketplace="eBay",

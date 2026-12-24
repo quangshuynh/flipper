@@ -7,10 +7,11 @@ pays in all, shipping included. Where it stands for a selling price, the shippin
 planned to pay is taken off first.
 
 A sale is compared with one estimate from before it: the baseline, or else the expected selling
-price of the possible purchase that the item was, or else the last value noted on or before the day
-of the sale. Both must be in the same currency. The resale error is what the buyer paid minus the
-estimate. Profit-estimate error is withheld because estimated gross profit and incomplete recorded
-profit are not equivalent facts.
+price of the possible purchase that the item was, or else the last value that was entered before the
+sale. A value that is entered afterwards is no forecast, even if it carries an earlier day. Both
+must be in the same currency. The resale error is what the buyer paid minus the estimate.
+Profit-estimate error is withheld because estimated gross profit and incomplete recorded profit are
+not equivalent facts.
 
 Acquisition cost is stored as integer USD cents. Marketplace values use exact decimal/scaled amounts
 with explicit currency. Flipper does not convert currencies. Asking price, estimated resale, gross

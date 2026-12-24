@@ -899,12 +899,12 @@ def test_the_owners_judgement_is_never_shown_as_an_estimate(store, comparables, 
     estimate = comparables.estimate("Q0001", condition="used_tested", today=TODAY)
     adopted = values.adopt("Q0001", estimate, valued_on=TODAY)
     own = values.set_own(
-        "q0001", value="$280", valued_on="2026-12-15", low="250", high="300", note="Noisy"
+        "q0001", value="$280", valued_on=TODAY, low="250", high="300", note="Noisy"
     )
     assert (own.value_cents, own.range_low_cents, own.range_high_cents) == (280_00, 250_00, 300_00)
     assert (own.basis, own.label) == ("own_judgement", "Your own judgement")
     assert (own.confidence, own.evidence, own.note) == (Confidence.NONE, {}, "Noisy")
-    # The row recorded last is current, although it is dated a week earlier.
+    # Of two values for the same day, the one that was entered last is current.
     assert values.current("Q0001") == own
     assert values.history("Q0001") == [own, adopted]
     estimated, judged = events(store)[-2:]
@@ -915,6 +915,21 @@ def test_the_owners_judgement_is_never_shown_as_an_estimate(store, comparables, 
         "value_cents": (300_00, 280_00),
         "basis": ("comparables", "own_judgement"),
     }
+
+
+def test_a_value_for_an_earlier_day_does_not_replace_a_later_one(store, values):
+    item = add_item(store)
+    december = values.set_own("Q0001", value="300", valued_on="2026-12-20")
+    june = values.set_own("Q0001", value="90", valued_on="2026-06-01", note="Copied from paper")
+    # What was entered comes back, although it is not what the item is worth now.
+    assert (june.value_cents, june.valued_on) == (90_00, date(2026, 6, 1))
+    assert values.current("Q0001") == december
+    assert values.current_by_item() == {item.internal_id: december}
+    assert values.history("Q0001") == values.by_item()[item.internal_id] == [december, june]
+    # The history of the item does not claim that its value fell.
+    recorded = events(store)[-1]
+    assert recorded.summary == "Value on 2026-06-01 set to USD 90.00 by your own judgement"
+    assert recorded.changes == {}
 
 
 @pytest.mark.parametrize(
