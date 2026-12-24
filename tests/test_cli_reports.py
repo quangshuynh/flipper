@@ -142,6 +142,15 @@ def test_money_in_another_currency_is_never_added_to_dollars(fan):
         "Comparable sales: 0\n"
         "Average absolute resale error: unknown\n"
     ) in fan("reports valuation")
+    assert "2026-12 | 1 sold | revenue: EUR 1,210.00 | profit: unknown (1 sale)\n" in fan(
+        "reports monthly"
+    )
+    fan('inventory add --title "Second fan" --cost 10 --acquired-at 2026-12-01')
+    known = "--buyer-shipping 0 --fees 0 --shipping-cost 0 --nothing-else"
+    fan(f"sales record Q0002 --marketplace local --price 30 --date 2026-12-10 {known}")
+    months = fan("reports monthly")
+    assert "2026-12 | 2 sold | revenue: USD 30.00 and EUR 1,210.00 | realized profit: " in months
+    assert "All time | 2 sold | revenue: USD 30.00 and EUR 1,210.00 | realized profit: " in months
 
 
 def test_every_sale_is_listed_with_what_it_earned(busy):

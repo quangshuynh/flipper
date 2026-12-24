@@ -10,7 +10,7 @@ import argparse
 import os
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -44,6 +44,7 @@ from reports.portfolio import (
     SetAside,
     StockValue,
     load_portfolio,
+    paid_by_period,
     period_result,
     stock_value,
 )
@@ -426,9 +427,11 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
         print("No sales and no write-offs recorded.")
         _print_set_aside(portfolio.set_aside)
         return
+    rows = load_sales_report(store).rows
+    paid = paid_by_period(rows)
     for result in (*portfolio.months, *portfolio.years):
-        print(_month_line(result.month, result))
-    print(_month_line("All time", portfolio.total))
+        print(_month_line(result.month, result, paid.get(result.month, {})))
+    print(_month_line("All time", portfolio.total, paid.get(portfolio.total.month, {})))
     _print_days_until_sold(
         portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
     )
@@ -437,7 +440,7 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
         if portfolio.total.provisional_bound is Bound.OPEN:
             worse += " After a return, fees that come back can also make it better."
         print_wrapped(worse)
-    _print_unknown_refunds(load_sales_report(store).rows)
+    _print_unknown_refunds(rows)
     incomplete = [
         item.inventory_id
         for item in store.list()
@@ -451,7 +454,8 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
     _print_set_aside(portfolio.set_aside)
 
 
-def _month_line(label: str, month: MonthResult) -> str:
+def _month_line(label: str, month: MonthResult, paid: Mapping[str, Decimal]) -> str:
+    revenue = " and ".join(dollars(amount, currency) for currency, amount in paid.items())
     gained = month.written_off_usd < 0
     lost = (
         f"{'gained on refunds' if gained else 'written off'}: {dollars(abs(month.written_off_usd))}"
@@ -459,8 +463,7 @@ def _month_line(label: str, month: MonthResult) -> str:
     return line(
         label,
         f"{month.sold_count} sold",
-        # Zero stands for sales in another currency, which no total here includes.
-        f"revenue: {dollars(month.revenue_usd)}" if month.revenue_usd else "",
+        f"revenue: {revenue}" if revenue else "",
         _part(profit_text(month.realized_usd, Bound.EXACT), month.realized_count),
         _provisional(month),
         _part(f"profit: {UNKNOWN}", month.unavailable_count),

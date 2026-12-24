@@ -8,7 +8,6 @@ of them, and every figure says what it leaves out.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
@@ -21,12 +20,9 @@ from reports.portfolio import (
     Portfolio,
     SetAside,
     StockValue,
+    paid_by_period,
 )
-from reports.service import (
-    HistoricalInsightGroup,
-    SaleReportRow,
-    utc_date,
-)
+from reports.service import HistoricalInsightGroup, SaleReportRow
 from sales.bounds import Bound
 from web.context import limited, money, percent
 from web.item_summary import Figure
@@ -399,19 +395,13 @@ class MonthTable:
 
 def month_table(portfolio: Portfolio, sales: Iterable[SaleReportRow], *, now: str) -> MonthTable:
     """List every month. ``portfolio`` has to hold all of them, not only the latest twelve."""
-    paid: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-    for row in sales:
-        if row.sale.returned:
-            continue
-        sold_on = utc_date(row.sale.sold_at)
-        for key in (f"{sold_on:%Y-%m}", f"{sold_on:%Y}", portfolio.total.month):
-            paid[key][row.sale.currency] += row.sale.gross_amount
+    paid = paid_by_period(sales)
 
     def line(name: str, result: MonthResult) -> MonthRow:
         return MonthRow(
             name=name,
             result=result,
-            paid=in_currencies(paid[result.month]),
+            paid=in_currencies(paid.get(result.month, {})),
             is_now=result.month in (now, now[:4]),
         )
 

@@ -7,7 +7,8 @@ from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
-from reports.portfolio import is_stale, load_portfolio
+from reports.portfolio import is_stale, load_portfolio, paid_by_period
+from reports.service import load_sales_report
 from research.values import ItemValues
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, SaleFacts, SellingCosts
@@ -132,7 +133,7 @@ def test_months_keep_final_and_unfinished_results_apart(store):
     assert [month.month for month in result.months] == ["2026-10", "2026-11", "2026-12"]
     assert (october.sold_count, october.result_usd, october.is_final) == (1, Decimal("50"), True)
     assert (november.sold_count, november.result_usd, november.is_final) == (0, None, True)
-    assert (december.revenue_usd, december.sold_count) == (Decimal("220"), 2)
+    assert december.sold_count == 2
     assert (december.realized_usd, december.realized_count) == (Decimal("-10"), 1)
     assert (december.provisional_usd, december.provisional_count) == (Decimal("15"), 1)
     assert december.is_final is False
@@ -148,7 +149,7 @@ def test_a_return_changes_the_month_of_its_sale(store):
     november, december = load_portfolio(store, {}, today=TODAY).months
 
     assert (november.sold_count, november.returned_count) == (0, 1)
-    assert (november.revenue_usd, november.result_usd) == (Decimal(0), Decimal("-12"))
+    assert november.result_usd == Decimal("-12")
     assert (december.returned_count, december.result_usd) == (0, None)
 
 
@@ -211,7 +212,37 @@ def test_a_sale_in_another_currency_is_counted_but_never_converted(store):
     )
     (december,) = load_portfolio(store, {}, today=TODAY).months
     assert (december.sold_count, december.unavailable_count) == (1, 1)
-    assert (december.revenue_usd, december.result_usd) == (Decimal(0), None)
+    assert december.result_usd is None
+
+
+def test_what_buyers_paid_is_added_up_for_every_currency_on_its_own(store):
+    sell(store, add(store, "A", "10.00", acquired="2025-01-01"), "2025-12-31", 2000)
+    sell(store, add(store, "B", "10.00"), "2026-12-01", 3000)
+    came_back = sell(store, add(store, "C", "10.00"), "2026-12-02", 4000)
+    SaleCorrections(store).record_return(came_back.sale_id, ReturnFacts("2026-12-03", 4000, 0, 0))
+    euros = add(store, "D", "10.00")
+    store.import_sale(
+        inventory_id=euros,
+        marketplace="eBay",
+        external_order_id="1",
+        external_line_item_id="1",
+        marketplace_sku=euros,
+        quantity=1,
+        gross_amount=Decimal("90.50"),
+        currency="EUR",
+        sold_at=datetime(2026, 11, 30, 23, 59, tzinfo=timezone.utc),
+    )
+    paid = paid_by_period(load_sales_report(store).rows)
+    dollars, euros = Decimal("50"), Decimal("90.50")
+    assert paid == {
+        "2025-12": {"USD": Decimal("20")},
+        "2025": {"USD": Decimal("20")},
+        "2026-11": {"EUR": euros},
+        "2026-12": {"USD": Decimal("30")},
+        "2026": {"USD": Decimal("30"), "EUR": euros},
+        "all": {"USD": dollars, "EUR": euros},
+    }
+    assert list(paid["all"]) == ["USD", "EUR"]
 
 
 def test_only_recent_months_are_listed_but_the_total_covers_everything(store):

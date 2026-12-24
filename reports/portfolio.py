@@ -12,6 +12,7 @@ An amount that is unknown is counted and named, never treated as zero.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, fields
 from datetime import date
@@ -34,6 +35,7 @@ from sales.bounds import Bound
 # A value older than this is still shown, and is called out as old.
 STALE_VALUE_DAYS = 90
 DEFAULT_MONTHS = 12
+EVERYTHING = "all"  # the label of a result that belongs to no single month or year
 
 
 class RecordedValue(Protocol):
@@ -83,7 +85,7 @@ class StockValue:
 
 @dataclass(frozen=True)
 class MonthResult:
-    """What one calendar month brought in.
+    """What one calendar month brought in. What buyers paid is in :func:`paid_by_period`.
 
     A sale belongs to the month it was sold in. If it is returned later, that month's result
     changes, because the sale it counted did not last. A written-off item belongs to the month it
@@ -92,7 +94,6 @@ class MonthResult:
 
     month: str
     sold_count: int = 0
-    revenue_usd: Decimal = Decimal(0)
     realized_usd: Decimal = Decimal(0)
     realized_count: int = 0
     provisional_usd: Decimal = Decimal(0)
@@ -244,8 +245,7 @@ def month_results(
         if row.sale.returned:
             add(month, returned_count=1)
         else:
-            revenue = row.sale.gross_amount if row.sale.currency == "USD" else Decimal(0)
-            add(month, sold_count=1, revenue_usd=revenue)
+            add(month, sold_count=1)
         if row.economics is None:
             add(month, unavailable_count=1)
         elif row.profit_state is ProfitState.REALIZED:
@@ -289,7 +289,26 @@ def period_result(
         and (start is None or start <= utc_date(item.archived_at))
         and (end is None or utc_date(item.archived_at) <= end)
     ]
-    return _add_up("all", month_results(sales, gone).values())
+    return _add_up(EVERYTHING, month_results(sales, gone).values())
+
+
+def paid_by_period(sales: Iterable[SaleReportRow]) -> dict[str, dict[str, Decimal]]:
+    """What buyers paid in every month, every year, and ever, under the labels of those results.
+
+    No currency is converted, so each has an amount of its own, US dollars first. A sale that came
+    back brought nothing in.
+    """
+    paid: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    for row in sales:
+        if row.sale.returned:
+            continue
+        month = _month(utc_date(row.sale.sold_at))
+        for label in (month, month[:4], EVERYTHING):
+            paid[label][row.sale.currency] += row.sale.gross_amount
+    return {
+        label: dict(sorted(amounts.items(), key=lambda paid: (paid[0] != "USD", paid[0])))
+        for label, amounts in paid.items()
+    }
 
 
 def left_without_result(inventory: Iterable[InventoryRecord]) -> tuple[SetAside, ...]:
@@ -358,7 +377,7 @@ def build_portfolio(
         as_of=today,
         stock=stock_value(inventory, values, today=today),
         months=tuple(listed),
-        total=_add_up("all", results.values()),
+        total=_add_up(EVERYTHING, results.values()),
         years=_years(results),
         average_days_to_sell=sales.average_days_held,
         median_days_to_sell=sales.median_days_held,
