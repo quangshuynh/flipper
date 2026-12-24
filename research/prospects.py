@@ -19,7 +19,7 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from deals.categories import normalize_category
+from deals.categories import DealCategory, normalize_category
 from deals.manual import (
     MAX_LOCATION_LENGTH,
     MAX_NOTES_LENGTH,
@@ -30,6 +30,7 @@ from deals.manual import (
     validate_reference_url,
 )
 from deals.models import SourceIdentity
+from hardware.catalog import CATEGORIES
 from inventory.amounts import clean_text, parse_usd, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 
@@ -64,6 +65,11 @@ PROSPECT_SOURCES: dict[str, str] = {
     SourceIdentity.ESTATE_SALE.value: "Estate sale",
     SourceIdentity.OTHER.value: "Somewhere else",
 }
+_ITEM_CATEGORIES = {spec.key: spec.label for spec in CATEGORIES}
+# The categories of an item come first. The wider ones after them are for everything else.
+PROSPECT_CATEGORIES: dict[str, str] = _ITEM_CATEGORIES | {
+    category.slug: category.label for category in DealCategory
+}
 USD = "USD"
 
 
@@ -90,6 +96,12 @@ class ProspectRecord:
     def research_key(self) -> str:
         """The name under which copies of its research are saved."""
         return research_key(self.prospect_id)
+
+    @property
+    def item_category(self) -> str:
+        """What it is filed under once it is an item. A wider category does not say, so it is ""."""
+        category = self.fields["category"]
+        return category if category in _ITEM_CATEGORIES else ""
 
     def opportunity(self) -> ManualOpportunity:
         """Return the prospect in the form that the deal calculations take."""
@@ -127,19 +139,26 @@ def _json(form: Mapping[str, str]) -> str:
     return json.dumps(form, ensure_ascii=False)
 
 
+def _category(text: str) -> str:
+    """Return the key of an item's category, or the slug of a wider one."""
+    if (key := text.casefold()) in _ITEM_CATEGORIES:
+        return key
+    try:
+        return normalize_category(text).slug
+    except ValueError as exc:
+        raise InventoryValidationError("category must be a recognized deal category") from exc
+
+
 def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
     """Check the form and return the text to store.
 
-    Amounts become plain numbers and the category its slug, so "$1,250" is understood here as it is
+    Amounts become plain numbers and the category its key, so "$1,250" is understood here as it is
     everywhere else, and the stored form always rebuilds the same opportunity.
     """
     form = {name: (fields.get(name) or "").strip() for name in PROSPECT_FIELDS}
     if not form["source"]:
         raise InventoryValidationError("say where you found it")
-    try:
-        category = normalize_category(form["category"]).slug
-    except ValueError as exc:
-        raise InventoryValidationError("category must be a recognized deal category") from exc
+    category = _category(form["category"])
     shipping = parse_usd(form["inbound_shipping"], "inbound shipping")
     form |= {
         "title": clean_text(form["title"], "title", MAX_TITLE_LENGTH),

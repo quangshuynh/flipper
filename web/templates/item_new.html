@@ -10,7 +10,7 @@
 {{ f.token() }}{% if prospect %}<input type="hidden" name="prospect" value="{{ prospect.prospect_id }}">{% endif %}{% if values.get('like') %}<input type="hidden" name="like" value="{{ values.like }}">{% endif %}
 <fieldset><legend>What it is</legend>
 {{ f.field('new', 'title', 'Title', values.get('title', ''), 'Only a title is required. Bought several? Add each one, so that each can be sold on its own.', maxlength=300, required=true, placeholder='Ryzen 7 7700X') }}
-<div class="field-row">{{ f.choice('new', 'category', 'Category', kinds, values.get('category', ''), 'General item') }}{{ f.choice('new', 'condition', 'Condition', conditions.items(), values.get('condition', ''), 'Not recorded') }}</div>
+<div class="field-row">{{ f.choice('new', 'category', 'Category', kinds, values.get('category', ''), 'Not recorded') }}{{ f.choice('new', 'condition', 'Condition', conditions.items(), values.get('condition', ''), 'Not recorded') }}</div>
 </fieldset>
 <fieldset><legend>Where it came from</legend>
 <div class="field-row">{{ f.field('new', 'source', 'Bought from', values.get('source', ''), maxlength=200, placeholder='Facebook Marketplace', optional=true) }}{{ f.field('new', 'acquired_on', 'Bought on', values.get('acquired_on', ''), kind='date', optional=true) }}</div>

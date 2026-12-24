@@ -12,7 +12,9 @@ prices you found, and the Deal Score.
 Choose **Add a possible purchase**. Flipper needs a title, a category, the condition, the asking
 price, and where you found it. The shipping to you, the location, a link, and a note are optional.
 
-- **Unknown** is a valid condition. It is better than a guess, and the Deal Score says so.
+- The categories start with the kinds of hardware, such as **Graphics card (GPU)**. When you buy it,
+  the new item is filed under the same one. The wider categories below them are for everything else.
+- **Not stated** is a valid condition. It is better than a guess, and the Deal Score says so.
 - Leave **Shipping to you** blank when you do not know it, and enter 0 when you pick it up.
 - The link is for you to open later. Flipper never reads the page behind it, so everything on the
   page of a possible purchase is what you entered.
@@ -122,12 +124,12 @@ compares what you expected with what really happened.
 
 ## Decide
 
-- **I bought it** opens the form for a [new item](acquisition.md). The title, the condition, where
-  you found it, your notes, and the link are filled in. The asking price is not filled in as what
-  you paid, because only you know that. The prices you found move to the new item, and so do the
-  fees, the shipping, and the targets of your plan. A trip and other buying costs that you planned
-  are not copied, because a plan is no expense. The form and the confirmation name both amounts, and
-  you enter what you really spent on the item's **Costs** tab. The possible purchase stays readable
-  as it was, with a link to the item.
+- **I bought it** opens the form for a [new item](acquisition.md). The title, the kind of hardware,
+  the condition, where you found it, your notes, and the link are filled in. The asking price is not
+  filled in as what you paid, because only you know that. The prices you found move to the new item,
+  and so do the fees, the shipping, and the targets of your plan. A trip and other buying costs that
+  you planned are not copied, because a plan is no expense. The form and the confirmation name both
+  amounts, and you enter what you really spent on the item's **Costs** tab. The possible purchase
+  stays readable as it was, with a link to the item.
 - **Pass on it** moves it out of the list, with a reason if you like. **Watch it again** brings it
   back at any time. Nothing is ever deleted, because the next offer may look like this one.

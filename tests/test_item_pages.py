@@ -100,6 +100,13 @@ def test_blank_tax_and_shipping_stay_unknown_unless_the_price_is_everything_paid
     assert "USD 334.80" in listing
 
 
+def test_a_general_item_stands_once_among_the_categories(browser):
+    page = browser.get("/inventory/new").text
+    choices = page.partition('name="category"')[2].partition("</select>")[0]
+    assert choices.count("General item") == 1
+    assert '<option value="">Not recorded</option>' in choices
+
+
 def test_a_double_click_adds_one_item(browser, store):
     fields = {"title": "Ryzen 7 7700X", "form_token": _token(browser.get("/inventory/new"))}
     first = browser.post("/inventory/new", data=fields)

@@ -251,6 +251,7 @@ def _known_from(prospect: ProspectRecord) -> dict[str, str]:
     return {
         "title": prospect.title,
         "source": "" if fields["source"] == "other" else PROSPECT_SOURCES[fields["source"]],
+        "category": prospect.item_category,
         "condition": "" if fields["condition"] == "unknown" else fields["condition"],
         "notes": "\n".join(text for text in (fields["notes"], link) if text),
     }

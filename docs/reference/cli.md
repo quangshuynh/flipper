@@ -47,7 +47,7 @@ new file first.
 ### Possible purchases and prices
 
 ```bash
-python main.py prospects add --title "RTX 3070 Founders Edition" --source facebook --asking-price 180 --condition used_untested
+python main.py prospects add --title "RTX 3070 Founders Edition" --source facebook --asking-price 180 --condition used_untested --category gpu
 python main.py prospects list
 python main.py comparables links P0001
 python main.py comparables add P0001 --sold 240 --shipping 12 --date 2026-12-02 --condition used_tested --marketplace ebay
@@ -56,7 +56,7 @@ python main.py comparables template
 python main.py comparables import P0001 prices.csv
 python main.py comparables list P0001
 python main.py comparables estimate P0001
-python main.py prospects buy P0001 --cost 160 --category gpu --acquired-at 2026-12-03
+python main.py prospects buy P0001 --cost 160 --acquired-at 2026-12-03
 ```
 
 Prices belong to a possible purchase or to an item, so `P0001` and `Q0001` work in the same places.
@@ -74,9 +74,9 @@ sold,235,9.99,2026-12-05,used_tested,eBay,RTX 3070 FE boxed
 Importing the same file again skips the rows that are already recorded.
 
 `prospects buy` needs the price you paid, because the asking price is not a cost. The prices you
-found move to the new item, and so does what you planned for selling it. A trip and other buying
-costs that you planned are named and not copied. These commands correct a possible purchase or
-decide against it:
+found move to the new item, and so do its category and what you planned for selling it. A trip and
+other buying costs that you planned are named and not copied. These commands correct a possible
+purchase or decide against it:
 
 ```bash
 python main.py prospects add --title "16 GB DDR4 kit" --source craigslist --asking-price 25

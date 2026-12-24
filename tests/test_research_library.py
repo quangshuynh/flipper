@@ -10,6 +10,7 @@ import pytest
 from deals.categories import DealCategory
 from deals.comparables import MAX_COMPARABLES, ComparableCondition, ComparableType
 from deals.models import AmountStatus, Money, SourceIdentity
+from hardware.catalog import CATEGORIES
 from inventory.archive import archive_item
 from inventory.details import CONDITIONS, ItemDetailsRepository, parse_details
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
@@ -24,7 +25,13 @@ from research.evidence import (
     evidence_set,
     parse_comparable,
 )
-from research.prospects import PROSPECT_FIELDS, ProspectNotFoundError, Prospects, mark_bought
+from research.prospects import (
+    PROSPECT_CATEGORIES,
+    PROSPECT_FIELDS,
+    ProspectNotFoundError,
+    Prospects,
+    mark_bought,
+)
 from research.values import ItemValues
 
 TODAY = date(2026, 12, 22)
@@ -249,6 +256,21 @@ def test_a_rejected_prospect_names_the_field_and_uses_no_number(prospects, field
     with pytest.raises(InventoryValidationError, match=f"^{message}"):
         prospects.update("P0001", FORM | {field: value})
     assert prospects.list() == [created]
+
+
+def test_the_kinds_of_hardware_come_first_and_an_item_keeps_them(prospects):
+    hardware = [spec.key for spec in CATEGORIES]
+    assert list(PROSPECT_CATEGORIES)[: len(hardware)] == hardware
+    assert PROSPECT_CATEGORIES["gpu"] == "Graphics card (GPU)"
+
+    card = prospects.create(FORM | {"category": " GPU "})
+    assert (card.fields["category"], card.item_category) == ("gpu", "gpu")
+    assert card.opportunity().opportunity.category is DealCategory.ELECTRONICS
+    # The wider categories stay valid, and they do not say what kind of thing it is.
+    older = prospects.create(FORM | {"category": "Toys & Hobbies"})
+    assert (older.fields["category"], older.item_category) == ("toys-hobbies", "")
+    for key in PROSPECT_CATEGORIES:
+        assert prospects.update("P0001", FORM | {"category": key}).fields["category"] == key
 
 
 def test_a_stored_form_gives_back_the_same_opportunity(prospects):

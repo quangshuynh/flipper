@@ -1,5 +1,6 @@
 """The pages of possible purchases, used the way a browser uses them."""
 
+import html
 import re
 from datetime import date
 
@@ -7,6 +8,7 @@ import pytest
 
 import web.app as web_app
 from deals.scoring import deal_score_to_payload
+from inventory.details import ItemDetailsRepository
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.pricing import ItemPricing
@@ -519,6 +521,36 @@ def test_the_marketplaces_for_hardware_can_be_chosen(browser, source, name):
     page = _watch(browser, source=source)
     assert f"Found on {name}" in _text(browser.get(page))
     assert f'value="{name}"' in browser.get("/inventory/new?prospect=P0001").text
+
+
+def _categories(page) -> list[str]:
+    """The names in the category list of a form. The chosen one ends with an asterisk."""
+    choices = re.search(r'name="category".*?</select>', page.text, re.DOTALL).group()
+    return [
+        html.unescape(name) + ("*" if selected else "")
+        for selected, name in re.findall(r'<option value="[^"]*"( selected)?>([^<]+)', choices)
+    ]
+
+
+def test_the_kind_of_hardware_goes_along_to_the_item(browser, store):
+    offered = _categories(browser.get("/deals/opportunities/new"))
+    assert offered[:2] == ["Processor (CPU)", "Graphics card (GPU)"]
+    assert offered.index("General item (not PC hardware)") < offered.index("Electronics*")
+
+    page = _watch(browser, category="ssd")
+    assert "Solid state drive (SSD)*" in _categories(browser.get(f"{page}/edit"))
+    form = browser.get("/inventory/new?prospect=P0001")
+    assert "Solid state drive (SSD)*" in _categories(form)
+    fields = {"prospect": "P0001", "title": "SSD", "category": "ssd", "price": "560"}
+    assert _press(browser, "/inventory/new", **fields).status_code == 303
+    assert ItemDetailsRepository(store).get("Q0001").category == "ssd"
+
+    # A wider category, such as one from an earlier version, stays and says nothing about the item.
+    page = _watch(browser, category="vehicle-parts")
+    assert "Vehicle Parts*" in _categories(browser.get(f"{page}/edit"))
+    assert not any(
+        name.endswith("*") for name in _categories(browser.get("/inventory/new?prospect=P0002"))
+    )
 
 
 def test_planned_buying_costs_are_named_and_never_copied(browser, store):

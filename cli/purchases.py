@@ -49,8 +49,8 @@ def add_buy_command(prospects) -> None:
         _buy,
         "record that you bought it, as a new inventory item",
         more="The prices you found, and what you planned for selling it, move to the item. Title, "
-        "source, condition, and notes are taken over unless you name others. This cannot be "
-        "taken back.",
+        "category, source, condition, and notes are taken over unless you name others. This cannot "
+        "be taken back.",
     )
     buy.add_argument("prospect_id")
     buy.add_argument("--title")
@@ -134,6 +134,7 @@ def _buy(store: InventoryStore, args: argparse.Namespace) -> None:
         title=prospect.title if args.title is None else args.title,
         source=_known_source(prospect) if args.source is None else typed(args.source),
         acquired_on=typed(day_or_today(args.acquired_at)),
+        category=prospect.item_category if args.category is None else typed(args.category),
         condition=typed(condition),
         notes=_said_by_the_seller(prospect) if args.notes is None else args.notes,
     )

@@ -24,6 +24,7 @@ from deals.models import (
     TimeToSale,
 )
 from deals.pc import adapt_pc_deal
+from hardware.catalog import CATEGORIES
 from main import main
 from models import Listing
 
@@ -35,6 +36,13 @@ def test_categories_have_stable_unique_slugs_and_normalize_labels():
     assert normalize_category("PC") is DealCategory.ELECTRONICS
     with pytest.raises(ValueError, match="unknown"):
         normalize_category("imaginary category")
+
+
+@pytest.mark.parametrize("spec", CATEGORIES, ids=lambda spec: spec.key)
+def test_every_kind_of_hardware_belongs_to_a_category_of_deals(spec):
+    is_general = spec.key == "general"
+    expected = DealCategory.EVERYTHING_ELSE if is_general else DealCategory.ELECTRONICS
+    assert normalize_category(spec.key) is expected
 
 
 def test_source_neutral_opportunity_preserves_unknowns_and_attributes():

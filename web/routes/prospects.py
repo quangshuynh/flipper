@@ -31,6 +31,7 @@ from research.evidence import ComparableRecord, Comparables
 from research.prospects import (
     BOUGHT,
     PASSED,
+    PROSPECT_CATEGORIES,
     PROSPECT_NOTE_MAX,
     PROSPECT_SOURCES,
     PROSPECT_STATUSES,
@@ -239,7 +240,7 @@ def _form(request: Request, fields: _Fields, prospect: ProspectRecord | None, **
         page=_address(prospect) if prospect else "",
         fields=fields,
         sources=PROSPECT_SOURCES.items(),
-        categories=[(category.slug, category.label) for category in DealCategory],
+        categories=PROSPECT_CATEGORIES.items(),
         conditions=evidence.CONDITION_CHOICES,
         **context,
     )

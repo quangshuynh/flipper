@@ -50,6 +50,10 @@ Stable category slugs are separate from display labels:
 | `gift-cards-coupons` | Gift Cards & Coupons |
 | `specialty-services` | Specialty Services |
 
+A possible purchase can also have one of the [categories of an
+item](../guides/hardware-details.md#choose-a-category), such as `gpu`. Those count as Electronics
+here, and a general item as Everything Else.
+
 Named sources are eBay, Facebook Marketplace, r/hardwareswap, Mercari, Swappa, Craigslist, estate
 sale, local seller, and somewhere else. They say where you found something, and with private sellers
 the tax of a [possible purchase](../guides/possible-purchases.md#what-is-unknown-stays-unknown)

@@ -11,7 +11,7 @@ shows what is still missing.
 | Field | What to enter |
 | --- | --- |
 | **Title** | What it is, for example "Ryzen 7 7700X". Listings can use another title later |
-| **Category** | Decides which [details](hardware-details.md) Flipper asks for. Blank means a general item |
+| **Category** | Decides which [details](hardware-details.md) Flipper asks for. **Not recorded** counts as a general item until you choose one |
 | **Condition** | Blank means that you have not recorded it yet |
 | **Bought from**, **Bought on** | Where and when. The date starts the time you have held it |
 | **Price**, **Tax**, **Shipping to you** | See [what it cost you](#what-it-cost-you) below |

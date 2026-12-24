@@ -95,6 +95,18 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
 
 
 @pytest.mark.parametrize(
+    ("options", "category"), [("", "gpu"), (" --category ram", "ram"), (" --category unknown", "")]
+)
+def test_the_kind_of_hardware_goes_along_to_the_item(prospect, options, category):
+    assert "Category: Electronics\n" in prospect("prospects show P0001")
+    changed = prospect("prospects update P0001 --category gpu")
+    assert "Category: Graphics card (GPU)\n" in changed
+    prospect(f"prospects buy P0001 --cost 150{options}")
+    details = ItemDetailsRepository(prospect.store).get("Q0001")
+    assert details.category == (category or "general")
+
+
+@pytest.mark.parametrize(
     ("source", "name"), [("hardwareswap", "r/hardwareswap"), ("swappa", "Swappa")]
 )
 def test_a_find_among_enthusiasts_keeps_where_it_was_found(flipper, source, name):

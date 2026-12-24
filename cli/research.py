@@ -29,7 +29,6 @@ from cli.common import (
     today,
     typed,
 )
-from deals.categories import normalize_category
 from deals.comparables import ComparableCondition, ComparableType
 from deals.models import SourceIdentity
 from inventory.amounts import currency_name, format_money
@@ -50,6 +49,7 @@ from research.links import search_links
 from research.prospects import (
     BOUGHT,
     PASSED,
+    PROSPECT_CATEGORIES,
     PROSPECT_FIELDS,
     PROSPECT_SOURCES,
     USD,
@@ -132,7 +132,10 @@ def _add_prospect_options(parser: argparse.ArgumentParser, *, required: bool) ->
     )
     parser.add_argument("--inbound-shipping", help="shipping you would pay, 0 for none")
     parser.add_argument("--condition", choices=_CONDITIONS)
-    parser.add_argument("--category", help="deal category (for a new one: electronics)")
+    parser.add_argument(
+        "--category",
+        help="such as gpu, see: inventory categories (for a new one: electronics)",
+    )
     parser.add_argument("--currency", help="three-letter code (for a new one: USD)")
     parser.add_argument("--url", dest="source_url")
     parser.add_argument("--location", dest="location_text")
@@ -208,7 +211,7 @@ def _print_prospect(store: InventoryStore, prospect: ProspectRecord) -> None:
     print(f"Inbound shipping: {_prospect_amount(prospect, 'inbound_shipping')}")
     print(f"Condition: {CONDITIONS.get(fields['condition'], fields['condition'])}")
     print(f"Source: {PROSPECT_SOURCES[fields['source']]}")
-    print(f"Category: {normalize_category(fields['category']).label}")
+    print(f"Category: {PROSPECT_CATEGORIES[fields['category']]}")
     for label, text in (
         ("Location", fields["location_text"]),
         ("Link", fields["source_url"]),
