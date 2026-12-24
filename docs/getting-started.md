@@ -57,11 +57,37 @@ Do you want to know what to pay for something before you buy it? Start with a [p
 purchase](guides/possible-purchases.md) instead. Do you already have records on another computer?
 [Bring them along](guides/data-export.md#move-to-another-computer) before you start here.
 
+### Start Flipper again
+
+On another day, open a terminal in the Flipper folder, activate the virtual environment as you did
+when you installed Flipper, and start it:
+
+=== "Windows PowerShell"
+
+    ```powershell
+    .\.venv\Scripts\Activate.ps1
+    uvicorn web.app:app
+    ```
+
+=== "macOS / Linux"
+
+    ```bash
+    source .venv/bin/activate
+    uvicorn web.app:app
+    ```
+
+Flipper runs until you press Ctrl+C or close that window.
+
+Run the commands of the [command line](reference/cli.md) in the same folder. In another one they do
+not find your records, unless `FLIPPER_DATA_DIR` says where these are. A command that creates a new,
+empty database instead says so and prints its full path.
+
 ### Where your records are
 
 The page **Your data** under **Settings** names the database that is open and the folder of your
 attached files. Set `FLIPPER_DATA_DIR` to keep both in another folder (see
-[Configuration](reference/configuration.md#storage-locations)).
+[Configuration](reference/configuration.md#storage-locations)). Flipper does not move them for you:
+stop it and copy both there first, or it starts with a new, empty database.
 
 ### Install a newer version
 

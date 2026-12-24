@@ -1307,6 +1307,30 @@ def main(argv: list[str] | None = None) -> int:
     except (InventoryValidationError, StorageConfigurationError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    database = getattr(args, "database", None)
+    existed = database is None or os.path.exists(database)
+    try:
+        return _run_command(args)
+    finally:
+        if not existed and os.path.exists(database):
+            _name_new_database(database)
+
+
+def _name_new_database(database: str) -> None:
+    """Say which database a command has just created, also when it failed after that.
+
+    Without any setting, every folder in which a command runs has a database of its own. Nothing
+    else would show the owner that this one is not the one with their records.
+    """
+    print(f"Created a new database: {os.path.abspath(database)}", file=sys.stderr)
+    if database == str(resolve_storage({}).inventory_database):
+        print(
+            "If you already have records, run your commands in the Flipper folder to see them.",
+            file=sys.stderr,
+        )
+
+
+def _run_command(args: argparse.Namespace) -> int:
     if hasattr(args, "handler"):
         return args.handler(args)
     if args.command == "acquire":

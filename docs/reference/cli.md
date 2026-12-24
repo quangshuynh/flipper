@@ -1,8 +1,12 @@
 # CLI reference
 
 Most of what you can do in the browser works on the command line too, with the same local database.
-[Configuration](configuration.md) says where it lies and how to choose another one. For a single
-command, `--database PATH` directly after the area does that, as in
+Run the commands in the Flipper folder: without a setting for it, they look for the database in the
+folder `data` of the current one. A command that finds none creates it, says so, and prints its full
+path.
+
+[Configuration](configuration.md#storage-locations) says how to choose another database. For a
+single command, `--database PATH` directly after the area does that, as in
 `python main.py inventory --database trial.db list`.
 
 `python main.py --help` lists the areas below. `--help` after a command explains its options, for

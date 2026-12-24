@@ -189,6 +189,58 @@ def test_cli_default_database_is_unchanged_working_directory_path(monkeypatch, t
     assert _versions(tmp_path / "data" / "flipper_inventory.db")[-1] == CURRENT_SCHEMA_VERSION
 
 
+_HINT = "If you already have records, run your commands in the Flipper folder to see them.\n"
+
+
+@pytest.mark.parametrize(
+    ("command", "status", "before"),
+    [
+        (["reports", "check"], 0, ""),
+        (["inventory", "add", "--title", "Fan"], 0, ""),
+        # The owner looks for an item that is in the other database.
+        (["inventory", "show", "Q0001"], 1, "Error: inventory item Q0001 was not found\n"),
+        (["sales", "show", "S000001"], 1, "Error: sale S000001 was not found\n"),
+    ],
+)
+def test_a_command_that_creates_a_database_says_where(
+    monkeypatch, tmp_path, capsys, command, status, before
+):
+    """In another folder than usual, that is the only sign of a second, empty database."""
+    monkeypatch.chdir(tmp_path)
+
+    assert cli.main(command) == status
+    created = tmp_path / "data" / "flipper_inventory.db"
+    assert created.exists()
+    assert capsys.readouterr().err == f"{before}Created a new database: {created}\n{_HINT}"
+
+    # The next command finds it there.
+    assert cli.main(command) == status
+    assert capsys.readouterr().err == before
+
+
+def test_a_new_database_in_the_configured_place_is_named_too(monkeypatch, tmp_path, capsys):
+    """A mistake in the path is easier to see than an inventory that is empty for no reason."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FLIPPER_DATA_DIR", str(tmp_path / "recrods"))
+    assert cli.main(["inventory", "list"]) == 0
+    created = tmp_path / "recrods" / "flipper_inventory.db"
+    assert capsys.readouterr().err == f"Created a new database: {created}\n"
+    # Neither is the folder to blame for a mistake in the option.
+    assert cli.main(["inventory", "--database", "trail.db", "list"]) == 0
+    assert capsys.readouterr().err == f"Created a new database: {tmp_path / 'trail.db'}\n"
+
+
+def test_nothing_is_announced_that_was_not_created(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    # Published fees come with Flipper, and a backup needs records that are there.
+    assert cli.main(["fees", "presets"]) == 0
+    assert cli.main(["backup", "create", "--output-dir", str(tmp_path / "backups")]) == 1
+    assert list(tmp_path.iterdir()) == []
+    (tmp_path / "data").write_bytes(b"not a folder")
+    assert cli.main(["reports", "check"]) == 1
+    assert "Created" not in capsys.readouterr().err
+
+
 def test_cli_uses_shared_configuration_and_explicit_flag_wins(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FLIPPER_DATA_DIR", str(tmp_path / "volume"))

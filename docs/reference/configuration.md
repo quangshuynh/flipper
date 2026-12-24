@@ -67,7 +67,8 @@ Precedence:
 1. Inventory database: CLI `--database`, else `FLIPPER_INVENTORY_DB`, else
    `FLIPPER_DATA_DIR/flipper_inventory.db`, else `data/flipper_inventory.db`. With nothing
    configured the web app uses the repository's `data/` directory and the CLI uses `data/` in the
-   working directory, exactly as before.
+   working directory, exactly as before. A command that finds no database there creates an empty one
+   and prints its full path.
 2. Attachments: CLI `--attachment-root`, else `FLIPPER_ATTACHMENT_ROOT`, else an `attachments`
    directory beside the selected database.
 3. Backups made on the **Your data** page (`/settings/data`): `FLIPPER_BACKUP_DIR`, else a `backups`

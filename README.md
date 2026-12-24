@@ -145,8 +145,8 @@ uvicorn web.app:app
 ```
 
 Open `http://127.0.0.1:8000`. The [getting-started guide](docs/getting-started.md) goes through the
-first item step by step, and also covers settings, optional connections, and the scan of an exported
-file of listings (`python main.py`).
+first item step by step, says how to start Flipper again on another day, and also covers settings,
+optional connections, and the scan of an exported file of listings (`python main.py`).
 
 ## Web app
 
