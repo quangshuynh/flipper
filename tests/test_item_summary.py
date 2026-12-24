@@ -86,7 +86,7 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
 
     ItemValues(store).set_own("Q0001", value="775", valued_on="2026-12-20")
     assert _first_action(store) == ("Set a price", f"{page}/pricing")
-    assert "Worth about USD 775.00." in _facts(store)[1].text
+    assert "Worth about USD 775.00 with shipping." in _facts(store)[1].text
 
     ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "789.99"}))
     assert _first_action(store) == ("Prepare listing", f"{page}/listing")

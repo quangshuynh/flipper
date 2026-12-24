@@ -24,7 +24,8 @@ are the price and 8% of tax, which is an assumption that you can change.
 **What each price would leave you** repeats this for all prices that matter, the lowest one first:
 
 - your asking price, on each marketplace where the item is listed;
-- what it is worth, if you gave it a [value](prices-and-values.md#give-an-item-its-value);
+- what it is worth, if you gave it a [value](prices-and-values.md#give-an-item-its-value). A value
+  includes shipping, so the shipping that the buyer pays is taken off first;
 - the lowest offer you accept, and every offer that is not decided yet;
 - the price at which you **break even**, here USD 549.04;
 - the prices that would earn what you want, here USD 666.26 for a profit of USD 100.00, and USD

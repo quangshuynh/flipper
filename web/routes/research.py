@@ -22,7 +22,7 @@ from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
 from web.edits import EditForm
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
-from web.price_chart import Mark
+from web.price_chart import Mark, asked
 
 router = APIRouter()
 
@@ -47,10 +47,12 @@ def _marks(store: InventoryStore, record: InventoryRecord) -> tuple[Mark, ...]:
     if record.status not in IN_STOCK:
         return tuple(marks)
     listings = MarketplaceListings(store).list(record.inventory_id, active_only=True)
+    planned = ItemPricing(store).inputs(record.inventory_id)
     if listings:
-        marks.append(Mark("You ask", listings[0].asking_price_cents))
-    elif (planned := ItemPricing(store).inputs(record.inventory_id).asking_price_cents) is not None:
-        marks.append(Mark("You plan to ask", planned))
+        listed = listings[0]
+        marks.append(asked("You ask", listed.asking_price_cents, listed.buyer_shipping_cents))
+    elif (price := planned.asking_price_cents) is not None:
+        marks.append(asked("You plan to ask", price, planned.buyer_shipping_cents))
     return tuple(marks)
 
 

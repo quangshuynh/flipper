@@ -31,6 +31,20 @@ class Mark:
 
     label: str
     cents: int
+    ending: str = ""  # a word after the amount
+    remark: str = ""  # a sentence for the caption
+
+    def text(self, currency: str) -> str:
+        return f"{self.label} {format_money(self.cents, currency)} {self.ending}".rstrip()
+
+
+def asked(label: str, price_cents: int, shipping_cents: int | None) -> Mark:
+    """A price that is asked, counted like the prices that were found: with its shipping."""
+    if shipping_cents is None:
+        label = f"{label} at least"
+        because = f"{label} that much, because the shipping is unknown."
+        return Mark(label, price_cents, remark=because)
+    return Mark(label, price_cents + shipping_cents, "in all" if shipping_cents else "")
 
 
 @dataclass(frozen=True)
@@ -102,7 +116,7 @@ def price_chart(
     lines = tuple(
         Line(
             across(mark.cents),
-            f"{mark.label} {format_money(mark.cents, currency)}",
+            mark.text(currency),
             _LINE * index + 12,
             _anchor(across(mark.cents)),
         )
@@ -127,7 +141,7 @@ def price_chart(
         top=top,
         axis_y=bottom + 4,
         description=_description(rows, observations, shown, currency),
-        caption=_caption(estimate, observations, currency),
+        caption=_caption(estimate, observations, shown, currency),
     )
 
 
@@ -214,11 +228,16 @@ def _description(
                 else f"from {format_money(low, currency)} to {format_money(high, currency)}"
             )
         )
-    parts += [f"{mark.label} {format_money(mark.cents, currency)}" for mark in marks]
+    parts += [mark.text(currency) for mark in marks]
     return ". ".join(parts) + "."
 
 
-def _caption(estimate: MarketEstimate, observations: Sequence[Observation], currency: str) -> str:
+def _caption(
+    estimate: MarketEstimate,
+    observations: Sequence[Observation],
+    marks: Sequence[Mark],
+    currency: str,
+) -> str:
     text = (
         f"Each dot is one price in {currency_name(currency)}, with shipping and your adjustments."
     )
@@ -231,4 +250,4 @@ def _caption(estimate: MarketEstimate, observations: Sequence[Observation], curr
         text += ", and the line in it is their median."
     if any(row.excluded for row in observations):
         text += " Pale dots are left out."
-    return text
+    return " ".join([text, *(mark.remark for mark in marks if mark.remark)])

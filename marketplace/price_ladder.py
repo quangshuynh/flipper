@@ -31,12 +31,13 @@ class Rung:
     is_main: bool = False  # the price the receipt beside the list is about
     fees: str = ""  # whose fees count, where they are not the ones planned for the item
     listing: ListingRecord | None = None  # where it was asked or offered
+    note: str = ""  # the total behind the price, where the shipping was taken off
 
 
 @dataclass(frozen=True)
 class PriceLadder:
     rungs: tuple[Rung, ...]
-    unreachable: tuple[str, ...]  # why a target has no price at all
+    unreachable: tuple[str, ...]  # why a target, or the value, has no price
 
     @property
     def main(self) -> Rung | None:
@@ -59,9 +60,14 @@ def price_ladder(
     listing.
     """
     rungs: list[Rung] = []
+    unreachable: list[str] = []
 
     def add(
-        label: str, cents: int | None, platform: str = "", listing: ListingRecord | None = None
+        label: str,
+        cents: int | None,
+        platform: str = "",
+        listing: ListingRecord | None = None,
+        note: str = "",
     ) -> None:
         if cents is None:
             return
@@ -73,6 +79,7 @@ def price_ladder(
                 is_main=not rungs,  # the first price that is known
                 fees=whose_fees(plan, there, platform) if platform else "",
                 listing=listing,
+                note=note,
             )
         )
 
@@ -83,7 +90,17 @@ def price_ladder(
     if plan.inputs.asking_price_cents not in [one.asking_price_cents for one in active]:
         planned = "Your planned price" if active else "Your asking price"
         add(planned, plan.inputs.asking_price_cents)
-    add("What it is worth", None if value is None else value.value_cents)
+    if value is not None:
+        # A buyer pays the value in all, so the price is what the shipping leaves of it.
+        total, shipping = value.value_cents, plan.inputs.buyer_shipping_cents
+        if shipping is None:
+            unreachable.append(
+                f"It is worth {format_money(total)} with shipping. Which price that leaves depends "
+                "on the shipping the buyer pays, and that is still unknown."
+            )
+        elif total > shipping:
+            note = f"{format_money(total)} with shipping" if shipping else ""
+            add("What it is worth", total - shipping, note=note)
     add("Your lowest offer", plan.inputs.minimum_offer_cents)
     for offer in offers:
         if offer.undecided:
@@ -94,7 +111,6 @@ def price_ladder(
                 listing_of(offer, listings),
             )
 
-    unreachable = []
     for label, target in _targets(plan):
         if target.price_cents is not None:
             rungs.append(Rung(label, plan.at(target.price_cents), is_target=True))

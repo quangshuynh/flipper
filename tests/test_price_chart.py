@@ -7,7 +7,7 @@ import pytest
 
 from deals.comparables import ComparableCondition, ComparableType
 from research.estimate import Observation, estimate_market
-from web.price_chart import Mark, price_chart
+from web.price_chart import Mark, asked, price_chart
 
 TODAY = date(2026, 12, 22)
 
@@ -124,6 +124,29 @@ def test_marks_have_texts_on_lines_of_their_own():
     assert [line.text for line in chart.lines] == ["It cost you USD 720.00", "You ask USD 790.00"]
     assert [line.anchor for line in chart.lines] == ["start", "end"]
     assert chart.lines[0].text_y < chart.lines[1].text_y < chart.top
+
+
+def test_a_price_that_is_asked_counts_with_its_shipping_like_the_prices_that_were_found():
+    marks = (asked("You ask", 72_000, 1_500), asked("The seller asks", 73_000, 0))
+    chart = _chart(70_000, 80_000, marks=marks)
+
+    assert [line.text for line in chart.lines] == [
+        "You ask USD 735.00 in all",
+        "The seller asks USD 730.00",
+    ]
+    assert "You ask USD 735.00 in all. The seller asks USD 730.00." in chart.description
+    assert "unknown" not in chart.caption
+
+
+def test_unknown_shipping_makes_a_price_that_is_asked_the_least_it_can_be():
+    mark = asked("You ask", 72_000, None)
+    chart = _chart(70_000, 80_000, marks=(mark,))
+
+    assert [line.text for line in chart.lines] == ["You ask at least USD 720.00"]
+    said = "You ask at least that much, because the shipping is unknown."
+    assert chart.caption.endswith(said)
+    # Too far away to be drawn, so there is nothing to explain.
+    assert said not in _chart(10_000, 10_100, marks=(mark,)).caption
 
 
 def test_a_mark_far_from_the_prices_is_left_out_so_that_they_stay_readable():

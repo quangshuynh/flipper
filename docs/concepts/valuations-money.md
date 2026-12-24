@@ -2,7 +2,9 @@
 
 The acquisition baseline captures analyzer estimates at purchase time. Re-analysis appends a new
 snapshot rather than rewriting history. A value noted on the **Research** tab of an item is another
-kind of estimate, and it is never edited either: a new opinion is a new entry.
+kind of estimate, and it is never edited either: a new opinion is a new entry. It is what a buyer
+pays in all, shipping included. Where it stands for a selling price, the shipping that the buyer is
+planned to pay is taken off first.
 
 A sale is compared with one estimate from before it: the baseline, or else the expected selling
 price of the possible purchase that the item was, or else the last value noted on or before the day

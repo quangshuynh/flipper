@@ -139,7 +139,8 @@ def _before_listing(
         )
     if plan.inputs.asking_price_cents is None:
         return NextStep(
-            f"Worth about {format_money(value.value_cents)}. Decide what to ask for it.",
+            f"Worth about {format_money(value.value_cents)} with shipping. "
+            "Decide what to ask for it.",
             (("Set a price", f"{page}/pricing"), prepare),
         )
     if not has_listing_text:

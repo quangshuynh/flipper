@@ -172,6 +172,49 @@ def test_offers_listings_and_the_value_stand_between_the_targets(browser, store)
     assert _receipt(page).startswith(" 140.00 You ask on eBay.")
 
 
+def test_a_value_stands_for_the_price_that_is_left_after_the_shipping(browser, store):
+    _add(store, paid="80")
+    _plan(store, asking_price="185", buyer_shipping="15")
+    ItemValues(store).set_own("Q0001", value="200", valued_on=TODAY)
+
+    rows = _ladder(browser.get(PRICING))
+
+    # Whoever pays 185.00 and 15.00 for shipping pays the 200.00 that it is worth.
+    assert rows["What it is worth USD 200.00 with shipping"] == rows["Your asking price"]
+    assert rows["Your asking price"] == ["USD 185.00", "USD 170.00", "USD 90.00", "112.5%"]
+
+    _plan(store, buyer_shipping="15")
+    receipt = _receipt(browser.get(PRICING))
+    assert receipt.startswith(" 185.00 What it is worth, USD 200.00 with shipping.")
+    assert "Price USD 185.00 Shipping the buyer pays USD 15.00" in receipt
+
+    _plan(store, asking_price="185", buyer_shipping="0")
+    assert _ladder(browser.get(PRICING))["What it is worth"][0] == "USD 200.00"
+
+    # Nothing is left for the item itself, so there is no price to show.
+    _plan(store, asking_price="185", buyer_shipping="200")
+    assert list(_ladder(browser.get(PRICING))) == ["Break even", "Your asking price"]
+
+
+def test_a_value_has_no_price_while_the_shipping_is_unknown(browser, store):
+    _add(store, paid="80")
+    _plan(store, asking_price="150", buyer_shipping="")
+    ItemValues(store).set_own("Q0001", value="200", valued_on=TODAY)
+    said = (
+        "It is worth USD 200.00 with shipping. Which price that leaves depends on the shipping "
+        "the buyer pays, and that is still unknown."
+    )
+
+    page = browser.get(PRICING)
+
+    assert list(_ladder(page)) == ["Your asking price"]
+    assert said in _text(page)
+
+    _plan(store, buyer_shipping="")
+    text = _text(browser.get(PRICING))
+    assert f"to see fees, shipping, and profit line by line. {said}" in text
+
+
 def test_prices_on_other_marketplaces_use_the_fees_of_those_marketplaces(browser, store):
     profiles = FeeProfiles(store)
     ebay, paypal = (

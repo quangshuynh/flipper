@@ -268,6 +268,21 @@ def test_the_shipping_noted_with_a_listing_counts_for_its_offers_too(listed):
     )
 
 
+def test_a_value_is_shown_as_the_price_that_its_shipping_leaves(item):
+    item("inventory value Q0001 --set 235")
+    output = item(
+        "inventory price Q0001 --fee-rate 10 --fixed-fee 0 --shipping-cost 10 --buyer-shipping 15"
+    )
+    assert (
+        "  What it is worth: USD 220.00, USD 235.00 with shipping\n"
+        "    fees USD 23.50, you receive USD 201.50, profit USD 51.50, 34.3% of its cost\n"
+    ) in output
+
+    output = item("inventory price Q0001 --buyer-shipping unknown")
+    assert "What it is worth" not in output
+    assert "  It is worth USD 235.00 with shipping. Which price that leaves depends" in output
+
+
 def test_a_target_that_no_price_can_reach_says_why(item):
     item('fees add --name "Everything" --marketplace ebay --percent 100 --fixed 0')
     output = item("inventory price Q0001 --fee-profile 1 --shipping-cost 0")

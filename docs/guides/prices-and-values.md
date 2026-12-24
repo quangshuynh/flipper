@@ -81,7 +81,9 @@ whether shipping was extra. If the condition of your item is not recorded, the c
 compared, and that is named there too.
 
 The drawing shows every price as a dot on one scale, with the range behind them and a line for the
-estimate, and for something you own also lines for what you paid and what you ask.
+estimate, and for something you own also lines for what you paid and what you ask. What you ask is
+drawn with the shipping that the buyer pays, like the prices you found. While that is unknown, the
+line says **at least**.
 
 ## Give an item its value
 
@@ -92,6 +94,10 @@ up. There are two ways to set it:
 - **Use USD … as its value** keeps today's estimate, with its range and its confidence.
 - **Enter your own value** is for something that nobody else sells, or where you know better. It
   asks for the day and has room for how you know.
+
+A value is what a buyer pays in all, with shipping, because the prices that you found count that way
+too. The [Pricing tab](pricing-and-fees.md) takes the shipping off again to compare it with your
+asking price.
 
 A value is never edited. A new one is a new entry with its own day, and the old ones stay under
 **Earlier values**. After 90 days a value counts as old, and the dashboard asks you to check it.

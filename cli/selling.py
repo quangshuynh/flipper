@@ -146,7 +146,8 @@ def _print_ladder(store: InventoryStore, record: InventoryRecord, plan: PricingP
     for rung in ladder.rungs:
         # An unknown cost has to be earned back as well, so a target is higher than it looks.
         least = "at least " if rung.is_target and plan.unknown_costs else ""
-        print(f"  {rung.label}: {least}{format_money(rung.outcome.price_cents)}")
+        price = f"{least}{format_money(rung.outcome.price_cents)}"
+        print(f"  {rung.label}: {', '.join(filter(None, (price, rung.note)))}")
         print_wrapped(_left(rung.outcome, plan), indent="    ")
         for note in filter(None, (rung.fees, _shipping_not_noted(rung.listing))):
             print(f"    {note}")

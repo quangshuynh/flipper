@@ -8,6 +8,8 @@ import pytest
 from inventory.details import ItemDetailsRepository, parse_details
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore
+from marketplace.listings import MarketplaceListings
+from marketplace.pricing import ItemPricing, parse_pricing
 from research.evidence import Comparables, parse_comparable
 from research.values import ItemValues
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
@@ -373,6 +375,14 @@ def test_a_wrong_own_value_is_explained_and_kept_in_the_form(browser, store):
     assert ItemValues(store).current("Q0001") is None
 
 
+def test_the_form_for_an_own_value_says_that_shipping_is_part_of_it(browser, store):
+    _add(store)
+
+    page = browser.get(RESEARCH)
+
+    assert "What a buyer pays in all, with shipping." in _text(page).partition("Value (USD)")[2]
+
+
 def test_an_old_value_asks_to_be_checked_and_earlier_ones_stay_readable(browser, store):
     _add(store, paid="700")
     values = ItemValues(store)
@@ -407,6 +417,36 @@ def test_a_sold_item_keeps_its_research_but_offers_no_forms(browser, store):
     assert "USD 700.00 sold" in _text(page)
     assert f'action="{RESEARCH}' not in page.text
     assert f'href="{RESEARCH}/comparables/' not in page.text
+
+
+# What the drawing compares the prices with
+
+
+def test_a_price_of_your_own_is_drawn_with_its_shipping_like_the_prices_you_found(browser, store):
+    _add(store, paid="150")
+    _found(store, "185", "200", "215")
+
+    def drawn():
+        return re.findall(r'class="strip-mark-text"[^>]*>([^<]+)<', browser.get(RESEARCH).text)
+
+    paid = "It cost you USD 150.00"
+    assert drawn() == [paid]
+
+    planned = {"fee_rate_percent": "10", "fixed_fee": "0", "shipping_cost": "10"}
+    pricing = ItemPricing(store)
+    pricing.save("Q0001", parse_pricing({**planned, "asking_price": "185"}))
+    assert drawn() == [paid, "You plan to ask at least USD 185.00"]
+    pricing.save("Q0001", parse_pricing({**planned, "asking_price": "185", "buyer_shipping": "15"}))
+    assert drawn() == [paid, "You plan to ask USD 200.00 in all"]
+
+    listings = MarketplaceListings(store)
+    listed = listings.start("Q0001", platform="ebay", asking_price="190", listed_on=str(TODAY))
+    assert drawn() == [paid, "You ask at least USD 190.00"]
+    for shipping, said in (("20", "210.00 in all"), ("0", "190.00")):
+        listings.edit(
+            listed.listing_id, buyer_shipping=shipping, listed_on=str(TODAY), url="", note=""
+        )
+        assert drawn() == [paid, f"You ask USD {said}"]
 
 
 # Looking it up

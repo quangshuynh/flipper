@@ -524,7 +524,7 @@ def add_value_command(inventory) -> None:
         _value,
         "show or record what an item is worth",
         more="Without options it shows the current value and the earlier ones. A value is an "
-        "estimate and never counts as income.",
+        "estimate of what a buyer pays in all, with shipping. It never counts as income.",
     )
     value.add_argument("inventory_id")
     kind = value.add_mutually_exclusive_group()
