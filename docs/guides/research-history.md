@@ -38,12 +38,14 @@ vs. Outcome** stands at the top:
 | --- | --- | --- |
 | What it costs you | The asking price with tax, shipping, trip, and other buying costs | Every [cost of the item](acquisition.md#what-it-cost-you) |
 | Selling price | Your expected selling price | What the buyer paid |
-| Profit, Return on its cost | Worked out from your assumptions | The [result of the sale](sales-accounting.md) |
+| Profit, Return on its cost | Worked out from your assumptions | The [result of the sale](sales-accounting.md), together with earlier sales that came back |
 | Time until it sold | The fewest and the most days you expected | The days between buying and selling it |
 | Miles, fuel, tolls, minutes | The trip you planned | The trip you recorded |
 
 The difference is what happened less what you expected. The page says whether the result is final.
-As long as a cost is unknown, it shows what is known "so far" and names what is missing.
+As long as a cost is unknown, it shows the limit that is certain, such as "at most USD 60.00", and
+names what is missing. Something that was lost, thrown away, or sent back has a result without a
+sale: what it had cost you.
 
 Linking changes no amount anywhere. The expected values stay in the snapshot, and your inventory and
 your sales keep their own. A snapshot is never edited and cannot be deleted, so it cannot be made to

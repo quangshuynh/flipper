@@ -37,6 +37,7 @@ from ebay.fulfillment import FulfillmentApiError, FulfillmentClient
 from ebay.reconciliation import reconcile_ebay_orders
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthError
+from inventory.archive import archive_reason_label
 from inventory.store import (
     InventoryNotFoundError,
     InventoryValidationError,
@@ -75,7 +76,7 @@ from web.deal_comparison import (
 from web.item_page import explain
 from web.passwords import verify_password
 from web.possible_purchases import possible_purchases
-from web.saved_research import comparisons, saved_research
+from web.saved_research import came_back, comparisons, saved_research, verdict
 from web.routes import (
     data,
     fees,
@@ -599,6 +600,7 @@ def research_snapshot_detail(request: Request, snapshot_id: str):
             status_code=404,
         )
     outcome = build_decision_outcome(store, snapshot, today=_today())
+    item = outcome.inventory
     return _render(
         request,
         "research_snapshot.html",
@@ -607,7 +609,10 @@ def research_snapshot_detail(request: Request, snapshot_id: str):
         snapshot=snapshot,
         research=saved_research(snapshot),
         outcome=outcome,
-        rows=comparisons(snapshot, outcome) if outcome.inventory else (),
+        archive_reason=archive_reason_label(item.archive_reason) if item else "",
+        came_back=came_back(outcome) if outcome.returned else "",
+        verdict=verdict(outcome),
+        rows=comparisons(snapshot, outcome) if item else (),
     )
 
 

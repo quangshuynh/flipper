@@ -18,7 +18,7 @@ from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.price_ladder import plan_there
 from marketplace.pricing import PricingPlan
-from reports.item_sales import Result, over_all
+from reports.item_sales import Result, is_written_off, over_all, write_off
 from reports.portfolio import STALE_VALUE_DAYS
 from reports.service import SaleReportRow
 from research.values import ValueRecord
@@ -201,6 +201,11 @@ def earned_in_words(result: Result) -> str:
     return f"{_verb(result)} {limited_amount(result.profit, result.bound)}"
 
 
+def cost_you_in_words(result: Result) -> str:
+    """The same about a sale that came back, such as "lost you USD 5.00"."""
+    return f"{_verb(result)} you {limited_amount(result.profit, result.bound)}"
+
+
 def result_in_words(row: SaleReportRow) -> str:
     """What one sale earned, as a sentence of its own."""
     result = Result.of(row)
@@ -226,9 +231,9 @@ def _with_returned(
     if sale is not None:
         what = over_all(len(returned) + 1)
         whole = Result.total([back, Result.of(sale)])
-    elif record.status == "archived" and record.archive_reason in WRITE_OFF_REASONS:
+    elif is_written_off(record):
         what = f"With its returned sale{plural}"
-        whole = Result.total([back, _write_off(record.cost_basis)])
+        whole = Result.total([back, write_off(record)])
     else:
         what = f"The returned sale{plural}"
     if back is None or whole is None:
@@ -239,8 +244,7 @@ def _with_returned(
         note = f"{names}. The other figures leave {'them' if plural else 'it'} out"
     else:
         question = f"{what} you {_verb(whole)}"
-        amount = limited_amount(back.profit, back.bound)
-        note = f"{names} came back and {_verb(back)} you {amount}"
+        note = f"{names} came back and {cost_you_in_words(back)}"
     limit = _limit(whole)
     return Figure(
         question,
@@ -255,12 +259,6 @@ def _without_result(sale: SaleReportRow | None, returned: Sequence[SaleReportRow
     rows = [*returned, *(() if sale is None else (sale,))]
     names = [row.sale.sale_id for row in rows if row.economics is None]
     return f"{listed(names)} {'have' if len(names) > 1 else 'has'} no result yet" if names else ""
-
-
-def _write_off(basis: CostBasis) -> Result | None:
-    if basis.recorded is None:
-        return None
-    return Result(-basis.recorded, Bound.EXACT if basis.complete else Bound.HIGHEST)
 
 
 def _selling_cost(row: SaleReportRow, path: str) -> Figure:

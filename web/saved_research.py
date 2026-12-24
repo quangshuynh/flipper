@@ -17,13 +17,16 @@ from deals.outcomes import DecisionOutcome, OutcomeMetric
 from deals.scoring import effect_on_score
 from inventory.amounts import format_exact
 from inventory.store import ResearchSnapshotRecord
-from reports.service import ProfitState
+from reports.item_sales import Result
+from reports.service import SELLING_COST_NAMES, SaleReportRow
 from research.evidence import NO_MARKETPLACE
 from research.prospects import PROSPECT_SOURCES
+from sales.bounds import Bound, bound_of_return, share_with_limit, with_limit
+from web.buying_advice import listed
 from web.context import money_to_cents, percent
 from web.evidence import CONDITION_CHOICES
+from web.item_summary import cost_you_in_words
 
-NOT_SOLD = "Not sold yet"
 NOT_FINAL = "Not final yet"
 _CONDITIONS = dict(CONDITION_CHOICES)
 
@@ -295,6 +298,65 @@ def comparisons(
     )
 
 
+@dataclass(frozen=True)
+class Verdict:
+    """How far the outcome is settled, and what keeps it open."""
+
+    text: str
+    is_final: bool = False
+    because: str = ""
+
+
+def verdict(outcome: DecisionOutcome) -> Verdict | None:
+    """Say whether the result is final, or nothing while there is none to wait for."""
+    if not outcome.is_over:
+        return None
+    if outcome.result is None:
+        return Verdict(_why_there_is_none(outcome))
+    if outcome.result.bound is Bound.EXACT:
+        return Verdict("This result is final.", is_final=True)
+    unknown = [*outcome.inventory.cost_basis.missing]
+    sales = _all_sales(outcome)
+    for row in sales:
+        of_sale = f" of {row.sale.sale_id}" if len(sales) > 1 else ""
+        unknown += [
+            f"{SELLING_COST_NAMES[category]}{of_sale}" for category in row.missing_categories
+        ]
+    return Verdict("This result is not final.", because=f"Still unknown: {', '.join(unknown)}.")
+
+
+def _all_sales(outcome: DecisionOutcome) -> tuple[SaleReportRow, ...]:
+    return (*outcome.returned, *(() if outcome.sale is None else (outcome.sale,)))
+
+
+def _why_there_is_none(outcome: DecisionOutcome) -> str:
+    """Name what nobody can enter first, so that nothing is asked for that would not help."""
+    sales = _all_sales(outcome)
+    for row in sales:
+        if row.sale.currency != "USD":
+            return (
+                f"There is no result, because {row.sale.sale_id} was sold in {row.sale.currency} "
+                "and the item bought in USD. Flipper never converts currencies."
+            )
+    if outcome.inventory.cost_basis.recorded is None:
+        return "There is no result yet, because the purchase price is unknown."
+    open_refunds = listed([row.sale.sale_id for row in sales if row.awaits_refund])
+    return f"There is no result yet, because the refund of {open_refunds} is unknown."
+
+
+def came_back(outcome: DecisionOutcome) -> str:
+    """What the returned sales did, as the end of a sentence that begins with their numbers."""
+    lost = Result.total(Result.of(row) for row in outcome.returned)
+    what = ", and what that cost you is not known yet"
+    if lost is not None:
+        what = f" and {cost_you_in_words(lost)}"
+    if outcome.sale is None:
+        return f"came back{what}."
+    count = len(outcome.returned) + 1
+    every = "both sales" if count == 2 else f"all {count} sales"
+    return f"came back before{what}. The profit below is that of {every} together."
+
+
 def _expected(metric: OutcomeMetric) -> Money | None:
     if metric.expected is None or metric.currency is None:
         return None
@@ -334,7 +396,7 @@ def _cost(outcome: DecisionOutcome) -> Comparison:
 def _selling_price(outcome: DecisionOutcome) -> Comparison:
     label, expected = "Selling price", _expected(outcome.resale)
     if outcome.sale is None:
-        return Comparison(label, _shown(expected), NOT_SOLD)
+        return Comparison(label, _shown(expected), _unsold(outcome))
     actual = Money(outcome.sale.sale.gross_amount, outcome.sale.sale.currency)
     return Comparison(label, _shown(expected), _shown(actual), _money_difference(actual, expected))
 
@@ -345,15 +407,22 @@ def _result(money: Money | None) -> str | None:
     return f"{_shown(Money(-money.amount, money.currency))} loss"
 
 
+def _unsold(outcome: DecisionOutcome) -> str:
+    """What stands in the place of a sale. Only something in stock can still be sold."""
+    without = {"archived": "Not sold", "sold": "No sale recorded"}
+    return without.get(outcome.inventory.status, "Not sold yet")
+
+
 def _profit(outcome: DecisionOutcome) -> Comparison:
     label, expected = "Profit", _expected(outcome.profit)
-    if outcome.sale is None:
-        return Comparison(label, _result(expected), NOT_SOLD)
-    if outcome.sale.economics is None:
+    if not outcome.is_over:
+        return Comparison(label, _result(expected), _unsold(outcome))
+    if outcome.result is None:
         return Comparison(label, _result(expected), None)
-    actual = Money(outcome.sale.economics.recorded_profit, outcome.sale.sale.currency)
-    if outcome.sale.profit_state is not ProfitState.REALIZED:
-        return Comparison(label, _result(expected), f"{_result(actual)} so far", NOT_FINAL)
+    actual, bound = Money(outcome.result.profit), outcome.result.bound
+    if bound is not Bound.EXACT:
+        so_far = with_limit(_result(actual), bound, loss=actual.amount < 0)
+        return Comparison(label, _result(expected), so_far, NOT_FINAL)
     return Comparison(
         label, _result(expected), _result(actual), _money_difference(actual, expected)
     )
@@ -362,18 +431,28 @@ def _profit(outcome: DecisionOutcome) -> Comparison:
 def _return(outcome: DecisionOutcome) -> Comparison:
     label, metric = "Return on its cost", outcome.roi
     expected = None if metric.expected is None else percent(metric.expected)
-    if outcome.sale is None:
-        return Comparison(label, expected, NOT_SOLD)
-    if outcome.sale.profit_state is ProfitState.PROVISIONAL:
-        return Comparison(label, expected, None, NOT_FINAL)
+    if not outcome.is_over:
+        return Comparison(label, expected, _unsold(outcome))
     if metric.actual is None:
         return Comparison(label, expected, None)
+    if outcome.result.bound is not Bound.EXACT:
+        return Comparison(label, expected, _open_return(outcome), NOT_FINAL)
     difference = ""
     if metric.expected is not None:
         difference = _compared(
             metric.actual, metric.expected, lambda points: f"{points * 100:,.1f} points"
         )
     return Comparison(label, expected, percent(metric.actual), difference)
+
+
+def _open_return(outcome: DecisionOutcome) -> str | None:
+    """The return of a sale that is not final, with the limit that is certain."""
+    if outcome.sale is None:
+        return None
+    basis, result = outcome.inventory.cost_basis, outcome.result
+    left = result.profit + basis.recorded
+    spread = bound_of_return(left, cost_known=basis.complete)
+    return share_with_limit(outcome.roi.actual, Bound.of_sum([result.bound, spread]))
 
 
 def _days(outcome: DecisionOutcome) -> Comparison:
@@ -383,7 +462,7 @@ def _days(outcome: DecisionOutcome) -> Comparison:
     if low is not None and high is not None:
         expected = _counted(high, "day") if low == high else f"{low} to {high} days"
     if outcome.sale is None:
-        return Comparison(label, expected, NOT_SOLD)
+        return Comparison(label, expected, _unsold(outcome))
     if held is None:
         return Comparison(label, expected, None)
     difference = ""

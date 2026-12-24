@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
+from inventory.archive import WRITE_OFF_REASONS
 from inventory.store import InventoryRecord, InventoryStore
 from reports.service import SaleReportRow, load_sale_row
 from sales.bounds import Bound
@@ -75,6 +76,19 @@ def load_item_sales(store: InventoryStore, record: InventoryRecord) -> ItemSales
             if sale.inventory_internal_id == record.internal_id
         )
     )
+
+
+def is_written_off(record: InventoryRecord) -> bool:
+    """Whether the item left for good without a sale, so that its cost is lost."""
+    return record.status == "archived" and record.archive_reason in WRITE_OFF_REASONS
+
+
+def write_off(record: InventoryRecord) -> Result | None:
+    """What was lost with such an item, or nothing without a purchase price."""
+    basis = record.cost_basis
+    if not is_written_off(record) or basis.recorded is None:
+        return None
+    return Result(-basis.recorded, Bound.EXACT if basis.complete else Bound.HIGHEST)
 
 
 def over_all(count: int) -> str:

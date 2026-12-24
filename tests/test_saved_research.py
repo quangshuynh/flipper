@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from inventory.archive import ARCHIVE_REASONS, archive_item
 from inventory.costs import PurchaseCosts
 from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
@@ -85,10 +86,22 @@ def _buy(store, *, price=600_00, **costs) -> str:
     return add_item(store, item, prospect_id="P0001").inventory_id
 
 
-def _sell(store, item, *, price="800", **costs):
-    facts = {"marketplace": "ebay", "sold_on": "2026-10-12", "price": price, "buyer_shipping": "0"}
+def _sell(store, item, *, price="800", day="2026-10-12", **costs):
+    facts = {"marketplace": "ebay", "sold_on": day, "price": price, "buyer_shipping": "0"}
     known = {"fees": "118", "shipping_cost": "17", "nothing_else": "yes"} | costs
     return ManualSales(store).record(item, parse_sale_facts(facts), parse_selling_costs(known))
+
+
+def _take_back(store, **amounts):
+    """The buyer sends it back. Without amounts, nothing is known about the refund yet."""
+    facts = parse_return_facts({"returned_on": "2026-10-20", "reason": "Did not fit"} | amounts)
+    return SaleCorrections(store).record_return("S000001", facts)
+
+
+# 800.00 - 118.00 - 17.00 is given back but for 8.00 of the fees, and the label back is 12.00. So
+# the return costs 17.00 + 8.00 + 12.00 = 37.00.
+SETTLED = {"refund": "800", "fee_credit": "110", "return_shipping": "12"}
+AGAIN = {"price": "750", "day": "2026-11-01", "fees": "100", "shipping_cost": "15"}
 
 
 def _table(page) -> dict[str, tuple[str, ...]]:
@@ -153,9 +166,10 @@ def test_a_result_is_not_final_while_a_cost_is_unknown(
     assert f"This result is not final. Still unknown: {missing}." in _text(page)
     table = _table(page)
     assert table["What it costs you"][1] == cost
-    assert re.fullmatch(r"USD \d+\.00 so far", table["Profit"][1])
+    # The same limits as on the page of the sale.
+    assert re.fullmatch(r"at most USD \d+\.00", table["Profit"][1])
+    assert re.fullmatch(r"at most \d+\.\d%", table["Return on its cost"][1])
     assert table["Profit"][2] == table["Return on its cost"][2] == "Not final yet"
-    assert table["Return on its cost"][1] == "Unknown"
 
 
 def test_an_unknown_purchase_price_leaves_the_result_unknown(browser, store):
@@ -181,11 +195,84 @@ def test_something_in_stock_has_no_result_yet(browser, store):
 
 def test_a_returned_sale_is_no_result(browser, store):
     copy = _keep(store)
+    _sell(store, _buy(store))
+    _take_back(store)
+    page = browser.get(copy)
+    assert _table(page)["Selling price"][1] == _table(page)["Profit"][1] == "Not sold yet"
+    said = "You bought it as Q0001 and have not sold it yet. S000001 came back"
+    assert f"{said}, and what that cost you is not known yet." in _text(page)
+    SaleCorrections(store).cancel_return("R000001")
+    _take_back(store, **SETTLED)
+    page = browser.get(copy)
+    assert _table(page)["Profit"][1] == "Not sold yet"
+    assert f"{said} and lost you USD 37.00." in _text(page)
+    assert 'href="/sales/S000001"' in page.text
+
+
+def test_what_an_earlier_sale_lost_belongs_to_the_outcome(browser, store):
+    copy = _keep(store)
     item = _buy(store)
-    sale = _sell(store, item)
-    facts = parse_return_facts({"returned_on": "2026-10-20", "reason": "Changed their mind"})
-    SaleCorrections(store).record_return(sale.sale_id, facts)
-    assert _table(browser.get(copy))["Selling price"][1] == "Not sold yet"
+    _sell(store, item)
+    _take_back(store, **SETTLED)
+    _sell(store, item, **AGAIN)
+    page = browser.get(copy)
+    # 750.00 - 100.00 - 15.00 - 600.00 = 35.00, less the 37.00 of the return.
+    table = _table(page)
+    assert table["Profit"] == ("USD 31.29", "USD 2.00 loss", "USD 33.29 less")
+    assert table["Return on its cost"] == ("5.0%", "-0.3%", "5.3 points less")
+    assert table["Selling price"][1] == "USD 750.00"
+    assert table["Time until it sold"][1] == "30 days"
+    assert (
+        "You bought it as Q0001 and sold it as S000002 . S000001 came back before and lost you "
+        "USD 37.00. The profit below is that of both sales together." in _text(page)
+    )
+    assert "This result is final." in _text(page)
+
+
+@pytest.mark.parametrize(
+    ("back", "profit", "verdict"),
+    [
+        (
+            {"refund": "800", "return_shipping": "12"},
+            ("USD 112.00 loss so far", "Not final yet"),
+            "This result is not final. Still unknown: marketplace fees of S000001.",
+        ),
+        (
+            {},
+            ("Unknown", ""),
+            "There is no result yet, because the refund of S000001 is unknown.",
+        ),
+    ],
+)
+def test_an_unsettled_return_keeps_the_outcome_open(browser, store, back, profit, verdict):
+    copy = _keep(store)
+    item = _buy(store)
+    _sell(store, item)
+    _take_back(store, **back)
+    _sell(store, item, **AGAIN)
+    page = browser.get(copy)
+    assert _table(page)["Profit"][1:] == profit
+    assert verdict in _text(page)
+    assert "This result is final." not in _text(page)
+
+
+@pytest.mark.parametrize(
+    ("reason", "profit", "share"),
+    [
+        ("lost", ("USD 600.00 loss", "USD 631.29 less"), ("-100.0%", "105.0 points less")),
+        ("kept", ("Not sold", ""), ("Not sold", "")),
+    ],
+)
+def test_what_left_without_a_sale_is_not_waited_for(browser, store, reason, profit, share):
+    copy = _keep(store)
+    archive_item(store, _buy(store), reason=reason)
+    page = browser.get(copy)
+    table = _table(page)
+    assert table["Selling price"][1] == table["Time until it sold"][1] == "Not sold"
+    assert (table["Profit"][1:], table["Return on its cost"][1:]) == (profit, share)
+    said = "You bought it as Q0001 and took it out of stock without a sale. Reason: "
+    assert f"{said}{ARCHIVE_REASONS[reason]}." in _text(page)
+    assert ("This result is final." in _text(page)) == (reason == "lost")
 
 
 def test_a_loss_is_called_a_loss(browser, store):

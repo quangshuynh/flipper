@@ -1613,7 +1613,7 @@ def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp
     provisional = client.get(snapshot_path)
     assert "USD 70.00" in provisional.text
     assert "This result is not final." in provisional.text
-    assert "USD 45.00 so far" in provisional.text
+    assert "at most USD 45.00" in provisional.text
     assert "Not final yet" in provisional.text
     assert f'href="/sales/{sale.sale_id}"' in provisional.text
     assert (
