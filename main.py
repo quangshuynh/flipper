@@ -1314,10 +1314,7 @@ def _resolve_storage_arguments(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Redirected output on Windows has no place for every character. A title with one must not end
-    # a command after its record was stored, which would look as if nothing had happened.
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="backslashreplace")
+    _keep_every_character()
     load_dotenv()
     args = build_parser().parse_args(argv)
     try:
@@ -1333,6 +1330,20 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if not existed and os.path.exists(database):
             _name_new_database(database)
+
+
+def _keep_every_character() -> None:
+    """Write what goes into a file or to another program in UTF-8.
+
+    Windows would use an old encoding there, which has no place for most characters. A console and
+    an encoding that the owner chose stay as they are. A character that cannot be shown must not end
+    a command after its record was stored, which would look as if nothing had happened.
+    """
+    chosen = os.environ.get("PYTHONIOENCODING") or os.environ.get("PYTHONUTF8")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            encoding = None if chosen or stream.isatty() else "utf-8"
+            stream.reconfigure(encoding=encoding, errors="backslashreplace")
 
 
 def _name_new_database(database: str) -> None:

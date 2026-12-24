@@ -521,6 +521,7 @@ def test_a_title_that_redirected_output_cannot_show_does_not_stop_a_command(
     cpu, monkeypatch, command
 ):
     cpu('inventory add --title "Fan \N{BLACK STAR} 120 mm"')
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
     redirected = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     monkeypatch.setattr("sys.stdout", redirected)
     status, _, _ = cpu.run(command)

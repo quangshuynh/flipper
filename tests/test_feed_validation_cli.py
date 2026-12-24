@@ -125,7 +125,8 @@ def test_a_title_the_console_cannot_show_does_not_hide_that_it_was_bought(monkey
     feed.write_text(json.dumps([{**LISTING, "title": "Fan \N{BLACK STAR}"}]), encoding="utf-8")
     database = tmp_path / "inventory.db"
     bought = ["--listing-id", "export-123", "--cost", "20", "--acquired-at", "2026-11-01"]
-    # What Windows gives a command whose output goes to a file.
+    # An encoding that the owner chose for output that goes to a file. The default has every sign.
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
     redirected = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
     monkeypatch.setattr("sys.stdout", redirected)
 

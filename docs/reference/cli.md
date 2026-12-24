@@ -32,7 +32,8 @@ example `python main.py sales record --help`.
 
 A command that did what you asked exits with status 0. One that refuses changes nothing and says
 why. It exits with status 1, or with status 2 when the command itself cannot be read, such as an
-unknown option or a word where a number belongs.
+unknown option or a word where a number belongs. What a command prints into a file or to another
+program is UTF-8, unless `PYTHONIOENCODING` names another encoding.
 
 ## From a find to a sale
 
@@ -244,7 +245,13 @@ python main.py offers accept O000001
 
 `inventory listing-text` prints a title and a description to copy. It is your own version when you
 saved one in the browser, and one written from the records otherwise. What to check before you post
-goes to standard error, so `> text.txt` keeps only the text.
+goes to standard error, so `> text.txt` keeps only the text. Windows PowerShell 5.1, the one that
+comes with Windows, changes characters such as ″ and ° on the way into the file. There, leave the
+writing to `cmd`:
+
+```powershell
+cmd /c "python main.py inventory listing-text Q0001 ebay > text.txt"
+```
 
 The other commands note what you did on a marketplace. With one active listing, `offers add` and
 `sales record` use it when you name no marketplace. `offers add` shows what the offer would leave,

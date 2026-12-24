@@ -96,7 +96,7 @@ def test_every_command_in_the_reference_can_be_read():
     named = re.findall(r"python main\.py ?([^`\n]*)", PAGE.read_text("utf-8"))
     assert len(named) > 100
     for command in named:
-        words = shlex.split(command)
+        words = shlex.split(command.partition(" > ")[0])  # the rest is for the terminal
         if "--help" not in words:
             main.build_parser().parse_args(words)
 
