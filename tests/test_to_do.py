@@ -170,6 +170,19 @@ def _take_down(store, item):
     MarketplaceListings(store).end(listing.listing_id, reason="ended", ended_on=_ago(0))
 
 
+def _leave_unchanged(store):
+    item = _ready(store)
+    MarketplaceListings(store).start(
+        item, platform="facebook", asking_price="150", listed_on=_ago(31)
+    )
+    return item
+
+
+def _keep_price(store, item):
+    (listing,) = MarketplaceListings(store).list(item, active_only=True)
+    MarketplaceListings(store).keep_price(listing.listing_id, on=_ago(0))
+
+
 def _forget_price(store):
     item = _ready(store)
     CostLedger(store).set_purchase_costs(item, PurchaseCosts(None))
@@ -255,6 +268,14 @@ CASES = {
         "/inventory?needs=value",
         _value_today,
     ),
+    "old asking price": Case(
+        _leave_unchanged,
+        "listing has had the same price for 31 days",
+        "/inventory/{0}/listings/L000001#price",
+        "listings have had the same price for more than 30 days",
+        "/inventory?needs=asking",
+        _keep_price,
+    ),
     "no files": Case(
         lambda store: _ready(store, files=0),
         "item has no photos or files",
@@ -328,11 +349,37 @@ def test_the_most_pressing_things_come_first(browser, store):
         CASES["no purchase price"].one,
         CASES["unknown selling costs"].one,
         "items need a value",
+        CASES["old asking price"].one,
         CASES["no files"].one,
         CASES["no eBay link"].one,
     ]
     # Somebody else waits for the first two. Only these stand out.
     assert browser.get("/").text.count('<strong class="is-urgent">') == 2
+
+
+def test_two_listings_of_one_item_are_named_with_their_marketplaces(browser, store):
+    item = _leave_unchanged(store)
+    MarketplaceListings(store).start(item, platform="ebay", asking_price="160", listed_on=_ago(40))
+    MarketplaceListings(store).start(item, platform="mercari", asking_price="5", listed_on=_ago(30))
+
+    assert _tasks(browser) == {
+        "listings have had the same price for more than 30 days": (
+            2,
+            f"{item} on eBay and Facebook Marketplace",
+            f"/inventory/{item}/selling#listings",
+        )
+    }
+    rows = browser.get(f"/inventory/{item}/selling").text
+    assert (rows.count("Same price for 40 days."), rows.count("Same price for 31 days.")) == (1, 1)
+    assert "Same price for 30 days" not in rows
+
+
+def test_the_price_is_no_question_once_a_buyer_has_agreed_on_one(browser, store):
+    item = _leave_unchanged(store)
+    offer = _offer(store, item)
+    Offers(store).decide(offer.offer_id, "accepted", decided_on=_ago(1))
+
+    assert list(_tasks(browser)) == [CASES["accepted offer"].one]
 
 
 def test_missing_and_old_values_are_told_apart(browser, store):

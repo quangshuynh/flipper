@@ -84,6 +84,7 @@ entered stays unknown.
 | 26 | `market_values` | Which condition an item was in when it was valued. A value counts only for that one. A value from before does not say it, and counts unless the item is for parts |
 | 27 | `item_events`, `market_values` | A trigger each. `INSERT OR REPLACE` deletes the old row without asking the trigger that refuses a deletion, so this one refuses the insert |
 | 28 | `costs_never_known` | Unknown costs of an item or of a sale that the owner will never find out. They stay unknown in every result, and only the list of things to do leaves them out |
+| 29 | `marketplace_listings` | The day on which the owner looked at the price of a listing and left it as it was, so that nothing asks about it again too soon |
 
 Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
 Q-numbers, so their numbers are never used twice.

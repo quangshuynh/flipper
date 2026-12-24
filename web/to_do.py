@@ -16,11 +16,12 @@ from inventory.archive import WRITE_OFF_REASONS
 from inventory.costs import COST_PARTS
 from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.store import InventoryRecord, InventoryStore
-from marketplace.listings import ListingRecord, MarketplaceListings
+from marketplace.listings import PRICE_REVIEW_DAYS, ListingRecord, MarketplaceListings
 from marketplace.offers import OfferRecord, Offers
 from reports.portfolio import STALE_VALUE_DAYS, is_stale
 from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
 from research.values import ItemValues, ValueRecord
+from web.buying_advice import listed
 
 _NAMED = 4  # so many numbers are named before "and 7 more" says it better
 
@@ -106,6 +107,16 @@ def _needs_value(item: InventoryRecord, shelf: Shelf) -> bool:
     return _in_stock(item) and (value is None or is_stale(value, shelf.today))
 
 
+def _old_prices(item: InventoryRecord, shelf: Shelf) -> list[ListingRecord]:
+    listings = shelf.listings.get(item.internal_id, ())
+    return [listing for listing in listings if listing.price_is_old(shelf.today)]
+
+
+def _has_old_price(item: InventoryRecord, shelf: Shelf) -> bool:
+    """Once a buyer has agreed on a price, the asking price is no question any more."""
+    return _in_stock(item) and not _awaits_sale(item, shelf) and bool(_old_prices(item, shelf))
+
+
 def _has_no_files(item: InventoryRecord, shelf: Shelf) -> bool:
     return _in_stock(item) and not shelf.files.get(item.internal_id)
 
@@ -153,6 +164,7 @@ NEEDS = {
         Need("sale", "Record the sale", "/selling#record-sale", _awaits_sale),
         Need("price", "Add the price", "/costs", _has_no_price),
         Need("value", "Find its value", "/research", _needs_value),
+        Need("asking", "Look at the price", "/selling#listings", _has_old_price),
         Need("files", "Add photos", "#files-title", _has_no_files),
         Need("ebay", "Link it to eBay", "/edit", _has_no_ebay_link),
     )
@@ -201,6 +213,7 @@ def to_do(
         ),
         _sales([row for row in sales if row.to_enter]),
         _values(waiting["value"], shelf),
+        _asking_prices(waiting["asking"], shelf),
         _items(
             "files",
             waiting["files"],
@@ -248,12 +261,13 @@ def _listings(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
         if len(listings) == 1
         else "listings are still online for items that are gone"
     )
-    detail = (
-        f"{items[0].inventory_id} on {' and '.join(listing.label for listing in listings)}"
-        if len(items) == 1
-        else _names([item.inventory_id for item in items])
-    )
-    return Task(len(listings), text, detail, _place("ending", items), urgent=True)
+    return Task(len(listings), text, _where(items, listings), _place("ending", items), urgent=True)
+
+
+def _where(items: Sequence[InventoryRecord], listings: Sequence[ListingRecord]) -> str:
+    if len(items) == 1:
+        return f"{items[0].inventory_id} on {listed([listing.label for listing in listings])}"
+    return _names([item.inventory_id for item in items])
 
 
 def _agreements(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
@@ -337,6 +351,26 @@ def _values(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
     return Task(len(items), text, detail, _place("value", items))
 
 
+def _asking_prices(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
+    listings = [listing for item in items for listing in _old_prices(item, shelf)]
+    if not listings:
+        return None
+    if len(listings) == 1:
+        (listing,) = listings
+        return Task(
+            1,
+            f"listing has had the same price for {listing.days_at_price(shelf.today)} days",
+            f"{_where(items, listings)}, {format_money(listing.asking_price_cents)}",
+            f"/inventory/{listing.inventory_id}/listings/{listing.listing_id}#price",
+        )
+    return Task(
+        len(listings),
+        f"listings have had the same price for more than {PRICE_REVIEW_DAYS} days",
+        _where(items, listings),
+        _place("asking", items),
+    )
+
+
 def _items(key: str, items: Sequence[InventoryRecord], one: str, many: str) -> Task | None:
     if not items:
         return None
@@ -357,8 +391,6 @@ def _named(item: InventoryRecord) -> str:
 
 
 def _names(numbers: Sequence[str]) -> str:
-    if len(numbers) == 1:
-        return numbers[0]
     if len(numbers) <= _NAMED + 1:
-        return f"{', '.join(numbers[:-1])} and {numbers[-1]}"
+        return listed(numbers)
     return f"{', '.join(numbers[:_NAMED])} and {len(numbers) - _NAMED} more"

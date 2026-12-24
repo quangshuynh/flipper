@@ -19,6 +19,7 @@ from marketplace.fee_profiles import FeeProfiles
 from marketplace.listings import (
     END_REASONS,
     LISTING_NOTE_MAX,
+    PRICE_REVIEW_DAYS,
     SOLD,
     ListingNotFoundError,
     ListingRecord,
@@ -369,6 +370,7 @@ def _show_listing(
         fields=form.values,
         edits={form.scope: form},
         note_max=LISTING_NOTE_MAX,
+        review_days=PRICE_REVIEW_DAYS,
         **refusals(problems, price=listing.active, end=listing.active, edit=True),
         today=today(),
         **context,
@@ -425,10 +427,17 @@ async def edit_listing(request: Request, inventory_id: str, listing_id: str):
 @router.post("/inventory/{inventory_id}/listings/{listing_id}/price")
 async def reprice_listing(request: Request, inventory_id: str, listing_id: str):
     def change(listings: MarketplaceListings, listing: ListingRecord, fields: _Fields) -> str:
-        listings.reprice(
-            listing.listing_id, fields.get("price", ""), effective_on=fields.get("effective_on", "")
+        if fields.get("keep"):
+            after = listings.keep_price(listing.listing_id, on=local_today())
+        else:
+            day = fields.get("effective_on", "")
+            after = listings.reprice(listing.listing_id, fields.get("price", ""), effective_on=day)
+        if after.asking_price_cents != listing.asking_price_cents:
+            return "Price saved. Change it on the marketplace too, because Flipper cannot do that."
+        return (
+            f"The price stays at {format_money(after.asking_price_cents)}. Flipper reminds you "
+            f"again after {PRICE_REVIEW_DAYS} days."
         )
-        return "Price saved. Change it on the marketplace too, because Flipper cannot do that."
 
     return await _change_listing(request, inventory_id, listing_id, "price", change)
 

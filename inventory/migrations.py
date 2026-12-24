@@ -562,6 +562,17 @@ def _costs_nobody_will_know(connection: sqlite3.Connection) -> None:
     )
 
 
+def _price_that_stays(connection: sqlite3.Connection) -> None:
+    """v29: the day on which the owner looked at the price of a listing and left it as it was.
+
+    ``NULL`` means that this has not happened since the current price took effect.
+    """
+    connection.execute(
+        f"""ALTER TABLE marketplace_listings ADD COLUMN price_kept_on TEXT
+            CHECK ({_optional("price_kept_on", _date_check("price_kept_on"))})"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -576,6 +587,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (26, _condition_of_a_value),
     (27, _no_replaced_entries),
     (28, _costs_nobody_will_know),
+    (29, _price_that_stays),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

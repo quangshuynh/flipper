@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from inventory.store import InventoryStore
 
 LISTING_NOTE_MAX = 500
+# A price that has stood still for longer than this should be looked at again.
+PRICE_REVIEW_DAYS = 30
 SOLD = "sold"
 # Stored reason -> label. The owner chooses among the first three; only a sale sets "sold".
 END_REASONS: dict[str, str] = {
@@ -71,6 +73,8 @@ class ListingRecord:
     platform: str
     url: str | None
     asking_price_cents: int
+    priced_on: str  # when the current price took effect
+    price_kept_on: str | None  # when the owner last looked at it since then, and left it
     buyer_shipping_cents: int | None
     listed_on: str
     ended_on: str | None
@@ -95,6 +99,20 @@ class ListingRecord:
         # A listing dated by a local calendar ahead of UTC can start one day after ``today``.
         return max(0, (last - date.fromisoformat(self.listed_on)).days)
 
+    @property
+    def price_decided_on(self) -> str:
+        """The day on which the owner last set the price, or looked at it and kept it."""
+        return self.price_kept_on or self.priced_on
+
+    def days_at_price(self, today: date) -> int:
+        """Whole days since the current price took effect."""
+        return max(0, (today - date.fromisoformat(self.priced_on)).days)
+
+    def price_is_old(self, today: date) -> bool:
+        """Whether it is time to look at the price again. Keeping it starts the count anew."""
+        waited = (today - date.fromisoformat(self.price_decided_on)).days
+        return self.active and waited > PRICE_REVIEW_DAYS
+
 
 @dataclass(frozen=True)
 class PricePoint:
@@ -105,7 +123,9 @@ class PricePoint:
     recorded_at: str
 
 
-_LISTING_SELECT = """SELECT listing.*, item.inventory_id
+_LISTING_SELECT = """SELECT listing.*, item.inventory_id,
+        (SELECT max(effective_on) FROM listing_prices
+          WHERE listing_internal_id = listing.internal_id) AS priced_on
     FROM marketplace_listings AS listing
     JOIN inventory_items AS item ON item.internal_id = listing.inventory_internal_id"""
 
@@ -119,6 +139,8 @@ def _listing(row: sqlite3.Row) -> ListingRecord:
         platform=row["platform"],
         url=row["url"],
         asking_price_cents=row["asking_price_cents"],
+        priced_on=row["priced_on"],
+        price_kept_on=row["price_kept_on"],
         buyer_shipping_cents=row["buyer_shipping_cents"],
         listed_on=row["listed_on"],
         ended_on=row["ended_on"],
@@ -218,6 +240,17 @@ def _prices(connection: sqlite3.Connection, listing: ListingRecord) -> list[Pric
         (listing.internal_id,),
     ).fetchall()
     return [PricePoint(row["price_cents"], row["effective_on"], row["recorded_at"]) for row in rows]
+
+
+def _to_price(connection: sqlite3.Connection, listing_id: str, day: str) -> ListingRecord:
+    """Return a listing whose price can be decided about on that day, or say why it cannot."""
+    listing = listing_in(connection, listing_id)
+    _require_active(listing)
+    if day < listing.priced_on:
+        raise InventoryValidationError(
+            f"price date cannot be before {listing.priced_on}, when the current price took effect"
+        )
+    return listing
 
 
 def _add_price(
@@ -338,15 +371,15 @@ class MarketplaceListings:
             _require_free_marketplace(connection, item["internal_id"], key)
             at = self._store.now()
             listing_id = self._store.next_identifier(connection, "listing_id_sequence", "L")
-            connection.execute(
+            row = connection.execute(
                 """INSERT INTO marketplace_listings (
                     listing_id, inventory_internal_id, platform, url, asking_price_cents,
                     buyer_shipping_cents, listed_on, note, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (listing_id, item["internal_id"], key, link, price, shipping, day, text, at, at),
             )
+            _add_price(connection, row.lastrowid, price, day, at)
             listing = listing_in(connection, listing_id)
-            _add_price(connection, listing.internal_id, price, day, at)
             changes = self._mark_listed(connection, item, listing)
             _record(
                 connection,
@@ -410,24 +443,20 @@ class MarketplaceListings:
     def reprice(
         self, listing_id: str, price: str | Decimal, *, effective_on: str | date
     ) -> ListingRecord:
-        """Note a new asking price. Earlier prices stay in the price history."""
+        """Note a new asking price. Earlier prices stay in the price history.
+
+        The same price on a later day means that it was kept.
+        """
         cents = required_usd(price, "asking price")
         day = parse_day(effective_on, "price date", now=self._store.now())
         with self._store.transaction() as connection:
-            listing = listing_in(connection, listing_id)
-            _require_active(listing)
-            latest = _prices(connection, listing)[-1]
-            if day < latest.effective_on:
-                raise InventoryValidationError(
-                    f"price date cannot be before {latest.effective_on}, when the current price "
-                    "took effect"
-                )
+            listing = _to_price(connection, listing_id, day)
             if cents == listing.asking_price_cents:
-                return listing
+                return self._keep(connection, listing, day)
             at = self._store.now()
             connection.execute(
-                "UPDATE marketplace_listings SET asking_price_cents = ?, updated_at = ? "
-                "WHERE internal_id = ?",
+                "UPDATE marketplace_listings SET asking_price_cents = ?, price_kept_on = NULL, "
+                "updated_at = ? WHERE internal_id = ?",
                 (cents, at, listing.internal_id),
             )
             _add_price(connection, listing.internal_id, cents, day, at)
@@ -443,6 +472,35 @@ class MarketplaceListings:
                 changes={"asking_price_cents": (listing.asking_price_cents, cents)},
             )
             return listing_in(connection, listing.listing_id)
+
+    def keep_price(self, listing_id: str, *, on: str | date) -> ListingRecord:
+        """Note that the owner looked at the asking price and leaves it as it is."""
+        day = parse_day(on, "price date", now=self._store.now())
+        with self._store.transaction() as connection:
+            return self._keep(connection, _to_price(connection, listing_id, day), day)
+
+    def _keep(
+        self, connection: sqlite3.Connection, listing: ListingRecord, day: str
+    ) -> ListingRecord:
+        if day <= listing.price_decided_on:
+            return listing
+        at = self._store.now()
+        connection.execute(
+            "UPDATE marketplace_listings SET price_kept_on = ?, updated_at = ? "
+            "WHERE internal_id = ?",
+            (day, at, listing.internal_id),
+        )
+        _record(
+            connection,
+            listing,
+            at=at,
+            kind="listing_price_kept",
+            summary=(
+                f"{listing.label} price kept at {format_money(listing.asking_price_cents)} on {day}"
+            ),
+            changes={"price_kept_on": (listing.price_kept_on, day)},
+        )
+        return listing_in(connection, listing.listing_id)
 
     def end(self, listing_id: str, *, reason: str, ended_on: str | date) -> ListingRecord:
         """Note that a listing is no longer online and did not lead to a sale.

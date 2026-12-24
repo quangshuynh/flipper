@@ -1,7 +1,7 @@
 """Where an item is offered, what buyers offer, and recording its sale in the browser."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -16,11 +16,15 @@ from marketplace.pricing import ItemPricing, parse_pricing
 from reports.service import load_sale_row
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts
-from tests.test_item_pages import _add, _follow, _press, _text, _token
+from tests.test_item_pages import _add, _buttons, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
 
 TODAY = date.today().isoformat()
+
+
+def _ago(days):
+    return (date.today() - timedelta(days=days)).isoformat()
 
 
 @pytest.fixture
@@ -237,6 +241,28 @@ def test_a_new_price_keeps_the_ones_before_it(browser, store, item):
     assert early.status_code == 400
     assert _value(early, "price-price") == "480"
     assert MarketplaceListings(store).get("L000001").asking_price_cents == 49900
+
+
+def test_a_price_that_stood_still_can_be_kept(browser, store, item):
+    _list(store, item, listed_on=_ago(47))
+    path = f"/inventory/{item}/listings/L000001"
+    page = browser.get(path)
+    assert (
+        "The price has been the same for 47 days. A lower one may bring a buyer. If you want to "
+        "wait, keep it, and Flipper reminds you again after 30 days." in _text(page)
+    )
+    assert "Keep this price" in _buttons(page)
+
+    text = _text(_follow(browser, _press(browser, f"{path}/price", keep="yes")))
+    assert "The price stays at USD 520.00. Flipper reminds you again after 30 days." in text
+    assert f"Asking price USD 520.00 Since {_ago(47)}, kept on {TODAY}" in text
+    assert "The price has been the same" not in text and "Keep this price" not in text
+    assert "Earlier prices" not in text
+
+    # The same price, typed into the form, says the same.
+    MarketplaceListings(store).reprice("L000001", "500", effective_on=TODAY)
+    again = _press(browser, f"{path}/price", price="500", effective_on=TODAY)
+    assert "The price stays at USD 500.00." in _text(_follow(browser, again))
 
 
 def test_ending_the_last_listing_and_taking_that_back(browser, store, item):

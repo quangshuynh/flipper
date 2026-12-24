@@ -319,6 +319,9 @@ def test_a_listing_is_noted_repriced_and_ended(item):
         "L000001: USD 249.00 -> USD 235.00 on 2026-12-12\n"
     )
     assert item("listings reprice L000001 235") == (
+        "L000001 stays at USD 235.00, kept on 2026-12-15\n"
+    )
+    assert item("listings reprice L000001 235") == (
         "Nothing changed: L000001 already asks USD 235.00\n"
     )
     item("listings edit L000001 --buyer-shipping 12 --note pictures --url https://example.com/1")
@@ -329,7 +332,7 @@ def test_a_listing_is_noted_repriced_and_ended(item):
         "Note: pictures\n"
         "Prices\n"
         "  2026-12-10 | USD 249.00\n"
-        "  2026-12-12 | USD 235.00\n"
+        "  2026-12-12 | USD 235.00 | kept on 2026-12-15\n"
     )
     ended = "L000001 | Q0001 | Garage group | USD 235.00 | 2026-12-10 to 2026-12-14 | Expired\n"
     assert item("listings end L000001 --reason expired --date 2026-12-14") == (
@@ -339,6 +342,16 @@ def test_a_listing_is_noted_repriced_and_ended(item):
     assert item("listings list Q0001 --all") == ended
     assert item("listings reopen L000001").startswith("Reopened L000001 | Q0001 | Garage group |")
     assert item.store.get("Q0001").status == "listed"
+
+
+def test_a_price_that_stood_still_is_named_in_the_list(item):
+    item("listings add Q0001 --marketplace ebay --asking-price 249 --date 2026-12-10")
+    item.set_clock("2027-01-09T12:00:00Z")
+    assert item("listings list").endswith(" | since 2026-12-10 (30 days)\n")
+    item.set_clock("2027-01-10T12:00:00Z")
+    assert item("listings list").endswith(
+        " | since 2026-12-10 (31 days) | same price for 31 days\n"
+    )
 
 
 def test_ages_are_counted_to_the_same_day_as_on_the_pages(item):

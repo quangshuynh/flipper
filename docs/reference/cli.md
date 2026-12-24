@@ -248,7 +248,8 @@ goes to standard error, so `> text.txt` keeps only the text.
 The other commands note what you did on a marketplace. With one active listing, `offers add` and
 `sales record` use it when you name no marketplace. `offers add` shows what the offer would leave,
 with the fees of the marketplace and the shipping of the listing it came from. An accepted offer is
-not a sale yet.
+not a sale yet. `listings list` names a price that has been the same for more than 30 days.
+`listings reprice` with that same price says that you keep it, for another 30 days.
 
 An offer can also be corrected, end in another way, and be opened again. So can a listing:
 

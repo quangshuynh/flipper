@@ -18,6 +18,7 @@ those when there are several. A line disappears when nothing is left to do.
 | Items without a purchase price | Items in stock, and items that you wrote off, because their loss is unknown without it. Something you got for free has a price, which is zero. | Entering what you paid, or [saying that you will never know it](acquisition.md#when-you-will-never-know) |
 | Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them, or saying that you will never know it |
 | Items that need a value | Items in stock without a value, with one for another condition than the item is in now, or with one that is older than 90 days. | A new value on the item's **Research** tab |
+| Listings with the same price for more than 30 days | Active listings of items in stock whose price you have neither changed nor kept for that long. Once you have accepted an offer, the asking price does not matter any more. | A new price, or **Keep this price** on the page of the listing |
 | Items without photos or files | Items in stock without an attachment. | Attaching a file; the item page shows the command |
 | Listed items that are not linked to eBay | Items listed on eBay that lack the item ID or the SKU by which Flipper recognizes them. Only once you have [connected eBay](ebay.md), because Flipper reads nothing from it before. An item that is only listed somewhere else needs no link. | Entering both |
 

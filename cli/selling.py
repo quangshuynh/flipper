@@ -187,8 +187,13 @@ def _left(outcome: Outcome, plan: PricingPlan) -> str:
 
 def listing_line(listing: ListingRecord) -> str:
     if listing.active:
-        dates = f"since {listing.listed_on} ({counted(listing.days_listed(report_day()), 'day')})"
-        outcome = ""
+        today = report_day()
+        dates = f"since {listing.listed_on} ({counted(listing.days_listed(today), 'day')})"
+        outcome = (
+            f"same price for {listing.days_at_price(today)} days"
+            if listing.price_is_old(today)
+            else ""
+        )
     else:
         dates = f"{listing.listed_on} to {listing.ended_on}"
         outcome = END_REASONS.get(listing.end_reason or "", listing.end_reason)
@@ -300,22 +305,26 @@ def _show_listing(store: InventoryStore, args: argparse.Namespace) -> None:
     if listing.note:
         print(f"Note: {listing.note}")
     print("Prices")
-    for price in listings.prices(listing.listing_id):
+    kept = f"kept on {listing.price_kept_on}" if listing.price_kept_on else None
+    *earlier, current = listings.prices(listing.listing_id)
+    for price in earlier:
         print(f"  {line(price.effective_on, format_money(price.price_cents))}")
+    print(f"  {line(current.effective_on, format_money(current.price_cents), kept)}")
 
 
 def _reprice(store: InventoryStore, args: argparse.Namespace) -> None:
     listings = MarketplaceListings(store)
-    before = listings.get(args.listing_id).asking_price_cents
+    before = listings.get(args.listing_id)
     day = day_or_today(args.date)
     listing = listings.reprice(args.listing_id, args.asking_price, effective_on=day)
-    if listing.asking_price_cents == before:
-        print(f"Nothing changed: {listing.listing_id} already asks {format_money(before)}")
-        return
-    print(
-        f"{listing.listing_id}: {format_money(before)} -> "
-        f"{format_money(listing.asking_price_cents)} on {day}"
-    )
+    price = format_money(listing.asking_price_cents)
+    if listing.asking_price_cents != before.asking_price_cents:
+        earlier = format_money(before.asking_price_cents)
+        print(f"{listing.listing_id}: {earlier} -> {price} on {day}")
+    elif listing.price_kept_on != before.price_kept_on:
+        print(f"{listing.listing_id} stays at {price}, kept on {listing.price_kept_on}")
+    else:
+        print(f"Nothing changed: {listing.listing_id} already asks {price}")
 
 
 def _end_listing(store: InventoryStore, args: argparse.Namespace) -> None:

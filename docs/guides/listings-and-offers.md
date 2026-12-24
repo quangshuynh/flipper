@@ -18,7 +18,9 @@ profit is unknown, whatever you planned on the **Pricing** tab.
 The first listing marks the item as listed, and ending the last one puts it back in stock. Open a
 listing to:
 
-- **Change the price.** Flipper keeps the earlier prices with their days.
+- **Change the price.** Flipper keeps the earlier prices with their days. When a price has been the
+  same for more than 30 days, the dashboard reminds you to look at it. If you would rather wait,
+  **Keep this price** puts that off for another 30 days.
 - **End the listing**, because you took it down, because it expired, or because the marketplace
   removed it. A sale ends it too, so record the sale instead when it sold.
 - **Correct what you noted**, or **make it active again** when you ended it by mistake.

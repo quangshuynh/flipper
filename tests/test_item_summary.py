@@ -144,6 +144,32 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
     assert "USD 745.00 on Facebook Marketplace is waiting" in _facts(store)[1].text
 
 
+def test_a_price_that_stood_still_is_the_next_thing_to_look_at(store):
+    page = f"/inventory/{_add(store)}"
+    listings = MarketplaceListings(store)
+    listings.start("Q0001", platform="ebay", asking_price="789.99", listed_on="2026-11-21")
+
+    step = _facts(store)[1]
+    assert step.text == (
+        "Listed on eBay for USD 789.99, for 31 days. No offer is waiting, and the price has been "
+        "the same for 31 days."
+    )
+    assert step.actions[0] == ("Look at the price", f"{page}/listings/L000001#price")
+
+    # Which one it is has to be said once there are several.
+    listings.start("Q0001", platform="mercari", asking_price="800", listed_on="2026-12-20")
+    step = _facts(store)[1]
+    assert step.text.endswith("and the price on eBay has been the same for 31 days.")
+    assert step.actions[0] == ("Look at the price", f"{page}/listings/L000001#price")
+
+    listings.start("Q0001", platform="facebook", asking_price="700", listed_on="2026-11-01")
+    step = _facts(store)[1]
+    assert step.text.endswith(
+        "and the prices on Facebook Marketplace and eBay have been the same for more than 30 days."
+    )
+    assert step.actions[0] == ("Look at the prices", f"{page}/selling#listings")
+
+
 def test_a_value_for_another_condition_leads_back_to_research(store):
     _add(store, price="230")
     _describe(store, "used_tested")

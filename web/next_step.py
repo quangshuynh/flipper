@@ -14,7 +14,7 @@ from datetime import date
 from inventory.amounts import format_money
 from inventory.details import ItemDetails
 from inventory.store import InventoryRecord
-from marketplace.listings import ListingRecord
+from marketplace.listings import PRICE_REVIEW_DAYS, ListingRecord
 from marketplace.offers import OfferRecord
 from marketplace.pricing import PricingPlan
 from reports.service import ProfitState, SaleReportRow
@@ -87,10 +87,10 @@ def next_step(
     if countered:
         return _waiting_for_buyers(page, countered, record_sale)
     if active:
-        return NextStep(
-            f"{_where_listed(active, today)} No offer is waiting.",
-            (record_sale, ("Add an offer", f"{page}/selling#offers")),
-        )
+        more = (record_sale, ("Add an offer", f"{page}/selling#offers"))
+        if old := [listing for listing in active if listing.price_is_old(today)]:
+            return _old_prices(page, active, old, today, more)
+        return NextStep(f"{_where_listed(active, today)} No offer is waiting.", more)
     if record.status == "listed":
         return NextStep(
             "This item is marked as listed, but it is not recorded where.",
@@ -175,6 +175,25 @@ def _where_listed(active: Sequence[ListingRecord], today: date) -> str:
     days = max(listing.days_listed(today) for listing in active)
     since = "since today" if days == 0 else f"for {days} {'day' if days == 1 else 'days'}"
     return f"Listed {' and '.join(places)}, {since}."
+
+
+def _old_prices(
+    page: str,
+    active: Sequence[ListingRecord],
+    old: Sequence[ListingRecord],
+    today: date,
+    more: tuple[tuple[str, str], ...],
+) -> NextStep:
+    where = f" on {listed([listing.label for listing in old])}" if len(active) > 1 else ""
+    if len(old) == 1:
+        price = f"the price{where} has been the same for {old[0].days_at_price(today)} days"
+        look = ("Look at the price", f"{page}/listings/{old[0].listing_id}#price")
+    else:
+        price = f"the prices{where} have been the same for more than {PRICE_REVIEW_DAYS} days"
+        look = ("Look at the prices", f"{page}/selling#listings")
+    return NextStep(
+        f"{_where_listed(active, today)} No offer is waiting, and {price}.", (look, *more)
+    )
 
 
 def _contradicting_sales(record: InventoryRecord, open_sales: Sequence[str]) -> NextStep:

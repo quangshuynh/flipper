@@ -379,7 +379,7 @@ def test_an_unchanged_price_or_edit_adds_nothing(store, listings):
     listings.start("Q0001", **EBAY, url="https://www.ebay.com/itm/110000000001", note="Boxed")
     before = everything(store)
 
-    same = listings.reprice("L000001", "250", effective_on="2026-11-12")
+    same = listings.reprice("L000001", "250", effective_on="2026-11-05")
     listings.edit(
         "L000001",
         url=" https://www.ebay.com/itm/110000000001 ",
@@ -390,6 +390,64 @@ def test_an_unchanged_price_or_edit_adds_nothing(store, listings):
 
     assert same.asking_price_cents == 25000
     assert everything(store) == before
+
+
+def test_a_price_is_old_after_thirty_days_until_it_is_kept_or_changed(store, listings):
+    add(store)
+    started = listings.start("Q0001", platform="ebay", asking_price="250", listed_on="2026-10-01")
+    assert (started.priced_on, started.price_kept_on) == ("2026-10-01", None)
+
+    def is_old(day):
+        return listings.get("L000001").price_is_old(date.fromisoformat(day))
+
+    assert (is_old("2026-10-31"), is_old("2026-11-01")) == (False, True)
+
+    kept = listings.keep_price("l000001", on="2026-11-05")
+    assert (kept.asking_price_cents, kept.priced_on) == (25000, "2026-10-01")
+    assert kept.price_kept_on == "2026-11-05"
+    assert (is_old("2026-12-05"), is_old("2026-12-06")) == (False, True)
+    # What it cost before is a list of changes, and nothing has changed.
+    assert [point.price_cents for point in listings.prices("L000001")] == [25000]
+    event = events(store)[-1]
+    assert (event.kind, event.subject_id) == ("listing_price_kept", "L000001")
+    assert event.summary == "L000001: eBay price kept at USD 250.00 on 2026-11-05"
+
+    changed = listings.reprice("L000001", "240", effective_on="2026-11-20")
+    assert (changed.priced_on, changed.price_kept_on) == ("2026-11-20", None)
+    assert (is_old("2026-12-20"), is_old("2026-12-21")) == (False, True)
+
+    listings.end("L000001", reason="ended", ended_on="2026-11-30")
+    assert not is_old("2027-06-01")
+
+
+def test_noting_the_same_price_on_a_later_day_keeps_it(store, listings):
+    add(store)
+    listings.start("Q0001", **EBAY)
+
+    listings.reprice("L000001", "250.00", effective_on="2026-11-12")
+    assert listings.get("L000001").price_kept_on == "2026-11-12"
+
+    before = everything(store)
+    listings.reprice("L000001", "250", effective_on="2026-11-12")
+    listings.keep_price("L000001", on="2026-11-10")
+    assert everything(store) == before
+
+
+def test_a_price_cannot_be_kept_before_it_was_asked_or_after_the_end(store, listings):
+    add(store)
+    listings.start("Q0001", **EBAY)
+    before = everything(store)
+    for day, message in (
+        ("2026-11-04", "^price date cannot be before 2026-11-05, when the current price took"),
+        ("2026-12-09", "^price date cannot be in the future"),
+    ):
+        with pytest.raises(InventoryValidationError, match=message):
+            listings.keep_price("L000001", on=day)
+    assert everything(store) == before
+
+    listings.end("L000001", reason="ended", ended_on="2026-11-20")
+    with pytest.raises(InventoryValidationError, match="already ended on 2026-11-20"):
+        listings.keep_price("L000001", on="2026-11-21")
 
 
 def test_a_mistyped_price_can_be_corrected_on_the_same_day(store, listings):

@@ -17,7 +17,7 @@
 {{ s.for_all_units(record, in_stock) }}
 <section class="panel" aria-labelledby="listing-title"><div class="panel-head"><h2 id="listing-title">{{ 'Listed' if listing.active else 'Was listed' }} on {{ listing.label }}</h2>{% if listing.url %}<a class="button secondary" href="{{ listing.url }}" target="_blank" rel="noopener noreferrer nofollow">Open on {{ listing.label }}</a>{% endif %}</div>
 <dl class="detail-list facts">
-<div><dt>{{ 'Asking price' if listing.active else 'Last asking price' }}</dt><dd>{{ listing.asking_price_cents|cents }}{% if prices|length > 1 %}<small>Since {{ prices[-1].effective_on }}</small>{% endif %}</dd></div>
+<div><dt>{{ 'Asking price' if listing.active else 'Last asking price' }}</dt><dd>{{ listing.asking_price_cents|cents }}{% if prices|length > 1 or listing.price_kept_on %}<small>Since {{ listing.priced_on }}{% if listing.price_kept_on %}, kept on {{ listing.price_kept_on }}{% endif %}</small>{% endif %}</dd></div>
 <div><dt>Shipping the buyer pays</dt><dd>{{ v.cents(listing.buyer_shipping_cents) }}</dd></div>
 <div><dt>Listed on</dt><dd>{{ listing.listed_on }}{% set count = listing.days_listed(today) %}<small>{% if listing.active %}{{ 'today' if count == 0 else count ~ (' day' if count == 1 else ' days') ~ ' ago' }}{% else %}online for {{ 'less than a day' if count == 0 else count ~ (' day' if count == 1 else ' days') }}{% endif %}</small></dd></div>
 {% if not listing.active %}<div><dt>Ended on</dt><dd>{{ listing.ended_on }}<small>{{ end_reasons[listing.end_reason] }}</small></dd></div>{% endif %}
@@ -30,8 +30,9 @@
 
 {% if listing.active %}
 <section class="panel" id="price" aria-labelledby="price-title"><h2 id="price-title">Change the price</h2>
+{% if listing.price_is_old(today) %}<p>The price has been the same for {{ listing.days_at_price(today) }} days. A lower one may bring a buyer. If you want to wait, keep it, and Flipper reminds you again after {{ review_days }} days.</p>{% endif %}
 <p class="muted">Change it on {{ listing.label }} first. Flipper only keeps your notes about it.</p>
-{{ f.problem('price') }}<form class="inline-form" method="post" action="{{ page }}/price#price">{{ f.money('price', 'price', 'New price', price_fields.get('price', ''), required=true) }}{{ f.field('price', 'effective_on', 'From', price_fields.get('effective_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">Save price</button></form></section>
+{{ f.problem('price') }}<form class="inline-form" method="post" action="{{ page }}/price#price">{{ f.money('price', 'price', 'New price', price_fields.get('price', ''), required=true) }}{{ f.field('price', 'effective_on', 'From', price_fields.get('effective_on', ''), kind='date', required=true) }}<div class="form-actions"><button class="button secondary" type="submit">Save price</button>{% if listing.price_is_old(today) %}<button class="button secondary" type="submit" name="keep" value="yes" formnovalidate>Keep this price</button>{% endif %}</div></form></section>
 
 <section class="panel" id="end" aria-labelledby="end-title"><h2 id="end-title">End the listing</h2>
 {% if in_stock %}<p class="muted">Did it sell? <a href="{{ tab_page }}#record-sale">Record the sale</a> instead, which ends this listing too.</p>{% endif %}
