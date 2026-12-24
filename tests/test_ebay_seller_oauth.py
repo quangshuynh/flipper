@@ -1,6 +1,7 @@
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 from keyring.errors import KeyringError
 
 from ebay.seller_oauth import (
@@ -8,10 +9,13 @@ from ebay.seller_oauth import (
     FULFILLMENT_READONLY_SCOPE,
     TRADING_SCOPE,
     SELLER_SCOPES,
+    SellerNotConfiguredError,
     SellerNotConnectedError,
     SellerOAuthClient,
     SellerOAuthConfig,
     SellerOAuthError,
+    SellerReconnectError,
+    SellerUnreachableError,
 )
 
 
@@ -121,6 +125,55 @@ def test_old_refresh_token_scope_failure_requests_reconnect():
     oauth._store.set_password(oauth._service, "client", "old-refresh-secret")
     with pytest.raises(SellerOAuthError, match="reconnect"):
         oauth.access_token()
+
+
+@pytest.mark.parametrize("reason", ["invalid_grant", "invalid_scope"])
+def test_a_refused_authorization_is_told_from_one_that_was_never_given(reason):
+    oauth = client([Response(400, {"error": reason})])
+    oauth._store.set_password(oauth._service, "client", "old-refresh-secret")
+    with pytest.raises(SellerReconnectError):
+        oauth.access_token()
+
+
+@pytest.mark.parametrize("answer", [requests.ConnectionError("offline"), 500, 503, "no JSON", []])
+def test_an_ebay_that_gives_no_answer_is_told_from_a_refusal(answer):
+    class Unanswering:
+        def post(self, url, **kwargs):
+            if isinstance(answer, Exception):
+                raise answer
+            return Response(answer) if isinstance(answer, int) else Malformed()
+
+    class Malformed(Response):
+        def json(self):
+            if answer == "no JSON":
+                raise ValueError(answer)
+            return answer
+
+    oauth = client()
+    oauth._session = Unanswering()
+    oauth._store.set_password(oauth._service, "client", "refresh-secret")
+    with pytest.raises(SellerUnreachableError):
+        oauth.access_token()
+
+
+def test_keys_that_ebay_does_not_know_are_named_as_the_reason():
+    oauth = client([Response(401, {"error": "invalid_client"})])
+    oauth._store.set_password(oauth._service, "client", "refresh-secret")
+    with pytest.raises(SellerOAuthError, match="check the keys of your eBay application") as error:
+        oauth.access_token()
+    assert not isinstance(error.value, (SellerReconnectError, SellerUnreachableError))
+
+
+def test_missing_keys_are_told_from_a_wrong_setting(monkeypatch):
+    for name in ("ENV", "CLIENT_ID", "CLIENT_SECRET", "RUNAME"):
+        monkeypatch.setenv(f"EBAY_SELLER_{name}", "")
+    with pytest.raises(SellerNotConfiguredError, match="EBAY_SELLER_RUNAME"):
+        SellerOAuthConfig.from_environment()
+
+    monkeypatch.setenv("EBAY_SELLER_ENV", "live")
+    with pytest.raises(SellerOAuthError) as error:
+        SellerOAuthConfig.from_environment()
+    assert not isinstance(error.value, SellerNotConfiguredError)
 
 
 def test_failed_exchange_does_not_leak_code_or_secret():

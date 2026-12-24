@@ -18,6 +18,10 @@ class ActiveListingsApiError(RuntimeError):
     """A safe-to-display active-listing retrieval failure."""
 
 
+class ActiveListingsAccessError(ActiveListingsApiError):
+    """eBay refused the authorization, so the owner has to connect again."""
+
+
 class ActiveListingsClient:
     """Execute only the Trading API GetMyeBaySelling read operation."""
 
@@ -73,7 +77,7 @@ class ActiveListingsClient:
             if response.status_code in {401, 403}:
                 detail = self._error_detail(response.content, secrets=(token,))
                 suffix = f": {detail}" if detail else ""
-                raise ActiveListingsApiError(
+                raise ActiveListingsAccessError(
                     f"eBay active-listing token or scope was rejected "
                     f"(HTTP {response.status_code}){suffix}; reconnect with "
                     "'python main.py ebay connect' if authorization changed"

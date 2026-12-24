@@ -2,7 +2,11 @@ from decimal import Decimal
 
 import pytest
 
-from ebay.active_listings import ActiveListingsApiError, ActiveListingsClient
+from ebay.active_listings import (
+    ActiveListingsAccessError,
+    ActiveListingsApiError,
+    ActiveListingsClient,
+)
 
 
 class OAuth:
@@ -113,6 +117,16 @@ def test_http_auth_rejection_is_distinct_and_sanitized():
     assert "refresh-secret" not in message
     assert "[REDACTED]" in message
     assert "ErrorParameters" not in message
+
+
+@pytest.mark.parametrize(
+    "status,is_refusal", [(401, True), (403, True), (429, False), (500, False)]
+)
+def test_a_refused_authorization_is_told_from_other_failures(status, is_refusal):
+    session = Session([Response(status=status), Response(status=status)])
+    with pytest.raises(ActiveListingsApiError) as raised:
+        ActiveListingsClient(OAuth(), session=session).get_active_listings()
+    assert isinstance(raised.value, ActiveListingsAccessError) == is_refusal
 
 
 def test_ack_failure_reports_allowlisted_diagnostics_without_raw_body():

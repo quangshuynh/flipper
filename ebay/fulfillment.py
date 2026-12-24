@@ -19,6 +19,10 @@ class FulfillmentRateLimitError(FulfillmentApiError):
     """eBay rate-limited the request."""
 
 
+class FulfillmentAccessError(FulfillmentApiError):
+    """eBay refused the authorization, so the owner has to connect again."""
+
+
 class FulfillmentClient:
     """Retrieve seller orders using only GET /sell/fulfillment/v1/order."""
 
@@ -100,8 +104,8 @@ class FulfillmentClient:
                 continue
             if response.status_code == 429:
                 raise FulfillmentRateLimitError("eBay rate limit reached; try again later")
-            if response.status_code == 403:
-                raise FulfillmentApiError(
+            if response.status_code in {401, 403}:
+                raise FulfillmentAccessError(
                     "eBay denied order access; verify seller authorization and Fulfillment scope"
                 )
             if response.status_code >= 500:
