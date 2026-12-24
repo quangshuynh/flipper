@@ -11,7 +11,8 @@ Conventions shared by every export:
   cost charged to it, because the item is back in stock.
 - An empty cell means unknown, not recorded, or not applicable. ``0.00`` is a known zero.
 - Money is written in plain decimal notation from exact stored values with at least two
-  fractional digits; stored precision is never rounded away and no floats are involved.
+  fractional digits, and no floats are involved. Stored precision is never rounded away, except in
+  the cost of a trip, which counts in whole cents (see ``inventory.store``).
 - Timestamps are UTC ``YYYY-MM-DDTHH:MM:SSZ``; dates are ``YYYY-MM-DD``.
 - Output is UTF-8 with a byte-order mark (so spreadsheet apps detect Unicode), RFC 4180
   quoting, and CRLF row endings.

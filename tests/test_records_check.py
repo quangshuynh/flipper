@@ -133,6 +133,16 @@ def test_books_with_every_kind_of_record_agree_with_the_second_calculation(store
     assert (result.items, result.sales) == (11, 7)
 
 
+def test_a_fraction_of_a_cent_from_an_earlier_version_is_no_contradiction(store):
+    tamper(
+        store,
+        "UPDATE sourcing_travel SET fuel_cost_minor = 6245, fuel_cost_scale = 3, "
+        "additional_expense_minor = 499999999, additional_expense_scale = 9",
+    )
+    assert store.get("Q0001").cost_basis.travel == Decimal("6.75")
+    assert check_records(store).findings == ()
+
+
 @pytest.mark.parametrize("trip", [{"fuel_cost": "1.25"}, {"round_trip_miles": "9"}, None])
 def test_both_calculations_treat_an_unknown_cost_of_the_trip_alike(store, trip):
     if trip is None:

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
+from math import floor
 
 from inventory.store import InventoryStore
 from marketplace.channels import channel_label
@@ -439,8 +440,10 @@ def _item_costs(connection: sqlite3.Connection) -> dict[int, tuple[Fraction | No
             if row[f"{name}_minor"] is None:
                 open_trips.add(row["inventory_internal_id"])
             else:
-                extra[row["inventory_internal_id"]] += _exact(
-                    row[f"{name}_minor"], row[f"{name}_scale"]
+                # Earlier versions took fractions of a cent, and every sum counts whole cents.
+                exact = _exact(row[f"{name}_minor"], row[f"{name}_scale"])
+                extra[row["inventory_internal_id"]] += Fraction(
+                    floor(exact * 100 + Fraction(1, 2)), 100
                 )
     itemized = {
         row["inventory_internal_id"]: row
