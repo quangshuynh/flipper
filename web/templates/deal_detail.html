@@ -72,7 +72,7 @@
 <form class="form" method="post" action="{{ detail_path }}/comparables{{ kept }}#{{ 'add' }}">{{ f.token() }}{{ price_fields('price', price if is_refused else {}) }}<div class="form-actions"><button type="submit">Add price</button></div></form></section>
 
 <section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score</h2>
-{% if research.score.value is not none %}{{ d.explained(research.score) }}<p class="muted">It weighs the asking price against the sold prices you found, and what you would earn. It is no advice to buy.</p>
+{% if research.score.value is not none %}{{ d.explained(research.score) }}{{ d.purpose() }}
 {% elif needs_for_score %}<p>There is no score yet. It still needs {{ needs_for_score|join(', and ') }}.</p>
 {% else %}<p>There is no score for this one, because {{ research.score.unavailable_reasons|join(', and ') }}.</p>{% endif %}
 {% if prices and research.limits %}<details><summary>What this research leaves open</summary><ul>{% for text in research.limits %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}</section>

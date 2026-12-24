@@ -366,6 +366,28 @@ def test_a_deal_score_explains_itself(browser, store):
     assert "It is no advice to buy." in score
 
 
+def test_the_limit_is_the_only_verdict_on_a_possible_purchase(browser, store):
+    """A return of 21.7% scores low, because full marks need 300%. That is no second answer."""
+    page = _watch(browser, title="Ryzen 7 5800X3D", base_price="230")
+    for price in ("290", "300", "310"):
+        _price(browser, page, price)
+    plan = {"expected_resale": "300", "selling_fees": "20", "outbound_shipping": "0"}
+    _press(browser, f"{page}/plan", **(PLAN | plan | {"travel_cost": "0", "target_profit": "40"}))
+    shown, listed = _text(browser.get(page)), _text(browser.get("/deals"))
+    assert "Pay at most USD 240.00 That leaves you at least USD 40.00." in shown
+    assert "USD 240.00 The seller asks USD 10.00 less." in listed
+    assert "Profit USD 50.00 A return of 21.7% on what it would cost you." in shown
+
+    score = shown.partition("Deal Score")[2]
+    assert score.startswith(" 4.2 / 10 Medium confidence ")
+    assert "Economic spread Lowers the score " in score
+    assert "Full marks need a return of 300%." in score
+    assert "4.2 / 10 Medium confidence" in listed
+    assert "comparing finds with each other, and full marks need a return of 300%." in listed
+    for verdict in ("weak", "marginal", "unfavorable", "negative", "positive"):
+        assert verdict not in shown.lower() and verdict not in listed.lower()
+
+
 def test_shipping_counts_wherever_the_price_is_compared_with_others(browser, store):
     """Similar ones are counted with their shipping, and so is what the seller asks."""
     page = _watch(browser, base_price="45", inbound_shipping="10")

@@ -10,6 +10,7 @@ from deals.scoring import (
     DealScore,
     DealScoreConfidence,
     calculate_deal_score,
+    deal_score_to_payload,
     present_deal_score,
     present_frozen_deal_score,
 )
@@ -70,6 +71,34 @@ def test_price_above_and_far_below_comps_are_explainable_but_cheap_is_not_a_scam
     assert poor.components[0].assessment == "strong negative"
     assert cheap.components[0].assessment == "strong positive"
     assert all("scam" not in part.explanation.lower() for part in cheap.components)
+
+
+@pytest.mark.parametrize(
+    ("base", "assessment", "effect"),
+    [
+        # Similar ones sold for 100, so each asking price is a discount of its own.
+        ("40", "strong positive", "raises the score a lot"),
+        ("60", "positive", "raises the score"),
+        ("80", "neutral", "neither raises nor lowers the score"),
+        ("100", "negative", "lowers the score"),
+        ("120", "strong negative", "lowers the score a lot"),
+    ],
+)
+def test_a_part_says_what_it_does_to_the_score(base, assessment, effect):
+    part = score(base, "100", [100]).components[0]
+    assert (part.assessment, part.effect) == (assessment, effect)
+
+
+def test_what_a_part_does_is_said_and_never_stored():
+    stored = deal_score_to_payload(score("50", "250", [250]))
+    assert {name for part in stored["components"] for name in part} == {
+        "name",
+        "score",
+        "weight",
+        "contribution",
+        "assessment",
+        "explanation",
+    }
 
 
 def test_sparse_dispersed_and_strong_comps_change_confidence_not_score_formula():
@@ -138,7 +167,7 @@ def test_cli_uses_authoritative_score_and_explains_unavailable(capsys):
     output = capsys.readouterr().out
     assert "Deal Score:" in output and "/ 10" in output
     assert "Confidence: Low" in output
-    assert "Price vs. sold comparables" in output
+    assert "Price vs. sold comparables: raises the score a lot." in output
 
 
 def test_card_presentations_project_authoritative_results_without_rescoring():

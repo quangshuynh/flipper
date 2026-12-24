@@ -786,7 +786,7 @@ def run_deals_command(args: argparse.Namespace) -> int:
                 f"Confidence: {deal_score.confidence.value}"
             )
             for component in deal_score.components:
-                text = f"{component.name}: {component.assessment}. {component.explanation}"
+                text = f"{component.name}: {component.effect}. {component.explanation}"
                 print_wrapped(text, indent="  ")
         else:
             print("Deal Score: Unavailable")

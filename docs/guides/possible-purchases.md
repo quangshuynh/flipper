@@ -83,7 +83,12 @@ The score weighs what the seller asks against the sold prices you found, and wha
 against what it would cost you. [How it is
 calculated](../concepts/deal-intelligence.md#explainable-deal-score-v1) is described in full. It
 needs at least one sold price in the currency of the asking price, and every assumption that the
-profit depends on. Until then the page says what is missing. The score is no advice to buy.
+profit depends on. Until then the page says what is missing.
+
+It is for comparing finds with each other, and it is no advice to buy. Full marks need a return of
+300%, so a purchase that you may well want to make can score 4 or 5. Whether the price is low enough
+is what **Pay at most** says. The score therefore stands there as a number with its confidence, and
+each part says what it does to the score, such as **Lowers the score**.
 
 What the seller asks counts with the shipping to you, because the prices you found count with
 theirs. The score takes them from **What similar ones sold for**, so your adjustments count as well.

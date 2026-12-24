@@ -319,7 +319,7 @@ def _score(score: DealScore) -> Fact:
     shown = present_deal_score(score)
     if not shown.available:
         return Fact(note=shown.unavailable_reason or "")
-    return Fact(f"{shown.value} / 10", f"{shown.label}, {shown.confidence.lower()} confidence")
+    return Fact(f"{shown.value} / 10", f"{shown.confidence} confidence")
 
 
 def _prices(

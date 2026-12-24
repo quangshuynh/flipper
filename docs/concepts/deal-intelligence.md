@@ -121,6 +121,11 @@ Deal Score is deterministic decision support from the evidence currently recorde
 purchase. The labels are: 1.0–2.9 Very unfavorable, 3.0–4.9 Weak, 5.0–6.9 Marginal / needs
 investigation, 7.0–8.9 Promising, and 9.0–10.0 Exceptional potential.
 
+A label stands beside the score of a listing from the eBay search, in a saved snapshot, and in
+`deals analyze`. A [possible purchase](../guides/possible-purchases.md) has a limit that says what
+to pay at most, and that is its only verdict. Its score is a number with a confidence, there and in
+a comparison, for setting several finds side by side.
+
 A score is available only with a positive same-currency sold-comparable median and complete existing
 modeled economics: landed cost, positive expected net proceeds, and expected net profit. Active
 asking listings never substitute for sold evidence. Missing optional costs stay unknown and make
@@ -136,6 +141,11 @@ economic spread = 60% ROI component + 40% net-margin component (55%)
 
 Deal Score = 45% price component + 55% economic-spread component
 ```
+
+Full marks need a return of 300% and an asking price 75% below the sold median. Each component is
+worded by what it does to the score: from 8.5 it raises the score a lot, from 6.5 it raises it, from
+4.5 it neither raises nor lowers it, from 2.5 it lowers it, and below 2.5 it lowers it a lot. A
+component that lowers the score can still stand for a profit.
 
 Both prices in the first line have to mean the same thing. For a [possible
 purchase](../guides/possible-purchases.md#deal-score) they are what somebody pays in all: the asking

@@ -34,7 +34,7 @@
 <td data-label="Seller asks"><span class="nowrap">{{ row.plan.asking_cents|cents(row.plan.currency) }}</span></td>
 <td data-label="Pay at most">{{ most_to_pay(row) }}</td>
 <td data-label="Prices found">{% if row.sold or row.asking %}{{ row.sold }} sold{% if row.asking %}<small>{{ row.asking }} asked</small>{% endif %}{% else %}None yet{% endif %}</td>
-<td data-label="Deal Score">{% if row.score.available %}<span class="nowrap">{{ row.score.value }} / 10</span><small>{{ row.score.label }}, {{ row.score.confidence|lower }} confidence</small>{% else %}—<small>{{ row.score.unavailable_reason }}</small>{% endif %}</td>
+<td data-label="Deal Score">{% if row.score.available %}<span class="nowrap">{{ row.score.value }} / 10</span><small>{{ row.score.confidence }} confidence</small>{% else %}—<small>{{ row.score.unavailable_reason }}</small>{% endif %}</td>
 {% if watching|length > 1 %}<td data-label="Compare"><label class="compare-box"><input type="checkbox" name="opportunity_key" value="{{ prospect.research_key }}" aria-label="Compare {{ prospect.prospect_id }}"></label></td>{% endif %}
 </tr>
 {% endfor %}
@@ -43,6 +43,7 @@
 </section>
 {% if watching|length > 1 %}<div class="form-actions table-actions"><button class="button secondary" type="submit">Compare selected</button><span class="muted">Choose two to four of them.</span></div>{% endif %}
 </form>
+{% if watching|selectattr('score.available')|list %}<p class="muted">The Deal Score is for comparing finds with each other, and full marks need a return of 300%.</p>{% endif %}
 {% else %}
 <section class="panel empty"><h2>{{ 'Nothing you are watching' if decided else 'No possible purchases yet' }}</h2><p>Found something for sale? Add it with the asking price, look up what similar ones sold for, and Flipper works out what to pay at most.</p><a class="button accent" href="/deals/opportunities/new">Add a possible purchase</a></section>
 {% endif %}

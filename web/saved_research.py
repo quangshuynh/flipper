@@ -14,6 +14,7 @@ from typing import Any
 from deals.comparables import ComparableType
 from deals.models import AmountStatus, Money
 from deals.outcomes import DecisionOutcome, OutcomeMetric
+from deals.scoring import effect_on_score
 from inventory.amounts import format_exact
 from inventory.store import ResearchSnapshotRecord
 from reports.service import ProfitState
@@ -132,7 +133,6 @@ def described(payload: Mapping[str, Any], asking: Money, source: str) -> SavedRe
     source = _text(payload, "opportunity", "source") or source
     condition = _text(payload, "opportunity", "condition") or "unknown"
     roi = _number(payload, "derived", "roi")
-    score = _at(payload, "derived", "deal_score")
     return SavedResearch(
         source=PROSPECT_SOURCES.get(source, source.replace("-", " ").capitalize()),
         condition=_CONDITIONS.get(condition, condition),
@@ -148,8 +148,21 @@ def described(payload: Mapping[str, Any], asking: Money, source: str) -> SavedRe
         trip=_trip_text(payload),
         prices=tuple(_price(entry) for entry in _listed(payload, "comparables")),
         limits=tuple(_limits(payload)),
-        score=score if isinstance(score, Mapping) else None,
+        score=_score(payload),
     )
+
+
+def _score(payload: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The Deal Score as it was kept, with what each part of it does to the score in words."""
+    score = _at(payload, "derived", "deal_score")
+    if not isinstance(score, Mapping):
+        return None
+    parts = [
+        {**part, "effect": effect_on_score(_text(part, "assessment"))}
+        for part in _listed(score, "components")
+        if isinstance(part, Mapping)
+    ]
+    return {**score, "components": parts}
 
 
 def _line(label: str, component: Any, *, is_paid: bool = False) -> Line | None:

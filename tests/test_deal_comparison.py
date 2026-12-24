@@ -160,7 +160,7 @@ def test_the_prices_that_were_found_stand_beside_each_other(browser, store):
     ]
     assert _row(compared, "Sellers ask for similar ones") == ["USD 899.00 1 found", "None found"]
     score = _row(compared, "Deal Score")[0]
-    assert re.fullmatch(r"\d\.\d / 10 \w.*, medium confidence", score)
+    assert re.fullmatch(r"\d\.\d / 10 Medium confidence", score)
     assert score.split(" ")[0] in _text(browser.get("/deals"))
 
 

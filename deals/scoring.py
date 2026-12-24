@@ -15,6 +15,21 @@ from deals.models import CalculationState, DealEconomics, Money
 
 DEAL_SCORE_VERSION = "deal-score-v1"
 
+# What an assessment of one part means for the score. The assessment is stored with every snapshot.
+# Beside a profit, "negative" would read like a verdict on the purchase, so nobody is shown it.
+_EFFECTS = {
+    "strong positive": "raises the score a lot",
+    "positive": "raises the score",
+    "neutral": "neither raises nor lowers the score",
+    "negative": "lowers the score",
+    "strong negative": "lowers the score a lot",
+}
+
+
+def effect_on_score(assessment: str) -> str:
+    """Say what a part with this assessment does to the score."""
+    return _EFFECTS.get(assessment, assessment)
+
 
 class DealScoreConfidence(str, Enum):
     LOW = "Low"
@@ -30,6 +45,10 @@ class ScoreComponent:
     contribution: Decimal
     assessment: str
     explanation: str
+
+    @property
+    def effect(self) -> str:
+        return effect_on_score(self.assessment)
 
 
 @dataclass(frozen=True)
