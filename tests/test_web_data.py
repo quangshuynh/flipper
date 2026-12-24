@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from dotenv import dotenv_values
 
 import main
 import web.routes.data as data_page
@@ -30,7 +31,9 @@ from reports.records_check import RecordsBusyError
 from sales.recording import ManualSales, SaleFacts, SellingCosts
 from tests.web_client import local_client
 from web.app import app
+from web.context import open_store
 
+ROOT = Path(__file__).parents[1]
 NOW = datetime(2026, 12, 22, 15, 4, 5, tzinfo=timezone.utc)
 NAME = "flipper-backup-20261222-150405"
 SERIAL = "SN-4080-FE-00137"
@@ -137,9 +140,24 @@ def test_the_settings_lead_to_a_page_that_works_without_any_record(browser, tmp_
     assert "There is no backup yet." in text
     assert str(tmp_path / "backups") in text
     assert "A copy on the same drive as your records does not help when that drive fails" in text
-    assert "Restore a backup" not in text
     # Looking at the page changes nothing, not even an empty folder.
     assert not (tmp_path / "backups").exists()
+
+
+@pytest.mark.parametrize("kept_apart", [False, True])
+def test_the_page_says_where_the_records_are(browser, monkeypatch, tmp_path, kept_apart):
+    monkeypatch.chdir(tmp_path)
+    # A path in the settings can also begin at the folder in which Flipper was started.
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", "mine/inventory.db")
+    files = tmp_path / ("photos" if kept_apart else "mine/attachments")
+    monkeypatch.setenv("FLIPPER_ATTACHMENT_ROOT", "photos" if kept_apart else "")
+
+    text = _text(browser.get("/settings/data"))
+
+    assert (
+        f"Where your records are {tmp_path / 'mine' / 'inventory.db'} "
+        f"Attached files are in {files} ." in text
+    )
 
 
 def test_no_page_needs_a_script_or_an_inline_style(browser, store, backups):
@@ -420,12 +438,16 @@ def demo(browser, tmp_path, monkeypatch):
 
 def test_a_demo_keeps_its_backups_in_its_own_folder(browser, demo, backups):
     mine = _put_backup(backups, NOW - timedelta(days=3))
+    # A backup of real records has no place in a demo.
+    assert "Restore a backup" not in _text(browser.get("/settings/data"))
 
     page = _follow(browser, _back_up(browser))
 
     assert _names(demo / "backups") == [NAME] and _names(backups) == [mine.name]
     assert _listed(page) == [NAME]
     text = _text(page)
+    assert f"Where this demo is {demo / 'inventory.db'} " in text
+    assert "Where your records are" not in text
     assert f"{demo / 'backups'} This folder belongs to the demo and is deleted with it." in text
     # Neither of these would do the owner any good, and the second would replace real records.
     assert "FLIPPER_BACKUP_DIR" not in text
@@ -505,22 +527,99 @@ def test_a_drive_that_is_not_connected_is_named_as_the_reason(browser, store, mo
     assert f"No backup was made. {reason}" in _text(answer)
 
 
+def _restore_command(page) -> list[str]:
+    """The command that the page shows, without "python main.py" in front."""
+    command = html.unescape(re.search(r"<pre[^>]*><code>(.+?)</code>", page.text)[1])
+    program, script, *arguments = shlex.split(command)
+    assert (program, script) == ("python", "main.py")
+    return arguments
+
+
 def test_the_restore_command_on_the_page_works_as_it_is(browser, store, monkeypatch, tmp_path):
     _put_backup(tmp_path / "backups", NOW - timedelta(days=9))
     page = _follow(browser, _back_up(browser))
-    command = html.unescape(re.search(r"<pre[^>]*><code>(.+?)</code>", page.text)[1])
     assert "There is no button for this on purpose." in _text(page)
 
-    program, script, *arguments = shlex.split(command)
-
-    assert (program, script) == ("python", "main.py")
-    assert main.main(arguments) == 0
+    assert main.main(_restore_command(page)) == 0
     # Then the page asks for exactly this, and Flipper runs on the restored records.
     restored = tmp_path / f"{NAME}-restored"
     monkeypatch.setenv("FLIPPER_DATA_DIR", str(restored))
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", "")
     assert "RTX 4080" in browser.get("/inventory").text
     assert str(tmp_path / "backups") in browser.get("/settings/data").text
+
+
+def test_a_new_computer_shows_how_to_bring_a_backup_there(browser, store, monkeypatch, tmp_path):
+    """Flipper was only just installed, and the backup is still on a USB stick."""
+    made = service.create_backup(store.path, tmp_path / "usb stick").path
+    here = tmp_path / "new" / "flipper"
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(here / "data" / "flipper_inventory.db"))
+
+    page = browser.get("/settings/data")
+
+    text = _text(page)
+    assert "There is no backup yet." in text and "It restores the newest backup" not in text
+    assert "copy .env.example and name the copy .env" in text
+    command = _restore_command(page)
+    assert command.count("path of your backup") == 1
+    # Nothing happens as long as nobody has put the path in.
+    assert main.main(command) == 1 and _names(here) == ["data"]
+    command[command.index("path of your backup")] = str(made)
+    assert main.main(command) == 0
+    restored = InventoryStore(here / "flipper-backup-restored" / "flipper_inventory.db")
+    assert restored.get("Q0001").title == "RTX 4080"
+    # The other way that the page offers: with the backup in its folder, the command is complete.
+    assert f"Or copy the backup into {here / 'backups'} and open this page again" in text
+    shutil.copytree(made, here / "backups" / made.name)
+    assert str(here / "backups" / made.name) in _restore_command(browser.get("/settings/data"))
+
+
+def test_the_guide_for_another_computer_works_as_it_is_written(
+    browser, store, backups, monkeypatch, tmp_path
+):
+    guide = (ROOT / "docs" / "guides" / "data-export.md").read_text(encoding="utf-8")
+    [steps] = re.findall(r"^## Move to another computer$(.+?)^## ", guide, re.M | re.S)
+    [command] = re.findall(r"^ +python main\.py (.+)$", steps, re.M)
+    [setting] = re.findall(r"^ +(FLIPPER_DATA_DIR=.+)$", steps, re.M)
+    # The old computer, and the USB stick.
+    assert "**Back up now**" in steps
+    _back_up(browser)
+    copied = shutil.copytree(backups / NAME, tmp_path / "usb stick" / NAME)
+    # The new one, on which nothing is set yet.
+    here = tmp_path / "new" / "flipper"
+    here.mkdir(parents=True)
+    monkeypatch.chdir(here)
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", "")
+    records = tmp_path / "new" / "my records"
+    paths = {f"E:\\{NAME}": str(copied), "C:\\my-records": str(records)}
+    for path, real in paths.items():
+        assert path in command
+        command = command.replace(path, real.replace("\\", "/"))
+        setting = setting.replace(path, real)
+    assert main.main(shlex.split(command)) == 0
+    assert _names(here) == []
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert example.count("\nFLIPPER_DATA_DIR=\n") == 1
+    (here / ".env").write_text(
+        example.replace("\nFLIPPER_DATA_DIR=\n", f"\n{setting}\n"), encoding="utf-8"
+    )
+    for variable, value in dotenv_values(here / ".env").items():
+        monkeypatch.setenv(variable, value)
+
+    assert "RTX 4080" in browser.get("/inventory").text
+    [photo] = AttachmentService(open_store()).list("Q0001")
+    copy = browser.get(f"/inventory/Q0001/attachments/{photo.attachment_id}").content
+    assert copy == (tmp_path / "photo.jpg").read_bytes()
+    text = _text(browser.get("/settings/data"))
+    assert f"Where your records are {records / 'flipper_inventory.db'} " in text
+    assert "There is no backup yet." in text
+
+
+def test_a_backup_can_be_restored_while_the_backup_folder_cannot_be_used(browser, backups):
+    backups.write_bytes(b"not a folder")
+    page = browser.get("/settings/data")
+    assert "path of your backup" in _restore_command(page)
+    assert "Or copy the backup into" not in _text(page)
 
 
 def test_the_page_still_helps_when_the_database_is_damaged(browser, store, backups):

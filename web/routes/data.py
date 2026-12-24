@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backup.portable import ExportError, export_filename, portable_bytes
 from backup.service import (
+    ATTACHMENTS_DIRNAME,
     BACKUP_FORMAT,
     DATABASE_FILENAME,
     MANIFEST_FILENAME,
@@ -39,6 +40,7 @@ router = APIRouter()
 
 BACKUPS_SHOWN = 10
 OLD_AFTER = timedelta(days=30)
+_FILL_IN = "path of your backup"
 
 _one_backup_at_a_time = threading.Lock()
 _RECORD_NUMBER = re.compile(r"[A-Z]\d+")
@@ -126,11 +128,15 @@ def _why(error: Exception, folder: Path) -> str:
     return explain(error)
 
 
-def _restore_command(backup: Backup, database: Path) -> str:
-    """Restore into a new folder beside the one that holds the current records."""
-    beside = Path(os.path.abspath(database)).parent.parent
-    target = beside / f"{backup.path.name}-restored"
-    return f'python main.py backup restore "{backup.path}" --destination "{target}"'
+def _restore_command(backup: Backup | None, database: Path) -> str:
+    """Restore into a new folder beside the one that holds the current records.
+
+    Without a backup, as on a new computer, the owner fills in its path. The new folder is then
+    named like a backup too, because Git ignores such a name in the folder of the program.
+    """
+    source, name = (backup.path, backup.path.name) if backup else (_FILL_IN, "flipper-backup")
+    target = database.parent.parent / f"{name}-restored"
+    return f'python main.py backup restore "{source}" --destination "{target}"'
 
 
 def _page(request: Request, *, status_code: int = 200, **context):
@@ -146,11 +152,15 @@ def _page(request: Request, *, status_code: int = 200, **context):
             unreadable = _why(exc, folder)
     newest = backups[0] if backups else None
     age = _now() - newest.created if newest else None
+    database = Path(os.path.abspath(settings.inventory_database))
+    files = settings.attachment_root or database.parent / ATTACHMENTS_DIRNAME
     return render(
         request,
         "data.html",
         section="settings",
         title="Your data",
+        database=database,
+        attached_files=os.path.abspath(files),
         folder=folder,
         of_demo=of_demo,
         unreadable=unreadable,
@@ -159,7 +169,8 @@ def _page(request: Request, *, status_code: int = 200, **context):
         outdated=newest is not None and age > OLD_AFTER,
         backups=backups[:BACKUPS_SHOWN],
         older=len(backups[BACKUPS_SHOWN:]),
-        restore=_restore_command(newest, settings.inventory_database) if newest else "",
+        # Nobody has a backup elsewhere that belongs into a demo.
+        restore=_restore_command(newest, database) if newest or not of_demo else "",
         status_code=status_code,
         **{"message": request.query_params.get("message", ""), **context},
     )

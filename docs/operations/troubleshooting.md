@@ -6,9 +6,10 @@ Use a fresh deduplication database or new listing IDs. Seen IDs are intentionall
 
 ## The web app opens the wrong inventory
 
-Set `FLIPPER_INVENTORY_DB` (or `FLIPPER_DATA_DIR`) before starting Uvicorn and confirm the path; the
-server migrates the selected database at startup. Do not point tests at a developer database. If
-every page says that these records are examples, you opened the [demo](../guides/demo.md).
+The page **Your data** under **Settings** names the database that is open. To open another one, set
+`FLIPPER_INVENTORY_DB` (or `FLIPPER_DATA_DIR`) before you start Flipper. The start upgrades that
+database, so do not point tests at a developer database. If every page says that these records are
+examples, you opened the [demo](../guides/demo.md).
 
 ## Your records were not upgraded
 

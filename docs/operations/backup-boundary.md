@@ -227,6 +227,10 @@ result.
 
 ## Disaster recovery
 
+If the computer or its drive is lost, follow [Move to another
+computer](../guides/data-export.md#move-to-another-computer) with your newest copy of a backup.
+Otherwise:
+
 1. Stop using the damaged instance for writes.
 2. Choose the most recent backup that passes `backup verify`.
 3. `backup restore` it into a new directory, then run `backup verify-restore`.

@@ -30,14 +30,48 @@ Restoring never touches your current records. It builds a new folder from a back
 whether Flipper uses that folder from then on:
 
 1. Run the command that the page shows under **Restore a backup**. It checks the backup before and
-   after copying it.
+   after copying it. As long as there is no backup in the folder for them, put in the path of yours.
 2. Set `FLIPPER_DATA_DIR` in `.env` to the new folder, and leave `FLIPPER_INVENTORY_DB` and
-   `FLIPPER_ATTACHMENT_ROOT` empty there.
-3. Start Flipper again, and look whether everything is there.
+   `FLIPPER_ATTACHMENT_ROOT` empty there. If the Flipper folder has no `.env` yet, copy
+   `.env.example` and name the copy `.env`.
+3. Start Flipper again, and look whether everything is there. The page **Your data** names the
+   database that is open under **Where your records are**.
 
 Whatever you recorded after the backup is missing in the restored folder. The old folder stays where
 it is until you delete it. [Backup and restore](../operations/backup-boundary.md) describes the
-format, every check, and how to move to another computer.
+format and every check.
+
+## Move to another computer
+
+A backup is all you need to go on with your records on another computer, or on this one after its
+drive has failed:
+
+1. On the old computer, choose **Back up now**, and copy the new backup to a USB stick or another
+   drive. It is a folder, for example `flipper-backup-20261222-150405`. Record nothing more there
+   from now on, because what you enter on two computers cannot be joined again.
+2. On the new computer, install Flipper as described under
+   [Requirements](../getting-started.md#requirements).
+3. Choose a new folder for your records, for example `C:\my-records`, and restore the backup into
+   it. Run this in the Flipper folder, with your own two paths:
+
+    ```powershell
+    python main.py backup restore "E:\flipper-backup-20261222-150405" --destination "C:\my-records"
+    ```
+
+    On macOS and Linux, paths look like `/home/you/my-records`.
+
+4. Copy the file `.env.example` in the Flipper folder, name the copy `.env`, and write the path of
+   the new folder into it:
+
+    ```text
+    FLIPPER_DATA_DIR=C:\my-records
+    ```
+
+5. Start Flipper with `uvicorn web.app:app`, and open `http://127.0.0.1:8000`. Your items, sales,
+   and attached files are there, and **Your data** names the new folder.
+6. Your password, your eBay connection, and the other settings in the `.env` of the old computer are
+   in no backup. If you used them, [set them up](../reference/configuration.md) again. Then make the
+   first backup on the new computer.
 
 ## Export everything
 

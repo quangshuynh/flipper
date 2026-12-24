@@ -54,11 +54,13 @@ Open `http://127.0.0.1:8000`. The first start creates an empty database,
 6. **Back up** under **Settings**, **Your data**. See [Your data](guides/data-export.md).
 
 Do you want to know what to pay for something before you buy it? Start with a [possible
-purchase](guides/possible-purchases.md) instead.
+purchase](guides/possible-purchases.md) instead. Do you already have records on another computer?
+[Bring them along](guides/data-export.md#move-to-another-computer) before you start here.
 
 ### Where your records are
 
-Set `FLIPPER_DATA_DIR` to keep your records in another folder (see
+The page **Your data** under **Settings** names the database that is open and the folder of your
+attached files. Set `FLIPPER_DATA_DIR` to keep both in another folder (see
 [Configuration](reference/configuration.md#storage-locations)).
 
 ### Install a newer version
