@@ -24,6 +24,7 @@ from sales.recording import (
     parse_sale_facts,
     parse_selling_costs,
 )
+from tests.page_forms import folded_away, read_form
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
@@ -1012,6 +1013,24 @@ def test_a_return_of_another_sale_cannot_be_cancelled_from_here(browser, store):
     assert store.get_sale("S000002").returned
     unknown = _press(browser, "/sales/S000001/returns/R000009/cancel")
     assert "error_message=" in unknown.headers["location"]
+
+
+def test_a_refused_void_keeps_the_reason(browser, store):
+    _sell(store)
+    address = "/sales/S000001/void"
+    refused = browser.post(address, data={"reason": "The buyer never paid. " * 30})
+    assert refused.status_code == 400
+    assert "Reason must be at most 500 characters." in _text(refused)
+    assert folded_away(refused, "notice error") == []
+    assert read_form(refused, address)["reason"].startswith("The buyer never paid.")
+    assert store.get_sale("S000001").is_open
+
+    SaleCorrections(store).record_return(
+        "S000001", parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    late = browser.post(address, data={"reason": "The buyer never paid"})
+    assert late.status_code == 400
+    assert "cancel that return before voiding the sale. Nothing was saved." in _text(late)
 
 
 def test_a_sale_that_never_happened_can_be_voided_and_restored(browser, store):

@@ -16,6 +16,8 @@ from inventory.store import InventoryStore
 from marketplace.listings import MarketplaceListings
 from research.evidence import Comparables, parse_comparable
 from research.prospects import Prospects
+from sales.recording import ManualSales, parse_sale_facts
+from tests.page_forms import folded_away, read_form
 from tests.web_client import local_client
 from web.app import app
 from web.context import unbroken
@@ -420,11 +422,30 @@ def test_an_edit_can_be_undone_once_from_the_history(browser, store):
     assert 'class="notice error"' in unknown.text
 
 
+def test_a_refused_archive_form_keeps_the_note(browser, store):
+    _add(store, "Dead drive")
+    address = "/inventory/Q0001/archive"
+    refused = browser.post(address, data={"reason": "", "note": "No longer detected"})
+    assert refused.status_code == 400
+    assert "Choose what happened to it." in _text(refused)
+    assert folded_away(refused, "notice error") == []
+    assert read_form(refused, address)["note"] == "No longer detected"
+    assert store.get("Q0001").status == "acquired"
+
+
+def test_an_item_that_was_sold_meanwhile_is_not_archived(browser, store):
+    _add(store, "Dead drive")
+    sold = {"marketplace": "eBay", "price": "20", "buyer_shipping": "0", "sold_on": "2026-06-20"}
+    ManualSales(store).record("Q0001", parse_sale_facts(sold))
+    late = browser.post("/inventory/Q0001/archive", data={"reason": "kept", "note": "For parts"})
+    assert late.status_code == 400
+    assert "Nothing was saved." in _text(late)
+    assert late.text.index('class="notice error"') < late.text.index('class="next-step"')
+    assert store.get("Q0001").status == "sold"
+
+
 def test_putting_an_item_away_and_bringing_it_back(browser, store):
     _add(store, "Dead drive", paid="40", acquired_on="2026-11-02")
-    refused = _follow(browser, browser.post("/inventory/Q0001/archive", data={"reason": ""}))
-    assert 'class="notice error"' in refused.text
-    assert store.get("Q0001").status == "acquired"
 
     fields = {"reason": "disposed", "note": "No longer detected"}
     fields["form_token"] = _token(browser.get("/inventory/Q0001"))
@@ -518,12 +539,33 @@ def test_a_serial_number_is_shown_only_when_asked_and_never_put_in_an_address(br
     _add(store, "Other")
     assert _press(browser, f"/inventory/Q0002/serials/{key}/show").status_code == 404
 
-    double = _follow(
-        browser, browser.post("/inventory/Q0001/serials", data={"serial_number": SERIAL})
-    )
-    assert "already recorded" in double.text and SERIAL not in double.text
+    double = browser.post("/inventory/Q0001/serials", data={"serial_number": SERIAL})
+    assert double.status_code == 400 and "already recorded" in double.text
+    # Only the field shows it, because the owner has just typed it there.
+    assert double.text.count(SERIAL) == 1
+    assert read_form(double, "/inventory/Q0001/serials")["serial_number"] == SERIAL
     assert _press(browser, f"/inventory/Q0001/serials/{key}/remove").status_code == 303
     assert ItemDetailsRepository(store).serials("Q0001") == []
+
+
+def test_a_refused_serial_number_keeps_what_was_typed(browser, store):
+    _add(store)
+    address = "/inventory/Q0001/serials"
+    refused = browser.post(address, data={"serial_number": SERIAL, "label": "Drive 1" * 20})
+    assert refused.status_code == 400
+    assert "Serial number label must be at most 60 characters." in _text(refused)
+    typed = read_form(refused, address)
+    assert (typed["serial_number"], typed["label"]) == (SERIAL, "Drive 1" * 20)
+    assert ItemDetailsRepository(store).serials("Q0001") == []
+
+
+def test_a_serial_number_that_no_item_has_stays_in_the_field(browser, store):
+    _add(store)
+    page = browser.post("/inventory/find-serial", data={"serial_number": SERIAL})
+    assert page.status_code == 200
+    assert folded_away(page, "notice error") == []
+    assert read_form(page, "/inventory/find-serial")["serial_number"] == SERIAL
+    assert "No item has that serial number." in _text(page)
 
 
 def test_a_returned_unit_is_found_by_its_serial_number(browser, store):
@@ -539,7 +581,7 @@ def test_a_returned_unit_is_found_by_its_serial_number(browser, store):
     assert "That serial number is recorded for Q0001, Q0002." in both.text
     for nothing in ("other", ""):
         answer = browser.post("/inventory/find-serial", data={"serial_number": nothing})
-        assert "No item has that serial number." in _follow(browser, answer).text
+        assert "No item has that serial number." in answer.text
 
 
 # Costs
@@ -650,7 +692,6 @@ def test_a_mistake_about_the_trip_keeps_what_was_typed(browser, store):
         ("sourcing-travel", {"fuel_cost": "4"}),
         ("sourcing-travel/clear", {"confirm": "1"}),
         ("serials", {"serial_number": SERIAL}),
-        ("serials", {"serial_number": ""}),
         ("serials/00000000/remove", {}),
     ],
 )
@@ -664,6 +705,27 @@ def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, path, fiel
     assert answer.status_code == 303
     assert "message=" in answer.headers["location"]
     assert answer.headers["location"].endswith("#content")
+
+
+@pytest.mark.parametrize(
+    ("action", "fields"),
+    [
+        ("/inventory/Q0001/notes", {"notes": "a" * 5_001}),
+        ("/inventory/Q0001/archive", {"reason": ""}),
+        ("/inventory/Q0001/serials", {"serial_number": ""}),
+        ("/inventory/find-serial", {"serial_number": "unknown"}),
+        ("/sales/S000001/void", {"reason": "a" * 501}),
+    ],
+)
+def test_a_refusal_beside_its_form_is_where_the_page_opens(browser, store, action, fields):
+    _add(store, "RTX 4080", paid="560")
+    sold = {"marketplace": "eBay", "price": "200", "buyer_shipping": "0", "sold_on": "2026-06-20"}
+    ManualSales(store).record(_add(store, "Ryzen 7 7700X"), parse_sale_facts(sold))
+    page = _press(browser, action, **fields)
+    [anchor] = re.findall(rf'action="{re.escape(action)}#([\w-]+)"', page.text)
+    section = page.text.partition(f'id="{anchor}"')[2]
+    assert 0 < section.index('class="notice error"') < section.index(f'action="{action}')
+    assert page.text.count('class="notice error"') == 1
 
 
 def test_an_expense_is_only_reached_through_its_own_item(browser, store):

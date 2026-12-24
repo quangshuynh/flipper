@@ -114,8 +114,15 @@ async def add_serial(request: Request, inventory_id: str):
             record.inventory_id, fields.get("serial_number", ""), label=fields.get("label", "")
         )
     except CORRECTABLE as exc:
-        # The typed number is not sent back through the address, which browsers remember.
-        return redirect(path, error_message=explain(exc))
+        # The page itself shows what was typed. An address with it would stay in the browser.
+        return _render(
+            request,
+            store,
+            record,
+            serial=fields,
+            problems={"serial": explain(exc)},
+            status_code=400,
+        )
     return submitted_forms.remember(
         fields,
         redirect(path, message=f"Serial number {serial.masked} saved."),

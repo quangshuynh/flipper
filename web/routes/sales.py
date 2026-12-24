@@ -57,7 +57,7 @@ from web.context import (
     submitted_forms,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, explain
+from web.item_page import CORRECTABLE, explain, refusals
 
 router = APIRouter()
 
@@ -153,6 +153,8 @@ def _show(
     *,
     editing: bool = False,
     entered: dict[str, str] | None = None,
+    void_reason: str = "",
+    problems: dict[str, str] | None = None,
     **context,
 ) -> Response:
     row = load_sale_row(store, sale)
@@ -178,6 +180,8 @@ def _show(
         # The money of a sale that came back went back too, so it says nothing about an estimate.
         estimated=compare_with_estimates(store, [item], [row]) if sale.is_open else (),
         linked_snapshots=store.list_research_snapshots(sale.inventory_id),
+        void_reason=void_reason,
+        **refusals(problems, void=sale.is_open),
         **context,
     )
 
@@ -458,11 +462,14 @@ async def void_sale(request: Request, sale_id: str):
     store = open_store()
     sale = _find(store, sale_id)
     page = f"/sales/{sale.sale_id}"
+    reason = fields.get("reason", "")
     try:
-        SaleCorrections(store).void(sale.sale_id, reason=fields.get("reason", ""))
+        SaleCorrections(store).void(sale.sale_id, reason=reason)
     except _CORRECTABLE as exc:
-        return redirect(page, error_message=explain(exc))
-    return redirect(page, message=f"{sale.sale_id} voided. {_where_it_is(store, sale)}")
+        problems = {"void": explain(exc)}
+        return _show(request, store, sale, void_reason=reason, problems=problems, status_code=400)
+    message = f"{sale.sale_id} voided. {_where_it_is(store, sale)}"
+    return redirect(f"{page}#content", message=message)
 
 
 @router.post("/sales/{sale_id}/restore")

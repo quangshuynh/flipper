@@ -38,9 +38,9 @@
 </tbody>
 </table>
 </section>
-<details class="panel put-away"><summary>Find an item by its serial number</summary>
-<form class="form" method="post" action="/inventory/find-serial"><p class="muted">For a unit that comes back, or one you are not sure about. The number is not kept in an address or a log.</p>
-<div class="inline-form">{{ f.field('find', 'serial_number', 'Serial number', maxlength=100, required=true) }}<button class="button secondary" type="submit">Find item</button></div></form></details>
+<details class="panel put-away" id="serial"{% if problems.serial %} open{% endif %}><summary>Find an item by its serial number</summary>
+{{ f.problem('serial') }}<form class="form" method="post" action="/inventory/find-serial#serial"><p class="muted">For a unit that comes back, or one you are not sure about. The number is not kept in an address or a log.</p>
+<div class="inline-form">{{ f.field('find', 'serial_number', 'Serial number', serial, maxlength=100, required=true) }}<button class="button secondary" type="submit">Find item</button></div></form></details>
 {% elif total %}
 <section class="panel empty"><h2>No item matches these filters</h2><p>{{ total }} {{ 'item is' if total == 1 else 'items are' }} in your inventory.</p><a class="button secondary" href="/inventory">Clear the filters</a></section>
 {% else %}

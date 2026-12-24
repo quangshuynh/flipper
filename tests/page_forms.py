@@ -1,4 +1,4 @@
-"""Read a form of a page the way a browser sends it."""
+"""Read the forms of a page: what a browser would send, and what the owner can see."""
 
 from __future__ import annotations
 
@@ -59,3 +59,29 @@ def read_form(page, action: str) -> dict[str, str]:
     found = [fields for address, fields in reader.forms if address == action]
     assert len(found) == 1, (action, [address for address, _ in reader.forms])
     return found[0]
+
+
+class _Folded(HTMLParser):
+    def __init__(self, css_class: str) -> None:
+        super().__init__()
+        self.found: list[str] = []
+        self._class = css_class
+        self._open: list[bool] = []
+
+    def handle_starttag(self, tag, attrs):
+        given = dict(attrs)
+        if given.get("class") == self._class and not all(self._open):
+            self.found.append(given.get("id") or tag)
+        if tag == "details":
+            self._open.append("open" in given)
+
+    def handle_endtag(self, tag):
+        if tag == "details":
+            self._open.pop()
+
+
+def folded_away(page, css_class: str) -> list[str]:
+    """The elements of this class that nobody sees before opening the section around them."""
+    reader = _Folded(css_class)
+    reader.feed(page.text)
+    return reader.found

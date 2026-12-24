@@ -9,7 +9,6 @@ from __future__ import annotations
 import html
 import re
 from datetime import date
-from html.parser import HTMLParser
 
 import pytest
 
@@ -21,7 +20,7 @@ from marketplace.offers import Offers
 from research.evidence import Comparables, parse_comparable
 from research.prospects import Prospects
 from sales.recording import ManualSales, parse_sale_facts
-from tests.page_forms import read_form
+from tests.page_forms import folded_away, read_form
 from tests.test_item_pages import _add
 from tests.web_client import local_client
 from web.app import app
@@ -231,26 +230,6 @@ def _overtake(browser, address, action, theirs, mine):
     return page
 
 
-class _Folded(HTMLParser):
-    """Find the notes about newer values that are folded away."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.open: list[bool] = []
-        self.hidden: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        given = dict(attrs)
-        if given.get("class") == "field-newer" and not all(self.open):
-            self.hidden.append(given["id"])
-        if tag == "details":
-            self.open.append("open" in given)
-
-    def handle_endtag(self, tag):
-        if tag == "details":
-            self.open.pop()
-
-
 @pytest.mark.parametrize(
     ("address", "action", "before", "theirs", "mine", "noted"),
     [
@@ -303,10 +282,8 @@ def test_no_newer_value_is_folded_away(
     first = read_form(browser.get(address), action) | before
     assert browser.post(action, data=first).status_code == 303
     page = _overtake(browser, address, action, theirs, mine)
-    reader = _Folded()
-    reader.feed(page.text)
     assert noted in _newer(page)
-    assert reader.hidden == []
+    assert folded_away(page, "field-newer") == []
 
 
 def test_two_changes_of_the_same_field_show_both(browser, store):

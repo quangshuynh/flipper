@@ -17,6 +17,7 @@ from inventory.details import (
     same_product,
     warranty_state,
 )
+from inventory.errors import InventoryValidationError
 from inventory.events import ItemEventNotFoundError, ItemHistory
 from inventory.intake import add_item, parse_item_changes, parse_new_item
 from inventory.store import (
@@ -52,7 +53,15 @@ from web.context import (
     today,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, RecordKey, explain, find_item, item_page
+from web.item_page import (
+    CORRECTABLE,
+    IN_STOCK,
+    RecordKey,
+    explain,
+    find_item,
+    item_page,
+    refusals,
+)
 from web.item_summary import item_figures
 from web.next_step import next_step
 from web.to_do import NEEDS, load_shelf
@@ -81,6 +90,31 @@ def inventory_page(
     kind: str = "",
     needs: str = "",
 ):
+    return _list_page(
+        request,
+        status=status,
+        search=search,
+        sort=sort,
+        linkage=linkage,
+        kind=kind,
+        needs=needs,
+    )
+
+
+def _list_page(
+    request: Request,
+    *,
+    status: str = "",
+    search: str = "",
+    sort: str = "acquired_desc",
+    linkage: str = "",
+    kind: str = "",
+    needs: str = "",
+    serial: str = "",
+    problems: dict[str, str] | None = None,
+) -> Response:
+    """Render the list. ``serial`` is a number that was looked for, with the answer in
+    ``problems``."""
     store = open_store()
     every_row = inventory_report(store.list(), store.list_sales(), today=today()).rows
     described = ItemDetailsRepository(store).by_item()
@@ -130,6 +164,8 @@ def inventory_page(
         need=need,
         needs=NEEDS.values(),
         attachment_counts=shelf.files,
+        serial=serial,
+        problems=problems or {},
         message=request.query_params.get("message", ""),
         error_message=request.query_params.get("error_message", ""),
     )
@@ -165,7 +201,8 @@ async def find_serial(request: Request):
     kept in browser histories and server logs.
     """
     fields = await post_fields(request)
-    found = ItemDetailsRepository(open_store()).find_serial(fields.get("serial_number", ""))
+    number = fields.get("serial_number", "")
+    found = ItemDetailsRepository(open_store()).find_serial(number)
     if len(found) == 1:
         return redirect(
             f"/inventory/{found[0]}/details#content",
@@ -173,9 +210,10 @@ async def find_serial(request: Request):
         )
     if found:
         return redirect(
-            "/inventory", message=f"That serial number is recorded for {', '.join(found)}."
+            "/inventory#content", message=f"That serial number is recorded for {', '.join(found)}."
         )
-    return redirect("/inventory", error_message="No item has that serial number.")
+    problems = {"serial": "No item has that serial number."}
+    return _list_page(request, serial=number, problems=problems)
 
 
 # Adding an item
@@ -299,9 +337,10 @@ def _overview(
     *,
     edit_notes: bool = False,
     notes: dict[str, str] | None = None,
-    **context,
+    archiving: dict[str, str] | None = None,
+    problems: dict[str, str] | None = None,
 ) -> Response:
-    """Render the page. ``notes`` is their form when it came back."""
+    """Render the page. ``notes`` and ``archiving`` are forms that came back, ``problems`` why."""
     form = _notes_form(record, notes)
     sales = store.list_sales()
     row = inventory_report([record], sales, today=today()).rows[0]
@@ -371,7 +410,9 @@ def _overview(
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         came_from=Prospects(store).bought_as(record.internal_id),
-        **context,
+        archiving=archiving or {},
+        status_code=400 if problems else 200,
+        **refusals(problems, notes=True, archive=record.status in IN_STOCK),
     )
 
 
@@ -451,7 +492,7 @@ async def inventory_notes_update(request: Request, inventory_id: str):
         store.update(record.inventory_id, **parse_item_changes(notes, record))
     except CORRECTABLE as exc:
         problems = {"notes": explain(exc)}
-        return _overview(request, store, record, notes=fields, problems=problems, status_code=400)
+        return _overview(request, store, record, notes=fields, problems=problems)
     return redirect(f"/inventory/{record.inventory_id}#content", message="Notes saved.")
 
 
@@ -462,18 +503,20 @@ async def archive(request: Request, inventory_id: str):
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
+    reason = fields.get("reason", "")
     try:
-        archive_item(
-            store,
-            record.inventory_id,
-            reason=fields.get("reason", ""),
-            note=fields.get("note"),
-        )
+        if not reason:
+            raise InventoryValidationError("choose what happened to it")
+        archive_item(store, record.inventory_id, reason=reason, note=fields.get("note"))
     except CORRECTABLE as exc:
-        return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
+        problems = {"archive": explain(exc)}
+        return _overview(request, store, record, archiving=fields, problems=problems)
     return submitted_forms.remember(
         fields,
-        redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} archived."),
+        redirect(
+            f"/inventory/{record.inventory_id}#content",
+            message=f"{record.inventory_id} archived.",
+        ),
     )
 
 
