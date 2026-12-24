@@ -8,8 +8,10 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from hardware.catalog import CATEGORIES, UnknownCategoryError, category, describe
+from inventory.amounts import format_money
 from inventory.archive import ARCHIVE_REASONS, archive_item, archive_reason_label, bring_back
 from inventory.corrections import ItemCorrections
+from inventory.costs import CostLedger
 from inventory.details import (
     CONDITIONS,
     COSMETIC_GRADES,
@@ -62,7 +64,7 @@ from web.item_page import (
     item_page,
     refusals,
 )
-from web.item_summary import item_figures
+from web.item_summary import cost_in_words, cost_when_it_left, item_figures
 from web.next_step import next_step
 from web.to_do import NEEDS, load_shelf
 
@@ -330,6 +332,21 @@ def _notes_form(record: InventoryRecord, sent: dict[str, str] | None = None) -> 
     return EditForm("notes", {"notes": record.notes}, sent)
 
 
+def _archive_form(record: InventoryRecord, sent: dict[str, str] | None = None) -> EditForm:
+    """When and why an item left. Nothing of it is stored while the item is in stock."""
+    stored = {
+        "reason": record.archive_reason or "",
+        "left_on": record.left_on or "",
+        "note": record.archive_note,
+    }
+    return EditForm("archive", stored, sent)
+
+
+def _refunded_cents(store: InventoryStore, inventory_id: str) -> int:
+    refunds = CostLedger(store).seller_refunds(inventory_id)
+    return sum(refund.amount_cents for refund in refunds)
+
+
 def _overview(
     request: Request,
     store: InventoryStore,
@@ -342,6 +359,9 @@ def _overview(
 ) -> Response:
     """Render the page. ``notes`` and ``archiving`` are forms that came back, ``problems`` why."""
     form = _notes_form(record, notes)
+    leaving = _archive_form(record, archiving)
+    if archiving is None and record.status in IN_STOCK:
+        leaving.values["left_on"] = local_today().isoformat()
     sales = store.list_sales()
     row = inventory_report([record], sales, today=today()).rows[0]
     sale_row = None
@@ -395,7 +415,7 @@ def _overview(
         archive_reasons=ARCHIVE_REASONS,
         edit_notes=edit_notes or notes is not None,
         notes=form.values["notes"],
-        edits={form.scope: form},
+        edits={form.scope: form, leaving.scope: leaving},
         attachments=open_attachments(store).list(record.inventory_id),
         recent=history[:4],
         event_count=len(history),
@@ -410,9 +430,11 @@ def _overview(
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         came_from=Prospects(store).bought_as(record.internal_id),
-        archiving=archiving or {},
+        archiving=leaving.values,
+        item_cost=cost_in_words(record.cost_basis),
+        refunded_cents=_refunded_cents(store, record.inventory_id),
         status_code=400 if problems else 200,
-        **refusals(problems, notes=True, archive=record.status in IN_STOCK),
+        **refusals(problems, notes=True, archive=record.status != "sold"),
     )
 
 
@@ -505,18 +527,28 @@ async def archive(request: Request, inventory_id: str):
     record = find_item(store, inventory_id)
     reason = fields.get("reason", "")
     try:
+        _archive_form(record, fields).check()
         if not reason:
             raise InventoryValidationError("choose what happened to it")
-        archive_item(store, record.inventory_id, reason=reason, note=fields.get("note"))
+        archived = archive_item(
+            store,
+            record.inventory_id,
+            reason=reason,
+            note=fields.get("note"),
+            left_on=fields.get("left_on"),
+            refund=fields.get("refund"),
+            return_shipping=fields.get("return_shipping"),
+        )
     except CORRECTABLE as exc:
         problems = {"archive": explain(exc)}
         return _overview(request, store, record, archiving=fields, problems=problems)
+    message = "Changes saved."
+    if record.status != "archived":
+        message = f"{record.inventory_id} archived."
+    if archived.archive_reason != record.archive_reason:
+        message = f"{message} {cost_when_it_left(archived)}".strip()
     return submitted_forms.remember(
-        fields,
-        redirect(
-            f"/inventory/{record.inventory_id}#content",
-            message=f"{record.inventory_id} archived.",
-        ),
+        fields, redirect(f"/inventory/{record.inventory_id}#content", message=message)
     )
 
 
@@ -529,9 +561,11 @@ async def bring_back_item(request: Request, inventory_id: str):
         bring_back(store, record.inventory_id)
     except CORRECTABLE as exc:
         return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
-    return redirect(
-        f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} is back in stock."
-    )
+    message = f"{record.inventory_id} is back in stock."
+    refunded = _refunded_cents(store, record.inventory_id)
+    if refunded and record.archive_reason == "sent_back":
+        message += f" The refund of {format_money(refunded)} is still among its costs."
+    return redirect(f"/inventory/{record.inventory_id}", message=message)
 
 
 @router.get("/inventory/{inventory_id}/history", response_class=HTMLResponse)

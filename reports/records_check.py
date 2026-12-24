@@ -124,6 +124,27 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
     ),
     (
         Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, item.acquired_at,
+            substr(item_archives.archived_at, 1, 10) AS left_on
+        FROM item_archives JOIN inventory_items AS item
+          ON item.internal_id = item_archives.inventory_internal_id
+        WHERE item.acquired_at > substr(item_archives.archived_at, 1, 10)""",
+        "left your stock on {left_on}, before you bought it on {acquired_at}.",
+    ),
+    (
+        Severity.PROBLEM,
+        """SELECT item.inventory_id AS subject, returned.returned_on, sales.sale_id,
+            substr(item_archives.archived_at, 1, 10) AS left_on
+        FROM item_archives
+        JOIN inventory_items AS item ON item.internal_id = item_archives.inventory_internal_id
+        JOIN sales ON sales.inventory_internal_id = item.internal_id
+        JOIN sale_returns AS returned ON returned.sale_internal_id = sales.internal_id
+        WHERE returned.cancelled_at IS NULL AND {not_voided}
+          AND returned.returned_on > substr(item_archives.archived_at, 1, 10)""",
+        "left your stock on {left_on}, before it came back from {sale_id} on {returned_on}.",
+    ),
+    (
+        Severity.PROBLEM,
         """SELECT cost.cost_id AS subject, cost.currency, sales.sale_id,
             sales.currency AS sale_currency
         FROM sale_costs AS cost JOIN sales ON sales.internal_id = cost.sale_internal_id
@@ -184,10 +205,11 @@ _OPEN_SALE = (
     "(SELECT sale_internal_id FROM sale_returns WHERE cancelled_at IS NULL)"
 )
 
-# Items that were thrown away or lost. What they cost is a loss of the month they left in.
+# Items that were thrown away, lost, or sent back. What they cost in the end, after any refund, is a
+# loss of the month they left in.
 _WRITTEN_OFF = """SELECT item_archives.* FROM item_archives JOIN inventory_items AS item
     ON item.internal_id = item_archives.inventory_internal_id
-    WHERE item.status = 'archived' AND item_archives.reason IN ('disposed', 'lost')"""
+    WHERE item.status = 'archived' AND item_archives.reason IN ('disposed', 'lost', 'sent_back')"""
 
 # Table and column of every human-facing number, with the counter that hands it out.
 _NUMBERED = (

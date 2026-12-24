@@ -342,13 +342,62 @@ def test_a_sale_in_another_currency_shows_no_profit(store):
     assert (earned.amount, earned.note) == ("", "Flipper does not convert CAD")
 
 
-@pytest.mark.parametrize(("reason", "loses"), [("lost", True), ("disposed", True), ("kept", False)])
-def test_only_a_write_off_counts_as_a_loss(store, reason, loses):
+@pytest.mark.parametrize(
+    ("reason", "said"),
+    [
+        ("lost", ("You lost", "USD 560.00", "What it had cost")),
+        ("disposed", ("You lost", "USD 560.00", "What it had cost")),
+        ("sent_back", ("You lost", "USD 560.00", "What was not refunded")),
+        ("kept", ("Counted as a loss", "No", "You kept it, so its cost is in no result")),
+        ("split", ("Counted as a loss", "No", "Its cost belongs to its parts now")),
+        ("other", ("Counted as a loss", "No", "Its cost is in no result")),
+        ("entered_in_error", None),
+    ],
+)
+def test_only_a_write_off_counts_as_a_loss(store, reason, said):
     _add(store)
-    archive_item(store, "Q0001", reason=reason)
-    figures, step = _facts(store)
-    assert ("You lost" in [figure.question for figure in figures]) is loses
+    archive_item(store, "Q0001", reason=reason, refund="0", left_on="2026-12-20")
+    (_paid, left, *cost), step = _facts(store)
+    assert (left.question, left.amount) == ("It left your stock", "2026-12-20")
+    assert [(figure.question, figure.amount, figure.note) for figure in cost] == (
+        [said] * bool(said)
+    )
     assert step.actions == ()
+
+
+@pytest.mark.parametrize(
+    ("refund", "tax", "said"),
+    [
+        ("500", "0", ("You lost", "USD 60.00", "What was not refunded")),
+        ("560", "0", ("You lost", "USD 0.00", "What was not refunded")),
+        ("565", "0", ("You gained", "USD 5.00", "More came back than it had cost")),
+        ("560", "", ("You lost", "USD 0.00", "At least. Still unknown: purchase tax")),
+        ("565", "", ("You gained", "USD 5.00", "At most. Still unknown: purchase tax")),
+    ],
+)
+def test_a_refund_from_the_seller_takes_off_what_was_lost(store, refund, tax, said):
+    _add(store)
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="560", all_in=False, tax=tax, shipping="0")
+    )
+    archive_item(store, "Q0001", reason="sent_back", refund=refund)
+    (_paid, _left, lost), _step = _facts(store)
+    assert (lost.question, lost.amount, lost.note) == said
+
+
+def test_an_item_without_a_recorded_reason_is_no_loss(store):
+    _add(store)
+    store.transition_status("Q0001", "archived")
+    (_paid, left, cost), _step = _facts(store)
+    assert (left.amount, left.note, left.missing) == (
+        "",
+        "Reason not recorded",
+        "Date not recorded",
+    )
+    assert (cost.amount, cost.note) == (
+        "No",
+        "No reason is recorded, so its cost is in no result",
+    )
 
 
 def test_another_unit_shares_the_product_and_nothing_about_its_own_state():

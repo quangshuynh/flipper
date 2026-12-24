@@ -599,11 +599,11 @@ def test_archive_reasons_survive_and_disappear_with_the_archive(store):
 
 
 def test_correcting_only_the_reason_keeps_the_note(store):
-    archive_item(store, "Q0001", reason="lost", note="Lost in the post")
+    archive_item(store, "Q0001", reason="lost", note="Lost in the post", left_on="2026-12-04")
     corrected = archive_item(store, "Q0001", reason="disposed")
     assert (corrected.archive_reason, corrected.archive_note) == ("disposed", "Lost in the post")
     summary = ItemHistory(store).list("Q0001")[0].summary
-    assert summary == "Archived: Thrown away or recycled (Lost in the post)"
+    assert summary == "Archived on 2026-12-04: Thrown away or recycled (Lost in the post)"
 
 
 @pytest.mark.parametrize(

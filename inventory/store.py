@@ -194,6 +194,11 @@ class InventoryRecord:
     archive_note: str = ""
 
     @property
+    def left_on(self) -> str | None:
+        """The day an archived item left the stock. An older version did not record it."""
+        return None if self.archived_at is None else self.archived_at[:10]
+
+    @property
     def acquisition_cost(self) -> Decimal | None:
         return _usd(self.acquisition_cost_cents)
 
@@ -216,10 +221,10 @@ class InventoryRecord:
         )
 
 
-def _require_bought_before_sold(
+def _require_bought_first(
     connection: sqlite3.Connection, item: sqlite3.Row, acquired_at: str | None
 ) -> None:
-    """Refuse a purchase date that is after a sale of the item, also after one it came back from."""
+    """Refuse a purchase date after a sale, also one it came back from, or after the item left."""
     sale = connection.execute(
         """SELECT sale_id, substr(sold_at, 1, 10) AS sold_on FROM sales
         WHERE inventory_internal_id = ? AND substr(sold_at, 1, 10) < ?
@@ -231,6 +236,16 @@ def _require_bought_before_sold(
         raise InventoryValidationError(
             f"{item['inventory_id']} was sold on {sale['sold_on']} as {sale['sale_id']}, so it "
             f"cannot have been bought on {acquired_at}; correct one of the two dates"
+        )
+    left = connection.execute(
+        """SELECT substr(archived_at, 1, 10) AS left_on FROM item_archives
+        WHERE inventory_internal_id = ? AND substr(archived_at, 1, 10) < ?""",
+        (item["internal_id"], acquired_at),
+    ).fetchone()
+    if left is not None:
+        raise InventoryValidationError(
+            f"{item['inventory_id']} left your stock on {left['left_on']}, so it cannot have been "
+            f"bought on {acquired_at}; correct one of the two dates"
         )
 
 
@@ -1639,7 +1654,7 @@ class InventoryStore:
             **(current | dict(values)), status=row["status"], allow_unknown_acquisition=True
         )
         if checked["acquired_at"] != row["acquired_at"]:
-            _require_bought_before_sold(connection, row, checked["acquired_at"])
+            _require_bought_first(connection, row, checked["acquired_at"])
         connection.execute(
             """UPDATE inventory_items SET
                 title = ?, source = ?, acquired_at = ?, acquisition_cost_cents = ?,

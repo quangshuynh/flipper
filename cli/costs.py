@@ -102,13 +102,13 @@ def _print_costs(store: InventoryStore, record: InventoryRecord) -> None:
         print(f"Purchase tax: {dollars(basis.purchase_tax)}")
         print(f"Inbound shipping: {dollars(basis.inbound_shipping)}")
     for expense in CostLedger(store).list_expenses(record.inventory_id):
-        print(f"Expense: {_expense_line(expense)}")
+        print(f"Expense: {expense_line(expense)}")
     if travel := store.get_sourcing_travel(record.inventory_id):
         print(f"Sourcing travel: {_travel_cost(travel)}")
     print_cost_so_far(basis)
 
 
-def _expense_line(expense: ExpenseRecord) -> str:
+def expense_line(expense: ExpenseRecord) -> str:
     voided = ""
     if expense.voided_at is not None:
         voided = f"voided: {expense.void_reason}" if expense.void_reason else "voided"
@@ -169,7 +169,7 @@ def _restore_expense(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _print_expense(store: InventoryStore, done: str, expense: ExpenseRecord) -> None:
-    print(f"{done} for {expense.inventory_id}: {_expense_line(expense)}")
+    print(f"{done} for {expense.inventory_id}: {expense_line(expense)}")
     print_cost_so_far(store.get(expense.inventory_id).cost_basis)
 
 

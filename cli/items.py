@@ -11,16 +11,17 @@ from cli.common import (
     add_command,
     add_group,
     capital,
-    dollars,
+    gain,
     heading,
+    item_cost,
     line,
-    moment,
     print_cost_so_far,
     print_unknown,
     print_wrapped,
     today,
     typed,
 )
+from cli.costs import expense_line
 from cli.research import value_line
 from cli.selling import listing_line, offer_line, print_still_online
 from hardware.attributes import (
@@ -43,6 +44,7 @@ from inventory.archive import (
     archive_reason_label,
     bring_back,
 )
+from inventory.costs import CostLedger
 from inventory.details import (
     CONDITIONS,
     COSMETIC_GRADES,
@@ -58,6 +60,7 @@ from inventory.details import (
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.listings import MarketplaceListings
+from sales.bounds import Bound
 from marketplace.offers import Offers
 from reports.service import ACTIVE_INVENTORY_STATUSES
 from research.values import ItemValues
@@ -114,6 +117,9 @@ def add_commands(inventory) -> None:
     )
     archive.add_argument("inventory_id")
     archive.add_argument("--reason", required=True, help=", ".join(ARCHIVE_REASONS))
+    archive.add_argument("--date", help="day it left your stock (YYYY-MM-DD, default today)")
+    archive.add_argument("--refund", help="what the seller paid back, 0 for nothing")
+    archive.add_argument("--return-shipping", help="what sending it back to the seller cost you")
     archive.add_argument("--note")
     back = add_command(inventory, "bring-back", _bring_back, "return an archived item to stock")
     back.add_argument("inventory_id")
@@ -137,9 +143,8 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
 
     if record.status == "archived":
         reason = archive_reason_label(record.archive_reason)
-        archived_at = moment(record.archived_at) if record.archived_at else UNKNOWN
         print("Archived")
-        print(f"  {line(archived_at, reason, record.archive_note)}")
+        print(f"  {line(record.left_on or UNKNOWN, reason, record.archive_note)}")
 
     listings = MarketplaceListings(store).list(record.inventory_id, active_only=True)
     offers = [
@@ -430,16 +435,48 @@ def _find_serial(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _archive(store: InventoryStore, args: argparse.Namespace) -> None:
-    record = archive_item(store, args.inventory_id, reason=args.reason, note=args.note)
+    record = archive_item(
+        store,
+        args.inventory_id,
+        reason=args.reason,
+        note=args.note,
+        left_on=args.date or (None if _is_archived(store, args.inventory_id) else today()),
+        refund=args.refund,
+        return_shipping=args.return_shipping,
+    )
     print(f"Archived {record.inventory_id}: {archive_reason_label(record.archive_reason)}")
-    if record.archive_reason in WRITE_OFF_REASONS:
-        cost = record.cost_basis
-        limit = "at least " if cost.missing and cost.recorded is not None else ""
-        print(f"Counted as a loss: {limit}{dollars(cost.recorded)}")
-        print_unknown(cost.missing)
+    _print_what_it_had_cost(record)
     print_still_online(store, record)
 
 
+def _is_archived(store: InventoryStore, inventory_id: str) -> bool:
+    return store.get(inventory_id).status == "archived"
+
+
+def _print_what_it_had_cost(record: InventoryRecord) -> None:
+    """Say whether the cost of an item that was archived counts as a loss."""
+    basis, reason = record.cost_basis, record.archive_reason
+    if reason in WRITE_OFF_REASONS:
+        lost = basis.recorded
+        bound = Bound.EXACT if basis.complete else Bound.HIGHEST
+        if lost is None:
+            print(f"Counted as a loss: {UNKNOWN}")
+        else:
+            word, amount = gain(-lost, bound)
+            print(f"Counted as a {word}: {amount}")
+        print_unknown(basis.missing)
+    elif reason != "entered_in_error":
+        print(f"Not a loss, but no longer in any total: {item_cost(basis)}")
+        if reason == "split":
+            print("Give its parts that cost when you add them.")
+
+
 def _bring_back(store: InventoryStore, args: argparse.Namespace) -> None:
+    was_sent_back = store.get(args.inventory_id).archive_reason == "sent_back"
     record = bring_back(store, args.inventory_id)
     print(f"Brought back {record.inventory_id}: {record.status}")
+    refunds = CostLedger(store).seller_refunds(record.inventory_id) if was_sent_back else []
+    if refunds:
+        print("Its refund is still among its costs. Void it if it was never paid:")
+        for refund in refunds:
+            print(f"  {expense_line(refund)}")

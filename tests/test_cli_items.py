@@ -280,7 +280,7 @@ def test_an_archived_item_says_why_it_left_and_what_was_lost(cpu):
     )
     # A corrected reason must not lose the note.
     cpu("inventory archive Q0001 --reason disposed")
-    assert (f"Archived\n  {TODAY} 15:00 UTC | Thrown away or recycled | gone in the post\n") in cpu(
+    assert f"Archived\n  {TODAY} | Thrown away or recycled | gone in the post\n" in cpu(
         "inventory show Q0001"
     )
 
@@ -289,7 +289,46 @@ def test_an_archived_item_says_why_it_left_and_what_was_lost(cpu):
 
 
 def test_an_item_that_was_kept_is_no_loss(cpu):
-    assert cpu("inventory archive Q0001 --reason kept") == ("Archived Q0001: Kept for my own use\n")
+    assert cpu("inventory archive Q0001 --reason kept") == (
+        "Archived Q0001: Kept for my own use\nNot a loss, but no longer in any total: USD 80.00\n"
+    )
+    assert cpu("inventory archive Q0001 --reason split") == (
+        "Archived Q0001: Split into other items\n"
+        "Not a loss, but no longer in any total: USD 80.00\n"
+        "Give its parts that cost when you add them.\n"
+    )
+    assert cpu("inventory archive Q0001 --reason entered_in_error") == (
+        "Archived Q0001: Entered by mistake\n"
+    )
+
+
+def test_an_item_that_was_sent_back_costs_what_was_not_refunded(cpu):
+    cpu("inventory set-costs Q0001 --tax 6.60 --inbound-shipping 0")
+    assert cpu.refused("inventory archive Q0001 --reason sent_back").startswith(
+        "enter what the seller paid back, or 0 if nothing came back"
+    )
+    assert cpu("inventory archive Q0001 --reason sent_back --refund 80 --date 2026-12-14") == (
+        "Archived Q0001: Sent back to the seller\nCounted as a loss: USD 6.60\n"
+    )
+    assert "Archived\n  2026-12-14 | Sent back to the seller\n" in cpu("inventory show Q0001")
+    refund = "E000001 | 2026-12-14 | Refund from the seller | USD -80.00\n"
+    assert refund in cpu("inventory costs Q0001")
+    assert cpu.refused("inventory archive Q0001 --reason sent_back --refund 80").startswith(
+        "Q0001 was sent back already; correct what was refunded among its costs"
+    )
+    assert cpu("inventory bring-back Q0001") == (
+        "Brought back Q0001: acquired\n"
+        f"Its refund is still among its costs. Void it if it was never paid:\n  {refund}"
+    )
+    assert cpu("inventory archive Q0001 --reason lost --refund 10") == (
+        "Archived Q0001: Lost, stolen, or destroyed\nCounted as a profit: USD 3.40\n"
+    )
+
+
+def test_sending_an_item_back_can_cost_something(cpu):
+    cpu("inventory set-costs Q0001 --tax 0 --inbound-shipping 0")
+    cpu("inventory archive Q0001 --reason sent_back --refund 80 --return-shipping 12.50")
+    assert "Cost so far: USD 12.50" in cpu("inventory costs Q0001")
 
 
 @pytest.mark.parametrize(
@@ -297,6 +336,10 @@ def test_an_item_that_was_kept_is_no_loss(cpu):
     [
         ("archive Q0001 --reason broken", "archive reason must be one of: kept, disposed,"),
         ("archive Q0009 --reason kept", "inventory item Q0009 was not found"),
+        (
+            "archive Q0001 --reason lost --date 2026-11-30",
+            "Q0001 cannot have left your stock on 2026-11-30, because you bought it on 2026-12-01",
+        ),
         ("bring-back Q0001", "Q0001 is acquired, not archived"),
         ("undo Q0001 1", "this history entry is not an edit that can be undone"),
         ("undo Q0001 99", "history event 99 was not found"),

@@ -444,22 +444,133 @@ def test_an_item_that_was_sold_meanwhile_is_not_archived(browser, store):
     assert store.get("Q0001").status == "sold"
 
 
-def test_putting_an_item_away_and_bringing_it_back(browser, store):
+def test_putting_an_item_away_and_bringing_it_back(browser, store, monkeypatch):
+    monkeypatch.setattr("web.routes.items.local_today", lambda: date(2026, 12, 20))
     _add(store, "Dead drive", paid="40", acquired_on="2026-11-02")
 
-    fields = {"reason": "disposed", "note": "No longer detected"}
-    fields["form_token"] = _token(browser.get("/inventory/Q0001"))
+    opened = read_form(browser.get("/inventory/Q0001"), "/inventory/Q0001/archive")
+    assert opened["left_on"] == "2026-12-20"
+    fields = opened | {"reason": "disposed", "note": "No longer detected"}
     away, again = (browser.post("/inventory/Q0001/archive", data=fields) for _ in range(2))
     assert away.headers["location"] == again.headers["location"]
     away = _follow(browser, away)
-    assert "Q0001 archived." in away.text
-    assert _text(browser.get("/inventory/Q0001/history")).count("Archived") == 1
+    assert "Q0001 archived. You lost USD 40.00." in _text(away)
+    assert _text(browser.get("/inventory/Q0001/history")).count("Archived on 2026-12-20") == 1
+    assert "It left your stock 2026-12-20 Thrown away or recycled" in _text(away)
     assert "You lost USD 40.00 What it had cost" in _text(away)
     assert "Take it out of stock without selling it" not in away.text
 
     back = _follow(browser, _press(browser, "/inventory/Q0001/bring-back"))
-    assert "Q0001 is back in stock." in back.text
+    assert "Q0001 is back in stock." in _text(back)
     assert store.get("Q0001").status == "acquired"
+
+
+@pytest.mark.parametrize(
+    ("costs", "reason", "said"),
+    [
+        ({"paid": "300"}, "kept", "What it cost you, USD 300.00, no longer counts in any total."),
+        (
+            {"paid": "300"},
+            "split",
+            "What it cost you, USD 300.00, no longer counts in any total. Give its parts that "
+            "cost when you add them.",
+        ),
+        (
+            {"price": "300", "shipping": "0"},
+            "other",
+            "What it cost you, at least USD 300.00, no longer counts in any total.",
+        ),
+        ({"paid": "0"}, "other", ""),
+        ({}, "other", "What it cost you was never recorded."),
+        ({}, "lost", "How much you lost is unknown until you enter what you paid."),
+        ({"price": "300", "shipping": "0"}, "lost", "You lost at least USD 300.00."),
+        ({"paid": "300"}, "entered_in_error", ""),
+    ],
+)
+def test_archiving_says_what_it_means_for_the_books(browser, store, costs, reason, said):
+    _add(store, "Dell workstation", **costs)
+    fields = {"reason": reason, "left_on": "2026-12-20"}
+    answer = _follow(browser, _press(browser, "/inventory/Q0001/archive", **fields))
+    assert f"Q0001 archived.{' ' + said if said else ''} Out of stock." in _text(answer)
+
+
+def test_the_form_says_beforehand_which_amount_leaves_the_totals(browser, store):
+    _add(store, "Dell workstation", price="300", shipping="0")
+    text = _text(browser.get("/inventory/Q0001"))
+    assert (
+        "Thrown away, lost, and sent back count as a loss of what it cost you, less what was "
+        "refunded. The other reasons do not: at least USD 300.00 then no longer counts in any "
+        "total."
+    ) in text
+    _add(store, "From a drawer")
+    text = _text(browser.get("/inventory/Q0002"))
+    assert "less what was refunded. The other reasons do not." in text
+
+
+def test_an_item_that_is_sent_back_asks_for_the_refund(browser, store):
+    _add(store, "RTX 4080", paid="316.40", acquired_on="2026-12-01")
+    address = "/inventory/Q0001/archive"
+    fields = {"reason": "sent_back", "left_on": "2026-12-19", "note": "Coil whine"}
+    refused = browser.post(address, data=fields | {"refund": ""})
+    assert refused.status_code == 400
+    assert "Enter what the seller paid back, or 0 if nothing came back." in _text(refused)
+    kept = read_form(refused, address)
+    assert {name: kept[name] for name in fields} == fields
+
+    sent = _press(browser, address, **fields, refund="300", return_shipping="9.60")
+    sent = _follow(browser, sent)
+    assert "Q0001 archived. You lost USD 26.00." in _text(sent)
+    assert "You lost USD 26.00 What was not refunded" in _text(sent)
+    assert "refund" not in read_form(sent, address)  # from here on it is one of its costs
+    costs = _text(browser.get("/inventory/Q0001/costs"))
+    assert "Refund from the seller" in costs and "Sending it back to the seller" in costs
+    back = _follow(browser, _press(browser, "/inventory/Q0001/bring-back"))
+    assert ("Q0001 is back in stock. The refund of USD 300.00 is still among its costs.") in _text(
+        back
+    )
+
+
+def test_an_earlier_refund_is_named_so_that_it_is_not_entered_twice(browser, store):
+    _add(store, "RTX 4080", paid="300")
+    CostLedger(store).add_expense(
+        "Q0001", category="seller_refund", amount="20", incurred_on="2026-12-04"
+    )
+    text = _text(browser.get("/inventory/Q0001"))
+    assert "USD 20.00 is already among its costs. Enter only what came on top of that." in text
+
+
+def test_when_and_why_an_item_left_can_be_corrected(browser, store):
+    _add(store, "Fan", paid="40", acquired_on="2026-12-01")
+    address = "/inventory/Q0001/archive"
+    _press(browser, address, reason="lost", left_on="2026-12-19", note="In the post")
+    opened = read_form(browser.get("/inventory/Q0001"), address)
+    assert {name: opened[name] for name in ("reason", "left_on", "note")} == {
+        "reason": "lost",
+        "left_on": "2026-12-19",
+        "note": "In the post",
+    }
+
+    elsewhere = _press(browser, address, **opened | {"note": "In the post, claim refused"})
+    assert "Changes saved." in _text(_follow(browser, elsewhere))
+    late = browser.post(address, data=opened | {"left_on": "2026-12-20"})
+    assert late.status_code == 400
+    assert "This was changed after you opened the page" in _text(late)
+    assert folded_away(late, "notice error") == []
+    assert store.get("Q0001").left_on == "2026-12-19"
+
+    _press(browser, address, **read_form(late, address))
+    record = store.get("Q0001")
+    assert (record.left_on, record.archive_note) == ("2026-12-20", "In the post, claim refused")
+
+
+def test_an_item_without_a_reason_can_get_one(browser, store):
+    _add(store, "Fan", paid="40")
+    store.transition_status("Q0001", "archived")
+    page = browser.get("/inventory/Q0001")
+    assert folded_away(page, "form") == []
+    assert "Save" in _text(page)
+    answer = _press(browser, "/inventory/Q0001/archive", reason="lost", left_on="2026-12-19")
+    assert "You lost USD 40.00 What it had cost" in _text(_follow(browser, answer))
 
 
 # Details and serial numbers

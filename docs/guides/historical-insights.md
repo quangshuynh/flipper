@@ -35,16 +35,16 @@ The drawing covers the last twelve months. The table below it has the same month
 first, and the total of all months. Months before that are under **Earlier months** if something
 happened in them.
 
-- A solid blue bar is the realized profit of a month, less what you had paid for items that were
-  thrown away or lost in it. A loss goes down from the zero line.
+- A solid blue bar is the realized profit of a month, less what you lost on items that were thrown
+  away, lost, or sent back in it. A loss goes down from the zero line.
 - A narrower dashed bar beside it is the provisional profit. The two are never stacked.
 - A month without a solid bar has no final result, which is not the same as a result of zero. That
   one is a flat mark on the zero line.
 
 Point at a month to read its amounts. A sale belongs to the month in which it was sold. When it
 comes back later, the refund and its costs change that month and not the one of the return. An item
-that was thrown away or lost belongs to the month in which you archived it, and its loss is
-provisional while a part of its cost is unknown.
+that was thrown away, lost, or sent back belongs to the month in which it left your stock, and its
+loss is provisional while a part of its cost is unknown.
 
 Below the table is a link to the sales that still have unknown costs. Their profit becomes final
 once you confirm or enter them.

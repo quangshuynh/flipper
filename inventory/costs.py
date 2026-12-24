@@ -48,7 +48,7 @@ EXPENSE_CATEGORIES: dict[str, tuple[str, str]] = {
     "supplies": ("Cleaning and packing supplies", COST),
     "testing": ("Testing", COST),
     "other": ("Other cost", COST),
-    "seller_refund": ("Partial refund from the seller", CREDIT),
+    "seller_refund": ("Refund from the seller", CREDIT),
     "rebate": ("Rebate or cashback", CREDIT),
 }
 
@@ -239,6 +239,38 @@ def change_purchase_costs(
     return bool(changes)
 
 
+def write_expense(
+    store: InventoryStore,
+    connection: sqlite3.Connection,
+    item: sqlite3.Row,
+    *,
+    category: str,
+    cents: int,
+    day: str,
+    note: str = "",
+) -> str:
+    """Record a checked cost or credit inside the caller's transaction, and return its number."""
+    label, effect = EXPENSE_CATEGORIES[category]
+    at = store.now()
+    expense_id = store.next_identifier(connection, "expense_id_sequence", "E")
+    connection.execute(
+        """INSERT INTO item_expenses (
+            expense_id, inventory_internal_id, category, effect, amount_cents,
+            incurred_on, note, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (expense_id, item["internal_id"], category, effect, cents, day, note, at),
+    )
+    record_event(
+        connection,
+        item["internal_id"],
+        at=at,
+        kind="expense_added",
+        subject_id=expense_id,
+        summary=f"{expense_id}: {label} {format_money(cents)} on {day}",
+    )
+    return expense_id
+
+
 def _expense(row: sqlite3.Row) -> ExpenseRecord:
     return ExpenseRecord(
         internal_id=row["internal_id"],
@@ -287,7 +319,6 @@ class CostLedger:
             raise InventoryValidationError(
                 f"expense category must be one of: {', '.join(EXPENSE_CATEGORIES)}"
             )
-        label, effect = EXPENSE_CATEGORIES[category]
         cents = required_usd(amount, "expense amount")
         if cents == 0:
             raise InventoryValidationError("expense amount must be more than zero")
@@ -295,22 +326,8 @@ class CostLedger:
         text = clean_text(note, "expense note", EXPENSE_NOTE_MAX)
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            at = self._store.now()
-            expense_id = self._store.next_identifier(connection, "expense_id_sequence", "E")
-            connection.execute(
-                """INSERT INTO item_expenses (
-                    expense_id, inventory_internal_id, category, effect, amount_cents,
-                    incurred_on, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (expense_id, item["internal_id"], category, effect, cents, day, text, at),
-            )
-            record_event(
-                connection,
-                item["internal_id"],
-                at=at,
-                kind="expense_added",
-                subject_id=expense_id,
-                summary=f"{expense_id}: {label} {format_money(cents)} on {day}",
+            expense_id = write_expense(
+                self._store, connection, item, category=category, cents=cents, day=day, note=text
             )
         return self.get_expense(expense_id)
 
@@ -361,6 +378,14 @@ class CostLedger:
         if row is None:
             raise ExpenseNotFoundError(f"expense {expense_id} was not found")
         return _expense(row)
+
+    def seller_refunds(self, inventory_id: str) -> list[ExpenseRecord]:
+        """What the seller of an item has paid back, without the entries that were voided."""
+        return [
+            expense
+            for expense in self.list_expenses(inventory_id)
+            if expense.category == "seller_refund" and expense.voided_at is None
+        ]
 
     def list_expenses(self, inventory_id: str | None = None) -> list[ExpenseRecord]:
         """Every ledger row, voided ones included, for one item or for all of them."""

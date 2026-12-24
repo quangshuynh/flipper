@@ -129,9 +129,9 @@ earned](sales-accounting.md) explains when a profit is realized.
 
 ## Check the records
 
-**Check the records** works out every sale, and every item you lost or threw away, a second time,
-independently of the pages that show them, and looks for records that contradict each other. It
-changes nothing.
+**Check the records** works out every sale, and every loss of an item that you never sold, a second
+time, independently of the pages that show them, and looks for records that contradict each other.
+It changes nothing.
 
 - **Problems** are contradictions and wrong figures, for example an item in stock whose sale still
   counts, or a return before the sale. Flipper does not repair them, because only you know which

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from inventory.archive import archive_item
+from inventory.archive import ARCHIVE_REASONS, archive_item
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
@@ -170,15 +170,29 @@ def test_a_mistake_in_the_totals_of_the_insights_page_is_caught(store, monkeypat
     assert problem.text.startswith(f"{name} in all realized sales is reported as USD ")
 
 
-@pytest.mark.parametrize("reason", ["disposed", "lost", "kept"])
+@pytest.mark.parametrize("refund", ["0", "4.20", "15"])
+@pytest.mark.parametrize("reason", ARCHIVE_REASONS)
 @pytest.mark.parametrize(
     "costs", [PurchaseCosts(1001, True, None, 0), PurchaseCosts(1001, True, 0, 0), None]
 )
-def test_an_item_that_left_without_a_sale_agrees_with_the_second_calculation(store, costs, reason):
-    """Its cost can be complete, partly unknown, or unknown altogether."""
+def test_an_item_that_left_without_a_sale_agrees_with_the_second_calculation(
+    store, costs, reason, refund
+):
+    """Its cost can be complete, partly unknown, or unknown, and can be refunded, even twice."""
     bought = NewItem("Broken card", acquired_on="2026-12-01", costs=costs or PurchaseCosts(None))
-    archive_item(store, add_item(store, bought).inventory_id, reason=reason)
+    archive_item(store, add_item(store, bought).inventory_id, reason=reason, refund=refund)
     assert check_records(store).findings == ()
+
+
+def test_leaving_before_coming_back_is_caught(store):
+    tamper(
+        store,
+        "UPDATE sales SET inventory_internal_id = 7 WHERE sale_id = 'S000004'",
+        "UPDATE item_archives SET archived_at = '2026-11-09T12:00:00Z'",
+    )
+    assert found(store)[Severity.PROBLEM, "Q0007"] == (
+        "left your stock on 2026-11-09, before it came back from S000004 on 2026-11-10."
+    )
 
 
 def test_a_wrong_write_off_is_caught(store, monkeypatch):
@@ -242,6 +256,12 @@ def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
             Severity.PROBLEM,
             "S000001",
             "was sold on 2026-10-31, before the item was bought on 2026-11-30",
+        ),
+        (
+            "UPDATE item_archives SET archived_at = '2026-09-30T12:00:00Z'",
+            Severity.PROBLEM,
+            "Q0007",
+            "left your stock on 2026-09-30, before you bought it on 2026-10-01",
         ),
         (
             "UPDATE sale_returns SET returned_on = '2026-11-01'",

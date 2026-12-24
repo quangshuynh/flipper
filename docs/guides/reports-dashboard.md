@@ -38,12 +38,12 @@ checks as the dashboard, so a number and its list always agree.
 
 **Earned** covers what you sold.
 
-- **Realized** results are final, because every cost is known. What you paid for items that were lost
-  or thrown away is taken off. "This month" is the month on your own calendar.
+- **Realized** results are final, because every cost is known. What you lost on items that were
+  thrown away, lost, or sent back is taken off. "This month" is the month on your own calendar.
 - **Provisional** results still lack a cost, so a profit is shown as *at most* and a loss as *at
   least*. After a return, fees can still come back, so the amount is what you know *so far*. These
-  results are never added to the realized ones. An item that was lost or thrown away counts here
-  too, while a part of what it cost you is unknown.
+  results are never added to the realized ones. An item that you lost without a sale counts here too,
+  while a part of what it cost you is unknown.
 
 A sale without any result is named as well. That happens when the item has no purchase price, when
 it came back and the refund is unknown, or when the sale was in another currency, because Flipper

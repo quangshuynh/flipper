@@ -55,7 +55,7 @@ any time, also after the sale. The profit of the sale follows.
 
 | It raises the cost | It lowers the cost |
 | --- | --- |
-| Repair or service | Partial refund from the seller |
+| Repair or service | Refund from the seller |
 | Replacement parts | Rebate or cashback |
 | Accessories bought for it | |
 | Cleaning and packing supplies | |

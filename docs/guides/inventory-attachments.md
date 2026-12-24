@@ -61,18 +61,46 @@ nothing about the time before.
 ## Take an item out of stock
 
 Use **Take it out of stock without selling it** on the overview when you keep something, give it
-away, or lose it. You choose what happened:
+away, lose it, or send it back. You choose what happened and the day it left:
 
 | Reason | What it means for your results |
 | --- | --- |
-| Thrown away or recycled | What it cost you counts as a loss |
-| Lost, stolen, or destroyed | What it cost you counts as a loss |
-| Kept for my own use | It leaves your stock and is no loss |
-| Entered by mistake | It leaves your stock and is no loss |
-| Split into other items | It leaves your stock and is no loss |
-| Other | It leaves your stock and is no loss |
+| Thrown away or recycled | What it cost you is a loss of that month |
+| Lost, stolen, or destroyed | What it cost you is a loss of that month |
+| Sent back to the seller | What was not refunded is a loss of that month |
+| Split into other items | No loss. Its parts carry the cost, once you give it to them |
+| Kept for my own use | No loss. What it cost you is then in no total |
+| Other | No loss. What it cost you is then in no total |
+| Entered by mistake | No loss, because you never had it |
 
-An archived item keeps its number, its costs, its files, and its history.
+An archived item keeps its number, its costs, its files, and its history. **Correct when or why it
+left** changes the reason, the day, or the note. **Bring back to stock** returns the item.
+
+### Send something back to the seller
+
+Leave the item in stock while you wait for the refund, because your money is still in it. Then
+choose **Sent back to the seller** and enter what the seller paid back, or 0 if nothing came back.
+**Sending it back cost you** is for the return label. Both become costs of the item, so **You lost**
+is what the purchase cost you in the end.
+
+If you keep the item and the seller only paid a part back, that is a **Refund from the seller**
+under [Costs that came later](acquisition.md#costs-that-came-later).
+
+### Divide a lot or part out a computer
+
+Flipper cannot divide an item by itself. Do it by hand, so that no part of the cost gets lost:
+
+1. Look up on the **Costs** tab what the whole cost you, and decide which share of it each part
+   carries. A fair way is to go by what each part should sell for. The shares have to add up to the
+   cost of the whole.
+2. Add every part as an item of its own. Its share is the **Price**, with **The price is everything
+   I paid** ticked. Take the source and the purchase date from the whole, and write its number into
+   the notes.
+3. Take the whole out of stock as **Split into other items**.
+
+It is the other way around when something from your stock goes into another item, such as memory
+that completes a computer. Take the memory out of stock as **Other**, and add what it had cost you
+to the computer as **Replacement parts**.
 
 ## Photos and files
 

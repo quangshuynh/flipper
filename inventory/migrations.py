@@ -484,6 +484,30 @@ def _costs_before_a_return(connection: sqlite3.Connection) -> None:
     )
 
 
+def _sent_back_to_the_seller(connection: sqlite3.Connection) -> None:
+    """v25: an item can also leave the stock because it was sent back to the seller.
+
+    SQLite cannot change a rule of a table, so the table is written anew. No other table refers
+    to it.
+    """
+    connection.execute(
+        f"""CREATE TABLE item_archives_v25 (
+            inventory_internal_id INTEGER PRIMARY KEY,
+            archived_at TEXT NOT NULL CHECK ({_timestamp_check("archived_at")}),
+            reason TEXT NOT NULL CHECK (reason IN (
+                'kept', 'disposed', 'lost', 'sent_back', 'split', 'other', 'entered_in_error')),
+            note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+            {_item_link()}
+        )"""
+    )
+    connection.execute(
+        """INSERT INTO item_archives_v25 (inventory_internal_id, archived_at, reason, note)
+        SELECT inventory_internal_id, archived_at, reason, note FROM item_archives"""
+    )
+    connection.execute("DROP TABLE item_archives")
+    connection.execute("ALTER TABLE item_archives_v25 RENAME TO item_archives")
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -494,6 +518,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (22, _selling_assumptions),
     (23, _buying_plans),
     (24, _costs_before_a_return),
+    (25, _sent_back_to_the_seller),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

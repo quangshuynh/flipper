@@ -12,6 +12,7 @@ from datetime import date
 
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
+from inventory.costs import CostBasis
 from inventory.store import InventoryRecord
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
@@ -179,20 +180,63 @@ def _selling_cost(row: SaleReportRow, path: str) -> Figure:
     return Figure(question, money(selling, row.sale.currency), note, path)
 
 
+_NO_LOSS_BECAUSE = {
+    "kept": "You kept it, so its cost is in no result",
+    "split": "Its cost belongs to its parts now",
+    "other": "Its cost is in no result",
+    None: "No reason is recorded, so its cost is in no result",
+}
+
+
 def _archived(record: InventoryRecord, page: str) -> tuple[Figure, ...]:
+    reason = record.archive_reason
     left = Figure(
         "It left your stock",
-        (record.archived_at or "")[:10],
-        archive_reason_label(record.archive_reason),
+        record.left_on or "",
+        archive_reason_label(reason),
         f"{page}/history",
         "Date not recorded",
     )
-    if record.archive_reason not in WRITE_OFF_REASONS:
-        return (left,)
-    basis = record.cost_basis
     path = f"{page}/costs"
+    if reason in WRITE_OFF_REASONS:
+        note = "What was not refunded" if reason == "sent_back" else "What it had cost"
+        return left, _written_off(record.cost_basis, note, path)
+    if reason in _NO_LOSS_BECAUSE:
+        return left, Figure("Counted as a loss", "No", _NO_LOSS_BECAUSE[reason], path)
+    return (left,)
+
+
+def _written_off(basis: CostBasis, note: str, path: str) -> Figure:
     if basis.recorded is None:
-        return left, Figure("You lost", "", "Needs what you paid", path, "Unknown")
-    unknown = ", ".join(basis.missing)
-    note = f"At least. Still unknown: {unknown}" if unknown else "What it had cost"
-    return left, Figure("You lost", money(basis.recorded), note, path, tone="loss")
+        return Figure("You lost", "", "Needs what you paid", path, "Unknown")
+    unknown = f" Still unknown: {', '.join(basis.missing)}" if basis.missing else ""
+    if basis.recorded < 0:
+        note = f"At most.{unknown}" if unknown else "More came back than it had cost"
+        return Figure("You gained", money(-basis.recorded), note, path, tone="profit")
+    note = f"At least.{unknown}" if unknown else note
+    return Figure("You lost", money(basis.recorded), note, path, tone="loss")
+
+
+def cost_in_words(basis: CostBasis) -> str:
+    """The cost of an item inside a sentence, or nothing where there is no cost to name."""
+    if basis.recorded is None or basis.recorded <= 0:
+        return ""
+    return f"{'' if basis.complete else 'at least '}{money(basis.recorded)}"
+
+
+def cost_when_it_left(record: InventoryRecord) -> str:
+    """Say what becomes of the cost of an item that has just left the stock without a sale."""
+    reason, basis = record.archive_reason, record.cost_basis
+    if reason == "entered_in_error":
+        return ""
+    cost = cost_in_words(basis)
+    if reason not in WRITE_OFF_REASONS:
+        if basis.recorded is None:
+            return "What it cost you was never recorded."
+        parts = " Give its parts that cost when you add them." if reason == "split" else ""
+        return f"What it cost you, {cost}, no longer counts in any total.{parts}" if cost else ""
+    if basis.recorded is None:
+        return "How much you lost is unknown until you enter what you paid."
+    if basis.recorded < 0:
+        return f"You gained {'' if basis.complete else 'at most '}{money(-basis.recorded)}."
+    return f"You lost {cost or 'nothing'}."
