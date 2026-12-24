@@ -6,7 +6,7 @@ Two different things can go wrong after a sale is recorded:
   report, the item goes back to where it was, and the sale can be restored.
 - It happened, but the buyer sent the item back. The sale is *returned*: the money that was lost on
   it stays in the books, the item is in stock again at its full cost, and it can be sold again. A
-  return can be cancelled, which takes back exactly what the return had changed.
+  return can be canceled, which takes back exactly what the return had changed.
 
 A buyer who keeps the item and gets some money back is neither. That is a refund, recorded with the
 sale's other costs.
@@ -279,10 +279,10 @@ class SaleCorrections:
                 raise ReturnNotFoundError(f"return {return_id} was not found")
             record = _return_record(row)
             if not record.active:
-                raise InventoryValidationError(f"{record.return_id} is already cancelled")
+                raise InventoryValidationError(f"{record.return_id} is already canceled")
             sale = store.sale_in(connection, record.sale_id)
             item = self._item(connection, sale)
-            self._require_in_stock(connection, item, f"cancelling {record.return_id}")
+            self._require_in_stock(connection, item, f"canceling {record.return_id}")
             at = store.now()
             for cost_id in record.sale_cost_ids:
                 still_there = connection.execute(
@@ -315,7 +315,7 @@ class SaleCorrections:
                 at=at,
                 kind="return_cancelled",
                 subject_id=record.return_id,
-                summary=f"{record.return_id} cancelled; sale {sale.sale_id} stands again",
+                summary=f"{record.return_id} canceled; sale {sale.sale_id} stands again",
                 changes={"status": (item["status"], "sold")},
             )
         later = ()
@@ -343,7 +343,7 @@ class SaleCorrections:
         return _return_record(row)
 
     def list_returns(self, sale_id: str | None = None) -> list[ReturnRecord]:
-        """Every return, cancelled ones included, for one sale or for all of them."""
+        """Every return, canceled ones included, for one sale or for all of them."""
         where, parameters = "", ()
         if sale_id is not None:
             where, parameters = "WHERE sales.sale_id = ?", (sale_id.upper(),)

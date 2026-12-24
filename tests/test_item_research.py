@@ -348,7 +348,7 @@ def test_the_owner_may_know_better(browser, store):
 
     receipt = _receipt(page)
     assert "USD 650.00 Lowest USD 600.00 Highest USD 700.00" in receipt
-    assert "Your own judgement. Coil whine" in receipt
+    assert "Your own judgment. Coil whine" in receipt
     # Without a purchase price the difference is unknown, not the whole value.
     assert "More than it cost Unknown" in receipt
     assert "The difference is unknown until you enter what you paid" in receipt
@@ -380,7 +380,7 @@ def test_a_value_for_an_earlier_day_joins_the_earlier_ones(browser, store):
         in _text(page)
     )
     assert f"As of {TODAY} USD 700.00 More than it cost USD 140.00" in _receipt(page)
-    assert f"Earlier values {before} Your own judgement USD 610.00" in _text(page)
+    assert f"Earlier values {before} Your own judgment USD 610.00" in _text(page)
 
 
 def test_a_value_for_another_condition_is_named_and_does_not_count(browser, store):
@@ -397,7 +397,7 @@ def test_a_value_for_another_condition_is_named_and_does_not_count(browser, stor
         "is in now and use the estimate, or enter your own value." in receipt
     )
     assert "it cost" not in receipt
-    assert f"Earlier values {TODAY} Your own judgement, for a tested one USD 340.00" in _text(page)
+    assert f"Earlier values {TODAY} Your own judgment, for a tested one USD 340.00" in _text(page)
 
     # A new one is for the condition that the item is in now.
     after = _follow(

@@ -78,8 +78,8 @@
 <li><div><strong>The buyer kept it and got money back</strong><small>That is a refund. It lowers what you earned.</small></div><a class="button secondary small" href="{{ page }}?edit_accounting=true#accounting">Add a refund</a></li></ul>
 <details id="void"{% if problems.void %} open{% endif %}><summary>This sale never happened</summary>{{ f.problem('void') }}<form class="form" method="post" action="{{ page }}/void#void"><p class="muted">Voiding takes it out of every total{% if stays %}. {{ sale.inventory_id }} stays {{ stays }}{% else %} and puts {{ sale.inventory_id }} back in stock{% endif %}. You can restore it at any time.</p>{{ f.field('void', 'reason', 'Why', void_reason, maxlength=500, optional=true) }}<div class="form-actions"><button class="button secondary" type="submit">Void this sale</button></div></form></details>
 </section>{% endif %}
-{% set cancelled = returns|rejectattr('active')|list %}
-{% if cancelled %}<section class="panel" aria-labelledby="cancelled-title"><h2 id="cancelled-title">Cancelled returns</h2><ul class="ledger is-void">{% for record in cancelled %}<li><div><strong>{{ record.return_id }}</strong><small>{{ record.returned_on }}{% if record.reason %}, {{ record.reason }}{% endif %}</small></div></li>{% endfor %}</ul></section>{% endif %}
+{% set canceled = returns|rejectattr('active')|list %}
+{% if canceled %}<section class="panel" aria-labelledby="canceled-title"><h2 id="canceled-title">Canceled returns</h2><ul class="ledger is-void">{% for record in canceled %}<li><div><strong>{{ record.return_id }}</strong><small>{{ record.returned_on }}{% if record.reason %}, {{ record.reason }}{% endif %}</small></div></li>{% endfor %}</ul></section>{% endif %}
 
 {% for row in estimated %}{% set expected = row.estimate %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">Estimate vs actual</h2><dl class="detail-list">
 <div><dt>You expected</dt><dd>{{ expected.amount|money(expected.currency) }}<small>{{ expected.label }}, {{ expected.made_on }}</small></dd></div>

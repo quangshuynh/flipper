@@ -73,7 +73,7 @@
 {% if can_change %}{{ find_prices() }}{% endif %}{% endif %}
 
 {% if can_change %}<section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score</h2>
-{% if score.available %}{{ d.explained(score, labelled=false) }}{{ d.purpose() }}
+{% if score.available %}{{ d.explained(score, labeled=false) }}{{ d.purpose() }}
 {% elif needs_for_score %}<p>There is no score yet. It still needs {{ needs_for_score|join(', and ') }}.</p>
 {% else %}<p>There is no score for this one, because {{ score.unavailable_reasons|join(', and ') }}.</p>{% endif %}</section>{% endif %}
 

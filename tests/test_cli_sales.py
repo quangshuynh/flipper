@@ -351,7 +351,7 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     shown = item("sales show S000001")
     assert "Provisional loss: USD 27.00 so far\n" in shown and "Margin: -13.5% so far\n" in shown
     assert item("sales cancel-return R000001").startswith(
-        f"Cancelled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
+        f"Canceled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
         "Entered after the return and still counted: C000002 | refunds | USD -200.00 | "
         "recorded by you\n"
         "  Take it out if it belonged to the return: sales remove-cost C000002\n"
@@ -403,12 +403,12 @@ def test_the_item_of_two_sales_stays_sold_while_one_of_them_counts(item):
     assert item("sales void S000002").endswith("Q0001 is now acquired\n")
 
 
-def test_a_cancelled_return_names_the_costs_that_are_open_again(item):
+def test_a_canceled_return_names_the_costs_that_are_open_again(item):
     item(f"sales record Q0001 {SOLD} --fees 27 --shipping-cost 9 --nothing-else")
     item("sales return S000001 --refund 200 --fee-credit 0 --return-shipping 0")
     item("sales remove-cost C000001")
     assert item("sales cancel-return R000001") == (
-        f"Cancelled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
+        f"Canceled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
         "Changed after the return, so confirm again: marketplace fees\n"
         "Provisional profit: at most USD 41.00\n"
         "Still unknown: marketplace fees (sales costs S000001)\n"

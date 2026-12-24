@@ -1,7 +1,7 @@
 """What an item was thought to be worth, when, and why.
 
 A value gets here in one of two ways, and the record always says which. It is adopted from an
-estimate, together with the sold prices behind it, or it is the owner's own judgement, which claims
+estimate, together with the sold prices behind it, or it is the owner's own judgment, which claims
 no evidence at all. Neither is money received: what an item really brought in is its sale.
 
 Nothing here is ever edited or removed. A new opinion is a new row with the day that it is for. The
@@ -42,7 +42,7 @@ FROM_COMPARABLES = "comparables"
 OWN_JUDGEMENT = "own_judgement"
 VALUE_BASES: dict[str, str] = {
     FROM_COMPARABLES: "Estimated from sold prices",
-    OWN_JUDGEMENT: "Your own judgement",
+    OWN_JUDGEMENT: "Your own judgment",
 }
 VALUE_NOTE_MAX = 500
 
@@ -51,7 +51,7 @@ VALUE_NOTE_MAX = 500
 class ValueRecord:
     """One opinion of what an item is worth, in exact USD cents.
 
-    ``evidence`` is empty for the owner's own judgement. For an adopted estimate it holds
+    ``evidence`` is empty for the owner's own judgment. For an adopted estimate it holds
     ``method_version``, ``reasons``, ``limitations``, and ``sold_comparables``: for each one its
     ``comparable_id``, ``base_cents`` (what the buyer paid), ``adjusted_cents`` (after the owner's
     adjustment), ``event_date``, and ``condition``, all as they were on the day of adoption.
@@ -232,7 +232,7 @@ class ItemValues:
         low: str = "",
         high: str = "",
     ) -> ValueRecord:
-        """Record the owner's own judgement. It carries no confidence, because nothing backs it."""
+        """Record the owner's own judgment. It carries no confidence, because nothing backs it."""
         value_cents = required_usd(value, "value")
         low_cents = parse_usd(low, "lowest value")
         high_cents = parse_usd(high, "highest value")
@@ -253,7 +253,7 @@ class ItemValues:
                 evidence={},
                 note=text,
                 valued_on=day,
-                how=f"set to {format_money(value_cents)} by your own judgement",
+                how=f"set to {format_money(value_cents)} by your own judgment",
             )
 
     def current(self, inventory_id: str) -> ValueRecord | None:

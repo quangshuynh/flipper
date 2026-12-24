@@ -269,10 +269,10 @@ def test_a_return_from_before_version_24_leaves_every_cost_open(database, monkey
         )
     store = InventoryStore(database)
 
-    cancelled = SaleCorrections(store).cancel_return("R000001")
+    canceled = SaleCorrections(store).cancel_return("R000001")
 
-    assert cancelled.to_confirm == ("fees", "shipping", "refunds", "adjustments")
-    row = load_sale_row(store, cancelled.sale)
+    assert canceled.to_confirm == ("fees", "shipping", "refunds", "adjustments")
+    row = load_sale_row(store, canceled.sale)
     assert (row.profit_state, row.economics.recorded_profit) == (
         ProfitState.PROVISIONAL,
         Decimal("34.49"),

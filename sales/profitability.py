@@ -3,7 +3,7 @@
 Two questions come up before any money changes hands: what to list an item for, and what to pay for
 it. This module answers both from the owner's own assumptions about fees, shipping and tax. Every
 result is an estimate. It is neither an observed market price nor a recorded sale (see
-``sales/economics.py``), and it must not be stored or labelled as one.
+``sales/economics.py``), and it must not be stored or labeled as one.
 
 Money is whole US cents and rates are whole basis points (1360 is 13.60 %). Amounts are worked out
 with integers and ``Fraction`` only, so they are exact at any size. ``None`` means unknown. It

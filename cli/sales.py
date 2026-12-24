@@ -494,15 +494,13 @@ def _return_sale(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _cancel_return(store: InventoryStore, args: argparse.Namespace) -> None:
-    cancelled = SaleCorrections(store).cancel_return(args.return_id)
-    print(
-        f"Cancelled {args.return_id.upper()}. The sale stands again: {_sale_line(cancelled.sale)}"
-    )
-    for cost in cancelled.still_counted:
+    canceled = SaleCorrections(store).cancel_return(args.return_id)
+    print(f"Canceled {args.return_id.upper()}. The sale stands again: {_sale_line(canceled.sale)}")
+    for cost in canceled.still_counted:
         print(f"Entered after the return and still counted: {_cost_line(cost)}")
         if cost.source == "manual":
             print(f"  Take it out if it belonged to the return: sales remove-cost {cost.cost_id}")
-    if cancelled.removed_from:
-        names = ", ".join(SELLING_COST_NAMES[category] for category in cancelled.removed_from)
+    if canceled.removed_from:
+        names = ", ".join(SELLING_COST_NAMES[category] for category in canceled.removed_from)
         print(f"Changed after the return, so confirm again: {names}")
-    _print_result(load_sale_row(store, cancelled.sale))
+    _print_result(load_sale_row(store, canceled.sale))

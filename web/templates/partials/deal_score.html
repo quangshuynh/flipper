@@ -1,6 +1,6 @@
 {# A Deal Score with the reasons behind it, the same for a live one and for one that was saved.
-   ``labelled`` is false where a limit says what to pay at most, because that is the one verdict. #}
-{% macro explained(score, labelled=true) %}{% set confidence = score.confidence.value or score.confidence %}<p class="score-value"><strong>{{ score.value }} / 10</strong> <span>{% if labelled %}{{ score.label }}, {{ confidence|lower }}{% else %}{{ confidence }}{% endif %} confidence</span></p>
+   ``labeled`` is false where a limit says what to pay at most, because that is the one verdict. #}
+{% macro explained(score, labeled=true) %}{% set confidence = score.confidence.value or score.confidence %}<p class="score-value"><strong>{{ score.value }} / 10</strong> <span>{% if labeled %}{{ score.label }}, {{ confidence|lower }}{% else %}{{ confidence }}{% endif %} confidence</span></p>
 <dl class="detail-list">{% for component in score.components %}<div><dt>{{ component.name }}</dt><dd>{{ component.effect|capitalize }}<small>{{ component.explanation }}</small></dd></div>{% endfor %}</dl>
 <details><summary>Why this confidence?</summary><ul>{% for reason in score.confidence_reasons %}<li>{{ reason[0]|upper }}{{ reason[1:] }}</li>{% endfor %}</ul></details>{% endmacro %}
 

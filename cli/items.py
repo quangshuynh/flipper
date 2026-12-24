@@ -406,7 +406,7 @@ def _read_serial(args: argparse.Namespace) -> str:
             return ""
         except KeyboardInterrupt:
             print()
-            raise InventoryValidationError("cancelled; nothing was recorded") from None
+            raise InventoryValidationError("canceled; nothing was recorded") from None
     lines = [text for text in sys.stdin.read().splitlines() if text.strip()]
     if len(lines) > 1:
         raise InventoryValidationError("enter one serial number at a time")

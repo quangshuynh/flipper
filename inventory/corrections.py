@@ -5,7 +5,7 @@ since, that newer edit has to be undone first, so an undo never overwrites somet
 undo is an edit in the history like any other, which means that it can be undone as well.
 
 Other mistakes have their own way back: expenses and sales are voided and restored, returns are
-cancelled, listings and offers are reopened, and archived items are brought back.
+canceled, listings and offers are reopened, and archived items are brought back.
 """
 
 from __future__ import annotations

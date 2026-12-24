@@ -274,7 +274,7 @@ def test_a_listed_item_is_listed_again_after_a_void(store):
 
 
 def test_a_void_lists_an_item_that_is_online_since_its_return(store):
-    """The return that brought the item back was cancelled, but its new listing is still there."""
+    """The return that brought the item back was canceled, but its new listing is still there."""
     sale = ManualSales(store).record("Q0001", LOCAL)
     corrections = SaleCorrections(store)
     returned = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28"))
@@ -419,7 +419,7 @@ def test_a_refund_cannot_exceed_what_is_left_of_the_sale(store):
     assert SaleCorrections(store).list_returns() == []
 
 
-def test_cancelling_a_return_puts_the_sale_back_exactly(store):
+def test_canceling_a_return_puts_the_sale_back_exactly(store):
     store.transition_status("Q0001", "listed")
     listed_at = store.get("Q0001").listed_at
     sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485))
@@ -429,14 +429,14 @@ def test_cancelling_a_return_puts_the_sale_back_exactly(store):
     record = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 5936, 1610))
     store.transition_status("Q0001", "listed")
 
-    cancelled = corrections.cancel_return(record.return_id.lower())
+    canceled = corrections.cancel_return(record.return_id.lower())
 
-    assert load_sale_row(store, cancelled.sale) == before
-    assert (cancelled.still_counted, cancelled.to_confirm) == ((), ())
+    assert load_sale_row(store, canceled.sale) == before
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ())
     assert store.get("Q0001") == item
     assert store.get("Q0001").listed_at == listed_at
     assert corrections.list_returns(sale.sale_id)[0].active is False
-    with pytest.raises(InventoryValidationError, match="already cancelled"):
+    with pytest.raises(InventoryValidationError, match="already canceled"):
         corrections.cancel_return(record.return_id)
     # Numbers are never reused, and the sale can be returned again.
     again = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-29", 43500))
@@ -450,11 +450,11 @@ def test_what_was_entered_after_a_return_is_not_taken_back_unnoticed(store):
     corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", None, 0, 0))
     add_selling_costs(store, sale.sale_id, SellingCosts(refund_cents=43500))
 
-    cancelled = corrections.cancel_return("R000001")
+    canceled = corrections.cancel_return("R000001")
 
-    assert [cost.cost_id for cost in cancelled.still_counted] == ["C000003"]
-    assert cancelled.to_confirm == ("refunds",)
-    row = load_sale_row(store, cancelled.sale)
+    assert [cost.cost_id for cost in canceled.still_counted] == ["C000003"]
+    assert canceled.to_confirm == ("refunds",)
+    row = load_sale_row(store, canceled.sale)
     assert (row.profit_state, row.unknown_costs) == (ProfitState.PROVISIONAL, ("refunds",))
     # Taking the refund out and saying that there was none gives the sale back as it was.
     store.remove_sale_cost("C000003")
@@ -468,10 +468,10 @@ def test_a_cost_that_was_removed_after_a_return_does_not_become_a_known_zero(sto
     corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, 0))
     store.remove_sale_cost("C000001")
 
-    cancelled = corrections.cancel_return("R000001")
+    canceled = corrections.cancel_return("R000001")
 
-    assert (cancelled.still_counted, cancelled.to_confirm) == ((), ("fees",))
-    row = load_sale_row(store, cancelled.sale)
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ("fees",))
+    row = load_sale_row(store, canceled.sale)
     assert (row.profit_state, row.unknown_costs) == (ProfitState.PROVISIONAL, ("marketplace fees",))
 
 
@@ -484,10 +484,10 @@ def test_a_cost_replaced_after_a_return_has_to_be_confirmed_again(store):
     store.add_sale_cost(sale.sale_id, category="shipping_cost", amount=Decimal("14.85"))
     store.set_reconciliation_confirmation(sale.sale_id, "shipping", confirmed=True)
 
-    cancelled = corrections.cancel_return("R000001")
+    canceled = corrections.cancel_return("R000001")
 
-    assert [cost.cost_id for cost in cancelled.still_counted] == ["C000004"]
-    assert cancelled.to_confirm == ("shipping",)
+    assert [cost.cost_id for cost in canceled.still_counted] == ["C000004"]
+    assert canceled.to_confirm == ("shipping",)
 
 
 def test_removing_an_amount_of_the_return_itself_changes_nothing_else(store):
@@ -497,10 +497,10 @@ def test_removing_an_amount_of_the_return_itself_changes_nothing_else(store):
     corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, 1610))
     store.remove_sale_cost("C000004")
 
-    cancelled = corrections.cancel_return("R000001")
+    canceled = corrections.cancel_return("R000001")
 
-    assert (cancelled.still_counted, cancelled.to_confirm) == ((), ())
-    assert load_sale_row(store, cancelled.sale) == before
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ())
+    assert load_sale_row(store, canceled.sale) == before
 
 
 def test_a_returned_sale_cannot_be_voided_or_returned_twice(store):

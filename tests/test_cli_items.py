@@ -450,7 +450,7 @@ def test_show_adds_what_is_known_below_the_lines_it_always_had(cpu):
         "  L000001 | Q0001 | eBay | USD 110.00 | since 2026-12-10 (5 days)\n"
         f"  O000001 | Q0001 | eBay | USD 95.00 | received {TODAY} | open\n"
         "Estimated value\n"
-        f"  USD 105.00 | {TODAY} | Your own judgement | at least USD 95.00\n"
+        f"  USD 105.00 | {TODAY} | Your own judgment | at least USD 95.00\n"
     )
 
 

@@ -514,19 +514,19 @@ def _named(cost: SaleCostRecord) -> str:
     return f"{name} {money(amount, cost.currency)} ({cost.cost_id})"
 
 
-def _stands_again(cancelled: CancelledReturn) -> str:
+def _stands_again(canceled: CancelledReturn) -> str:
     """Say what the sale looks like now. A return takes back only what it had entered itself."""
-    if not cancelled.still_counted and not cancelled.to_confirm:
+    if not canceled.still_counted and not canceled.to_confirm:
         return "The sale stands again as it was."
     text = "The sale stands again."
-    if cancelled.still_counted:
-        costs = listed([_named(cost) for cost in cancelled.still_counted])
+    if canceled.still_counted:
+        costs = listed([_named(cost) for cost in canceled.still_counted])
         text += (
             f" Entered after the return and still counted: {costs}. "
             "Remove what belonged to the return."
         )
-    if cancelled.removed_from:
-        names = listed([SELLING_COST_NAMES[category] for category in cancelled.removed_from])
+    if canceled.removed_from:
+        names = listed([SELLING_COST_NAMES[category] for category in canceled.removed_from])
         text += f" Changed since, so confirm again: {names}."
     return text
 
@@ -541,11 +541,11 @@ async def cancel_return(request: Request, sale_id: str, return_id: str):
     try:
         if corrections.get_return(return_id).sale_id != sale.sale_id:
             return redirect(page, error_message=f"{return_id} belongs to another sale.")
-        cancelled = corrections.cancel_return(return_id)
+        canceled = corrections.cancel_return(return_id)
     except _CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
-    message = f"{return_id} cancelled. {_stands_again(cancelled)}"
-    if cancelled.still_counted or cancelled.to_confirm:
+    message = f"{return_id} canceled. {_stands_again(canceled)}"
+    if canceled.still_counted or canceled.to_confirm:
         return redirect(f"{page}#accounting", message=message, edit_accounting="true")
     return redirect(page, message=message)
 

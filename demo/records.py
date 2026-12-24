@@ -931,7 +931,7 @@ STORIES: dict[str, tuple[Step, ...]] = {
             note="The fees are not on the payout statement yet.",
         ),
     ),
-    # Broken. Its value is the owner's own judgement, and the price plan still lacks the postage.
+    # Broken. Its value is the owner's own judgment, and the price plan still lacks the postage.
     "rtx-4080-parts": (
         at(
             44,

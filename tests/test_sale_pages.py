@@ -783,10 +783,10 @@ def test_a_corrected_cost_of_a_return_still_belongs_to_the_return(store):
     (label,) = [cost for cost in store.list_sale_costs(sale.sale_id) if cost.amount == 9]
     store.change_sale_cost(label.cost_id, amount=Decimal("8.40"))
     store.change_sale_cost("C000001", amount=Decimal("31.30"))
-    cancelled = corrections.cancel_return(record.return_id)
+    canceled = corrections.cancel_return(record.return_id)
     # The return takes its own cost with it, and the corrected fee is still complete.
     assert [cost.cost_id for cost in store.list_sale_costs(sale.sale_id)] == ["C000001", "C000002"]
-    assert (cancelled.still_counted, cancelled.to_confirm) == ((), ())
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ())
     assert _receipt(store, sale.sale_id)[0].realized_profit == Decimal("36.23")
 
 
@@ -878,7 +878,7 @@ def test_facts_from_a_marketplace_cannot_be_edited(browser, store):
 # Returns, voids, and undoing them
 
 
-def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
+def test_a_return_brings_the_item_back_and_can_be_canceled(browser, store):
     sale = _sell(store, costs=ALL_KNOWN)
     form = browser.get("/sales/S000001/return")
     text = _text(form)
@@ -905,17 +905,17 @@ def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
     assert store.get("Q0001").status == "acquired"
     assert "is already returned" in _text(_follow(browser, browser.get("/sales/S000001/return")))
 
-    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
-    page = _text(_follow(browser, cancelled))
-    assert "R000001 cancelled. The sale stands again as it was." in page
+    canceled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    page = _text(_follow(browser, canceled))
+    assert "R000001 canceled. The sale stands again as it was." in page
     assert "Realized profit USD 37.23" in page
-    assert "Cancelled returns R000001 2026-05-28, Did not fit the case" in page
+    assert "Canceled returns R000001 2026-05-28, Did not fit the case" in page
     assert store.get(sale.inventory_id).status == "sold"
     twice = _press(browser, "/sales/S000001/returns/R000001/cancel")
     assert "error_message=" in twice.headers["location"]
 
 
-def test_cancelling_a_return_names_what_was_entered_since(browser, store):
+def test_canceling_a_return_names_what_was_entered_since(browser, store):
     _sell(store, costs=ALL_KNOWN)
     _press(
         browser,
@@ -927,12 +927,12 @@ def test_cancelling_a_return_names_what_was_entered_since(browser, store):
     )
     _press(browser, "/sales/S000001/accounting", category="refunds", amount="205", action="record")
 
-    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    canceled = _press(browser, "/sales/S000001/returns/R000001/cancel")
 
-    assert cancelled.headers["location"].endswith("#accounting")
-    page = _text(_follow(browser, cancelled))
+    assert canceled.headers["location"].endswith("#accounting")
+    page = _text(_follow(browser, canceled))
     assert (
-        "R000001 cancelled. The sale stands again. Entered after the return and still counted: "
+        "R000001 canceled. The sale stands again. Entered after the return and still counted: "
         "refunds USD -205.00 (C000003). Remove what belonged to the return." in page
     )
     assert "Refunds Not confirmed USD -205.00" in page
@@ -940,7 +940,7 @@ def test_cancelling_a_return_names_what_was_entered_since(browser, store):
     assert "Realized" not in page
 
 
-def test_cancelling_a_return_names_the_costs_that_changed_since(browser, store):
+def test_canceling_a_return_names_the_costs_that_changed_since(browser, store):
     _sell(store, costs=ALL_KNOWN)
     SaleCorrections(store).record_return(
         "S000001",
@@ -950,8 +950,8 @@ def test_cancelling_a_return_names_the_costs_that_changed_since(browser, store):
         ),
     )
     store.remove_sale_cost("C000001")
-    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
-    page = _text(_follow(browser, cancelled))
+    canceled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    page = _text(_follow(browser, canceled))
     assert "The sale stands again. Changed since, so confirm again: marketplace fees." in page
     assert "Marketplace fees Not confirmed Unknown" in page
 
@@ -1197,7 +1197,7 @@ def test_an_item_that_went_back_on_sale_with_its_sale_says_how_to_put_it_right(b
     )
 
 
-def test_a_return_of_another_sale_cannot_be_cancelled_from_here(browser, store):
+def test_a_return_of_another_sale_cannot_be_canceled_from_here(browser, store):
     _sell(store, "One")
     _sell(store, "Two")
     SaleCorrections(store).record_return(

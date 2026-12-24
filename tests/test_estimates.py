@@ -78,7 +78,7 @@ def test_the_last_value_noted_before_the_sale_counts(store):
 
     row = _only(store)
     assert (row.estimate.source, row.estimate.amount) == (EstimateSource.RESEARCH, Decimal("700"))
-    assert (row.estimate.made_on, row.estimate.label) == (date(2026, 11, 20), "Your own judgement")
+    assert (row.estimate.made_on, row.estimate.label) == (date(2026, 11, 20), "Your own judgment")
     assert row.comparison.resale_error == Decimal("-20")
     # Nothing was said about the profit, and none is made up.
     assert row.comparison.estimated_profit is None
@@ -296,7 +296,7 @@ def test_the_sale_page_says_where_its_estimate_comes_from(browser, store):
     sale = sell(store, item, "2026-11-21", 68000)
     shown = _text(browser.get(f"/sales/{sale.sale_id}"))
     assert (
-        "Estimate vs actual You expected USD 700.00 Your own judgement, 2026-11-20 "
+        "Estimate vs actual You expected USD 700.00 Your own judgment, 2026-11-20 "
         "The buyer paid USD 680.00 Difference USD 20.00 less 2.9%" in shown
     )
     assert "Profit you expected" not in shown
@@ -346,7 +346,7 @@ def test_insights_lists_every_estimate_with_its_sale(browser, store):
         "USD 25.00 less 3.4%" in page
     )
     assert (
-        "Q0001 Crucial T700 USD 360.00 Your own judgement, 2026-11-10 USD 360.00 2026-11-21 "
+        "Q0001 Crucial T700 USD 360.00 Your own judgment, 2026-11-10 USD 360.00 2026-11-21 "
         "The same" in page
     )
     # The latest sale comes first.

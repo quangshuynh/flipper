@@ -41,7 +41,7 @@ _AFTER_STEPS = (Confidence.HIGH, Confidence.MEDIUM, Confidence.LOW)
 
 @dataclass(frozen=True)
 class Observation:
-    """One listing the owner looked up, with their own judgement of how it compares."""
+    """One listing the owner looked up, with their own judgment of how it compares."""
 
     reference: str
     evidence_type: ComparableType

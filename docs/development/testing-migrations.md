@@ -79,7 +79,7 @@ entered stays unknown.
 | 21 | `prospects`, `market_comparables`, `market_values` | Possible purchases, prices found for them or for an item, and the values taken from those. A value is never changed, only followed by a newer one |
 | 22 | `fee_profiles`, `item_pricing`, `listing_platform_texts`, `app_profile` | Fees and goals for a price, rewritten listing texts, and whether the database is a demo |
 | 23 | `prospect_plans` | What the owner assumes about a possible purchase. The most to pay is worked out from it and never stored |
-| 24 | `sale_returns` | Which costs a sale had when its item came back. If the return is cancelled, only a kind of cost that is still the same counts as confirmed again |
+| 24 | `sale_returns` | Which costs a sale had when its item came back. If the return is canceled, only a kind of cost that is still the same counts as confirmed again |
 | 25 | `item_archives` | Allows one more reason: the item was sent back to the seller. SQLite cannot change the check of a table, so the table is rebuilt |
 | 26 | `market_values` | Which condition an item was in when it was valued. A value counts only for that one. A value from before does not say it, and counts unless the item is for parts |
 | 27 | `item_events`, `market_values` | A trigger each. `INSERT OR REPLACE` deletes the old row without asking the trigger that refuses a deletion, so this one refuses the insert |

@@ -140,7 +140,7 @@ def test_money_in_another_currency_is_never_added_to_dollars(fan):
     assert (
         "Q0001 | estimated resale: USD 30.00 | actual gross: EUR 1,210.00 | "
         "resale error: unknown, because Flipper converts no currency\n"
-        "  Your own judgement, 2026-12-10\n"
+        "  Your own judgment, 2026-12-10\n"
         "Comparable sales: 0\n"
         "Average absolute resale error: unknown\n"
     ) in fan("reports valuation")
@@ -375,7 +375,7 @@ def test_every_estimate_says_where_it_came_from_and_how_close_it_was(fan):
     assert fan("reports valuation") == (
         "Valuation Accuracy Report\n"
         "Q0001 | estimated resale: USD 30.00 | actual gross: USD 28.00 | resale error: USD -2.00\n"
-        f"  Your own judgement, {TODAY} | provisional profit: at most USD 18.00\n"
+        f"  Your own judgment, {TODAY} | provisional profit: at most USD 18.00\n"
         "Q0002 | estimated resale: USD 700.00 | not sold yet\n"
         f"  From its analysis, {saved}\n"
         "Comparable sales: 1\n"

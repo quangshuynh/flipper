@@ -929,7 +929,7 @@ def test_a_sale_dated_by_a_calendar_ahead_of_utc_can_be_used_at_once(store, comp
     assert values.adopt("Q0001", estimate, valued_on=TODAY).value_cents == 300_00
 
 
-def test_the_owners_judgement_is_never_shown_as_an_estimate(store, comparables, values):
+def test_the_owners_judgment_is_never_shown_as_an_estimate(store, comparables, values):
     add_item(store)
     assert values.current("Q0001") is None
     comparables.add("Q0001", sold("300"))
@@ -939,14 +939,14 @@ def test_the_owners_judgement_is_never_shown_as_an_estimate(store, comparables, 
         "q0001", value="$280", valued_on=TODAY, low="250", high="300", note="Noisy"
     )
     assert (own.value_cents, own.range_low_cents, own.range_high_cents) == (280_00, 250_00, 300_00)
-    assert (own.basis, own.label) == ("own_judgement", "Your own judgement")
+    assert (own.basis, own.label) == ("own_judgement", "Your own judgment")
     assert (own.confidence, own.evidence, own.note) == (Confidence.NONE, {}, "Noisy")
     # Of two values for the same day, the one that was entered last is current.
     assert values.current("Q0001") == own
     assert values.history("Q0001") == [own, adopted]
     estimated, judged = events(store)[-2:]
     assert estimated.summary == "Value estimated at USD 300.00 from 1 sold price, low confidence"
-    assert judged.summary == "Value set to USD 280.00 by your own judgement"
+    assert judged.summary == "Value set to USD 280.00 by your own judgment"
     assert (estimated.kind, judged.kind) == ("value_recorded", "value_recorded")
     assert judged.changes == {
         "value_cents": (300_00, 280_00),
@@ -965,7 +965,7 @@ def test_a_value_for_an_earlier_day_does_not_replace_a_later_one(store, values):
     assert values.history("Q0001") == values.by_item()[item.internal_id] == [december, june]
     # The history of the item does not claim that its value fell.
     recorded = events(store)[-1]
-    assert recorded.summary == "Value on 2026-06-01 set to USD 90.00 by your own judgement"
+    assert recorded.summary == "Value on 2026-06-01 set to USD 90.00 by your own judgment"
     assert recorded.changes == {}
 
 
@@ -1025,7 +1025,7 @@ def test_the_last_value_for_the_present_condition_counts_again(store, values):
     assert values.current("Q0001") == repaired
     assert [value.value_cents for value in values.history("Q0001")] == [95_00, 320_00, 340_00]
     recorded = events(store)[-1]
-    assert recorded.summary == "Value set to USD 320.00 by your own judgement"
+    assert recorded.summary == "Value set to USD 320.00 by your own judgment"
     assert recorded.changes == {"value_cents": (340_00, 320_00)}
 
 
@@ -1092,7 +1092,7 @@ def test_why_an_item_has_no_value_is_said_once_somebody_looked(store, comparable
         ({"valued_on": "2026-12-24"}, "value date cannot be in the future"),
     ],
 )
-def test_a_rejected_judgement_records_nothing(store, values, changes, message):
+def test_a_rejected_judgment_records_nothing(store, values, changes, message):
     add_item(store)
     with pytest.raises(InventoryValidationError, match=f"^{message}"):
         values.set_own("Q0001", **({"value": "300", "valued_on": TODAY} | changes))

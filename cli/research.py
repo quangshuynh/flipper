@@ -556,13 +556,13 @@ def add_value_command(inventory) -> None:
     )
     value.add_argument("inventory_id")
     kind = value.add_mutually_exclusive_group()
-    kind.add_argument("--set", dest="value", metavar="AMOUNT", help="your own judgement")
+    kind.add_argument("--set", dest="value", metavar="AMOUNT", help="your own judgment")
     kind.add_argument(
         "--from-comparables", action="store_true", help="estimate it from the recorded sold prices"
     )
     value.add_argument("--low", help="lowest price you expect, with --set")
     value.add_argument("--high", help="highest price you expect, with --set")
-    value.add_argument("--date", help="day of your judgement, with --set (default today)")
+    value.add_argument("--date", help="day of your judgment, with --set (default today)")
     value.add_argument("--note")
 
 

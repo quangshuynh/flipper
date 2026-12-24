@@ -365,8 +365,8 @@ def _body(facts: ListingFacts, platform: Platform, rows: Sequence[tuple[str, str
 
     blocks = []
     if markdown:
-        blocks.append(_labelled("Timestamp", "[timestamp photo link]", markdown))
-        blocks.append(_labelled("Price", _price(facts, gaps=True), markdown))
+        blocks.append(_labeled("Timestamp", "[timestamp photo link]", markdown))
+        blocks.append(_labeled("Price", _price(facts, gaps=True), markdown))
     blocks.append(_prose(_opening(facts, spec, shown, flaws), markdown))
     blocks.append(_listed("Faults" if facts.condition == "for_parts" else "Flaws", flaws, markdown))
     blocks.append(_table("", describe(spec, readings), markdown))
@@ -375,7 +375,7 @@ def _body(facts: ListingFacts, platform: Platform, rows: Sequence[tuple[str, str
     blocks.append(_prose(facts.warranty, markdown))
     blocks.append(_table("Specifications", rows, markdown))
     if platform.key == _PLAIN and facts.asking_price_cents is not None:
-        blocks.append(_labelled("Price", _price(facts, gaps=False), markdown))
+        blocks.append(_labeled("Price", _price(facts, gaps=False), markdown))
     return "\n\n".join(filter(None, blocks))
 
 
@@ -493,7 +493,7 @@ def _accessories(
     if not missing:  # the user's own list is more exact than "some of the original cables"
         missing = [part for key, (_, part) in _COMPLETENESS.items() if shown.get(key) is False]
     lists = [
-        _labelled(label, ("; " if "," in "".join(items) else ", ").join(items), markdown)
+        _labeled(label, ("; " if "," in "".join(items) else ", ").join(items), markdown)
         for label, items in (("Included", included), ("Not included", missing))
         if items
     ]
@@ -599,7 +599,7 @@ def _mid_sentence(phrase: str) -> str:
 # --- Plain text and Markdown ----------------------------------------------------------------------
 
 
-def _labelled(label: str, text: str, markdown: bool) -> str:
+def _labeled(label: str, text: str, markdown: bool) -> str:
     return f"**{label}:** {_escaped(text)}" if markdown else f"{label}: {text}"
 
 
@@ -608,7 +608,7 @@ def _listed(heading: str, lines: Sequence[str], markdown: bool) -> str:
     if not lines:
         return ""
     if heading and len(lines) == 1:
-        return _labelled(heading, lines[0], markdown)
+        return _labeled(heading, lines[0], markdown)
     if markdown:
         lines = [f"* {_escaped(line)}" for line in lines]
         heading = f"**{heading}**\n" if heading else ""
@@ -620,7 +620,7 @@ def _listed(heading: str, lines: Sequence[str], markdown: bool) -> str:
 def _table(heading: str, rows: Sequence[tuple[str, str]], markdown: bool) -> str:
     """Labels and values under a heading. A single one needs no heading."""
     if len(rows) == 1:
-        return _labelled(*rows[0], markdown)
+        return _labeled(*rows[0], markdown)
     return _listed(heading, _lines(rows), markdown)
 
 

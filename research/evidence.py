@@ -1,13 +1,13 @@
 """Comparable prices the owner collected for one prospect or one inventory item.
 
 Every row is typed by the owner or imported from the owner's own file. Values from eBay's API must
-never be stored here: its licence does not allow eBay content to be used to suggest or model
+never be stored here: its license does not allow eBay content to be used to suggest or model
 prices, and that is all these rows are for. Research on live eBay results stays in memory, in
 ``deals/research.py``, and has no way into these tables.
 
 Three kinds of numbers are kept apart. A sold price is what a buyer paid. An asking price is only
 what a seller wants, so it is shown as context and never becomes part of an estimate. An adjustment
-is the owner's own judgement of how a listing differs from the item being priced, stored beside the
+is the owner's own judgment of how a listing differs from the item being priced, stored beside the
 price instead of being worked into it. Prices are never converted between currencies.
 """
 

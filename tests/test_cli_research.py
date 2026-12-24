@@ -425,7 +425,7 @@ def test_a_value_is_dated_and_the_earlier_ones_stay(item):
     assert item(
         'inventory value Q0001 --set 250 --low 220 --high 260 --date 2026-08-01 --note "a guess"'
     ) == (
-        "Recorded for Q0001: USD 250.00 | 2026-08-01 | Your own judgement | "
+        "Recorded for Q0001: USD 250.00 | 2026-08-01 | Your own judgment | "
         "USD 220.00 to USD 260.00 | 136 days old | a guess\n"
     )
     output = item("inventory value Q0001 --from-comparables")
@@ -436,7 +436,7 @@ def test_a_value_is_dated_and_the_earlier_ones_stay(item):
         "Q0001: RTX 3070\n"
         f"Current value: USD 240.25 | {TODAY} | Estimated from sold prices, low confidence | "
         "USD 228.50 to USD 252.00\n"
-        "Earlier value: USD 250.00 | 2026-08-01 | Your own judgement | "
+        "Earlier value: USD 250.00 | 2026-08-01 | Your own judgment | "
         "USD 220.00 to USD 260.00 | 136 days old | a guess\n"
     )
     assert [value.value_cents for value in ItemValues(item.store).history("Q0001")] == [
@@ -452,7 +452,7 @@ def test_a_value_for_another_condition_is_not_the_current_one(item):
     assert "What it is worth: USD 340.00\n" in item("inventory price Q0001")
 
     item("inventory describe Q0001 --set condition=for_parts")
-    value = f"USD 340.00 | {TODAY} | Your own judgement"
+    value = f"USD 340.00 | {TODAY} | Your own judgment"
     assert item("inventory value Q0001") == (
         "Q0001: RTX 3070\n"
         "Current value: unknown | USD 340.00 was for a tested one\n"
@@ -469,9 +469,9 @@ def test_a_value_for_another_condition_is_not_the_current_one(item):
     assert "Estimated value: unknown\n" in item("reports portfolio")
 
     assert item("inventory value Q0001 --set 95") == (
-        f"Recorded for Q0001: USD 95.00 | {TODAY} | Your own judgement\n"
+        f"Recorded for Q0001: USD 95.00 | {TODAY} | Your own judgment\n"
     )
-    assert f"Current value: USD 95.00 | {TODAY} | Your own judgement\n" in item(
+    assert f"Current value: USD 95.00 | {TODAY} | Your own judgment\n" in item(
         "inventory value Q0001"
     )
 
@@ -485,13 +485,13 @@ def test_the_prices_found_are_named_while_no_value_is_chosen(item):
 def test_a_value_for_an_earlier_day_is_not_the_current_one(item):
     item("inventory value Q0001 --set 250")
     assert item("inventory value Q0001 --set 90 --date 2026-12-01") == (
-        "Recorded for Q0001: USD 90.00 | 2026-12-01 | Your own judgement\n"
-        f"Current value: USD 250.00 | {TODAY} | Your own judgement\n"
+        "Recorded for Q0001: USD 90.00 | 2026-12-01 | Your own judgment\n"
+        f"Current value: USD 250.00 | {TODAY} | Your own judgment\n"
     )
     assert item("inventory value Q0001") == (
         "Q0001: RTX 3070\n"
-        f"Current value: USD 250.00 | {TODAY} | Your own judgement\n"
-        "Earlier value: USD 90.00 | 2026-12-01 | Your own judgement\n"
+        f"Current value: USD 250.00 | {TODAY} | Your own judgment\n"
+        "Earlier value: USD 90.00 | 2026-12-01 | Your own judgment\n"
     )
 
 

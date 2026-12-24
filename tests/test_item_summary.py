@@ -372,7 +372,7 @@ def test_an_old_value_asks_to_be_checked_again(store):
     ItemValues(store).set_own("Q0001", value="775", valued_on="2026-06-01", low="700", high="820")
     worth = _figure(store, "It is worth about")
     assert worth.note == (
-        "Between USD 700.00 and USD 820.00. Your own judgement, 2026-06-01. "
+        "Between USD 700.00 and USD 820.00. Your own judgment, 2026-06-01. "
         "204 days old, so check it again"
     )
 
