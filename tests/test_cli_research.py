@@ -94,6 +94,11 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
     )
 
 
+def test_the_help_says_that_a_lot_is_priced_as_a_whole(flipper):
+    _, output, _ = flipper.run("comparables add --help")
+    assert "what a buyer paid, for a lot the price of the whole lot" in " ".join(output.split())
+
+
 def test_buying_names_the_costs_that_were_planned_and_copies_none(prospect):
     plan = {"travel_cost": "16.80", "other_acquisition_cost": "25"}
     BuyingPlans(prospect.store).save("P0001", parse_buying(plan, currency="USD"))

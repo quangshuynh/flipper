@@ -10,7 +10,7 @@
 {% macro amount_field(name, label, hint='', kind='decimal', optional=false) %}{{ f.field('assume', name, label, typed.get(name, ''), hint, kind, optional=optional) }}{% endmacro %}
 
 {% macro price_fields(scope, price) %}
-<div class="field-row">{{ f.choice(scope, 'evidence_type', 'Kind of price', price_kinds, price.get('evidence_type', 'sold')) }}{{ f.field(scope, 'price', 'Price (' ~ (price.get('currency') or currency) ~ ')', price.get('price', ''), kind='decimal', required=true) }}{{ f.field(scope, 'event_date', 'Sold on', price.get('event_date', ''), 'For an asking price, the day it was listed.', 'date') }}</div>
+<div class="field-row">{{ f.choice(scope, 'evidence_type', 'Kind of price', price_kinds, price.get('evidence_type', 'sold')) }}{{ f.field(scope, 'price', 'Price (' ~ (price.get('currency') or currency) ~ ')', price.get('price', ''), 'For a lot, the price of the whole lot.', 'decimal', required=true) }}{{ f.field(scope, 'event_date', 'Sold on', price.get('event_date', ''), 'For an asking price, the day it was listed.', 'date') }}</div>
 <div class="field-row">{{ f.choice(scope, 'condition', 'Condition', price_conditions, price.get('condition', 'unknown')) }}{{ f.field(scope, 'source', 'Where', price.get('source', ''), maxlength=100, suggestions=price_sites) }}</div>
 <div class="field-row">{{ f.field(scope, 'title', 'Title of the listing', price.get('title', ''), maxlength=300, optional=true) }}{{ f.field(scope, 'source_url', 'Link', price.get('source_url', ''), kind='url', maxlength=2000, optional=true, placeholder='https://') }}</div>
 <details{% if price.get('notes') or price.get('source_reference_id') or price_problem %} open{% endif %}><summary>Add a note, or say when you saw it</summary>
@@ -46,7 +46,7 @@
 <form class="panel form" id="assumptions" method="get" action="{{ detail_path }}#content" aria-labelledby="assumptions-title">
 <h2 id="assumptions-title">Your assumptions</h2>
 <fieldset><legend>Selling it</legend>
-<div class="field-row">{{ amount_field('expected_resale', 'Expected selling price (' ~ currency ~ ')') }}{{ amount_field('selling_fees', 'Selling fees (' ~ currency ~ ')', 'All fees together at that price.') }}</div>
+<div class="field-row">{{ amount_field('expected_resale', 'Expected selling price (' ~ currency ~ ')', 'For a lot, the price of the whole lot.') }}{{ amount_field('selling_fees', 'Selling fees (' ~ currency ~ ')', 'All fees together at that price.') }}</div>
 <div class="field-row">{{ amount_field('outbound_shipping', 'Shipping you pay (' ~ currency ~ ')', 'Label, box, and packing. 0 when the buyer picks it up.') }}{{ amount_field('other_selling_cost', 'Other selling costs (' ~ currency ~ ')') }}</div>
 <div class="field-row">{{ amount_field('minimum_sale_days', 'Sells within, at best (days)', kind='numeric', optional=true) }}{{ amount_field('maximum_sale_days', 'Sells within, at worst (days)', kind='numeric', optional=true) }}</div>
 </fieldset>

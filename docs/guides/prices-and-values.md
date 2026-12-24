@@ -43,6 +43,10 @@ percent or by what amount, and why. A minus sign lowers the price: `-20.00` with
 with the box" takes USD 20.00 off. The price that you entered stays as it is, and the list shows
 both.
 
+A price counts for everything that you bought or would buy together, so for a lot it is the price of
+the whole lot. When you have a lot of three drives and find only single ones, enter what one brought
+and adjust it by 200 percent, with a reason such as "three of them".
+
 **Leave out** keeps a price in the list without counting it, for example because it turned out to be
 another model. **Count again** brings it back.
 

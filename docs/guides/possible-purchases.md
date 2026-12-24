@@ -31,6 +31,10 @@ far to trust it.
 **Expect USD … as its selling price** takes the estimate over into your assumptions. You can enter
 another price there at any time. Nothing takes it over without you.
 
+All of these prices count for everything that you would buy together. For a lot of three drives, the
+expected selling price is what all three bring, and so is every [price that you
+add](prices-and-values.md#add-a-price).
+
 ## What to pay at most
 
 Fill in **Your assumptions**, and the box beside them answers the question. It takes three things:

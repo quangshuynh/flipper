@@ -89,6 +89,12 @@ def test_a_found_price_leads_to_an_estimate_that_says_how_far_to_trust_it(browse
     assert ItemValues(store).current("Q0001") is None
 
 
+def test_a_price_of_a_lot_counts_for_the_whole_lot(browser, store):
+    _add(store, "970 EVO Plus 1TB, lot of 3")
+    text = _text(browser.get("/inventory/Q0001/research"))
+    assert " Price (USD) For a lot, the price of the whole lot. " in text
+
+
 def test_a_double_click_adds_one_price(browser, store):
     _add(store)
     form = {**_fields(), "form_token": _token(browser.get(RESEARCH))}

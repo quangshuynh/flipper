@@ -43,7 +43,7 @@
 {% endmacro %}
 
 {% macro price_fields(scope, price) %}
-<div class="field-row">{{ f.choice(scope, 'evidence_type', 'Kind of price', price_kinds, price.get('evidence_type', 'sold')) }}{{ _amount(scope, 'price', 'Price', price, required=true) }}{{ _amount(scope, 'shipping', 'Shipping the buyer paid', price, hint='0 if it was free. Blank means you do not know.') }}</div>
+<div class="field-row">{{ f.choice(scope, 'evidence_type', 'Kind of price', price_kinds, price.get('evidence_type', 'sold')) }}{{ _amount(scope, 'price', 'Price', price, hint='For a lot, the price of the whole lot.', required=true) }}{{ _amount(scope, 'shipping', 'Shipping the buyer paid', price, hint='0 if it was free. Blank means you do not know.') }}</div>
 <div class="field-row">{{ f.field(scope, 'event_date', 'Sold on', price.get('event_date', ''), kind='date', hint='For an asking price, the day it was listed.') }}{{ f.choice(scope, 'condition', 'Condition', price_conditions, price.get('condition', 'unknown')) }}{{ f.field(scope, 'source', 'Where', price.get('source', ''), maxlength=100, suggestions=price_sites) }}</div>
 <div class="field-row">{{ f.field(scope, 'title', 'Title of the listing', price.get('title', ''), maxlength=300, optional=true) }}{{ f.field(scope, 'source_url', 'Link', price.get('source_url', ''), kind='url', maxlength=2000, optional=true, placeholder='https://') }}</div>
 <details{{ f.unfold(scope, ('adjustment_percent', 'adjustment_amount', 'adjustment_note', 'observed_date', 'notes'), price.get('adjustment_percent') or price.get('adjustment_amount') or price.get('adjustment_note') or price.get('notes')) }}><summary>Adjust for differences, or add a note</summary>

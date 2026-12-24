@@ -310,7 +310,9 @@ def _add_owner(parser: argparse.ArgumentParser) -> None:
 
 def _add_comparable_options(parser: argparse.ArgumentParser, *, required: bool) -> None:
     price = parser.add_mutually_exclusive_group(required=required)
-    price.add_argument("--sold", metavar="PRICE", help="what a buyer paid")
+    price.add_argument(
+        "--sold", metavar="PRICE", help="what a buyer paid, for a lot the price of the whole lot"
+    )
     price.add_argument("--asking", metavar="PRICE", help="what a seller asks")
     parser.add_argument("--shipping", help="shipping the buyer pays on top, 0 for none")
     parser.add_argument("--date", dest="event_date", help="day it was sold or listed (YYYY-MM-DD)")

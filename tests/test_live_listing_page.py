@@ -133,6 +133,12 @@ def test_a_double_click_notes_a_price_once(browser):
     assert "USD 145.50 sold" in text and "USD 150.00 sold" in text
 
 
+def test_prices_count_for_everything_in_the_listing(browser):
+    text = _text(browser.get(PAGE))
+    for field in ("Price (USD)", "Expected selling price (USD)"):
+        assert f" {field} For a lot, the price of the whole lot. " in text
+
+
 def test_a_price_is_noted_without_losing_the_assumptions(browser):
     page = browser.get(PAGE, params=ASSUMED)
     add = re.search(r'action="([^"]+/comparables[^"/]*)"', page.text).group(1).replace("&amp;", "&")

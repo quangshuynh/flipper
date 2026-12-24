@@ -345,6 +345,20 @@ def test_a_found_price_can_be_corrected_left_out_and_removed(browser, store):
     assert len(Comparables(store).list("P0001")) == 1
 
 
+def test_a_lot_is_worth_what_the_whole_lot_brings(browser):
+    """What one of three brings is no price for three, and only the owner can tell them apart."""
+    page = _watch(browser, title="970 EVO Plus 1TB, lot of 3", base_price="120")
+    empty = _text(browser.get(page))
+    for field in ("Price (USD)", "Expected selling price (USD)"):
+        assert f" {field} For a lot, the price of the whole lot. " in empty
+
+    _price(browser, page, "73")
+    lot = "It counts for everything you buy together, so for a lot it is what the whole lot brings."
+    assert f"Expect USD 73.00 as its selling price {lot}" in _text(browser.get(page))
+    _press(browser, f"{page}/expected-price", shown="7300")
+    assert f"This is the selling price you expect. {lot}" in _text(browser.get(page))
+
+
 def test_a_price_is_reached_only_through_its_own_page(browser, store):
     first, second = _watch(browser), _watch(browser, title="Another SSD")
     _price(browser, first)
