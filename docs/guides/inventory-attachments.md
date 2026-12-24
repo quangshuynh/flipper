@@ -39,7 +39,9 @@ belong to one item each. If another item has one already, Flipper names it.
 ## History and mistakes
 
 Flipper writes down every change of an item with the values before and after it. Nothing is ever
-removed from the history, so you can always see what a number used to be.
+removed from the history, so you can always see what a number used to be. For the same reason it
+does not repeat the note of a listing, an offer, a sale, or a trip. It only says that the note
+changed. Why a buyer returned something stands on the page of the sale and not in the history.
 
 A mistake is taken back where it happened:
 

@@ -1,3 +1,6 @@
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -196,6 +199,22 @@ def test_editing_a_manual_sale_moves_the_dates_and_keeps_both_values(store):
     # Saving the same facts again is not a change.
     manual.edit(sale.sale_id, changed)
     assert ItemHistory(store).list("Q0001")[0].event_id == event.event_id
+
+
+def test_what_was_taken_out_of_a_note_is_gone(store):
+    """A note can be corrected and the history cannot, so the history never repeats one."""
+    manual = ManualSales(store)
+    typed = replace(LOCAL, note="Pat Example, 5 Elm Street")
+    sale = manual.record("Q0001", typed)
+    manual.edit(sale.sale_id, replace(typed, price_cents=41000, note="Paid by Pat Example"))
+    manual.edit(sale.sale_id, replace(typed, price_cents=41000, note=""))
+
+    cleared, corrected = ItemHistory(store).list("Q0001")[:2]
+    assert corrected.summary == "S000001: edited price, note"
+    assert corrected.changes == {"price_cents": (42000, 41000)}
+    assert (cleared.summary, cleared.changes) == ("S000001: edited note", {})
+    with closing(sqlite3.connect(store.path)) as connection:
+        assert "Pat Example" not in "\n".join(connection.iterdump())
 
 
 def test_imported_facts_cannot_be_edited(store):
@@ -496,6 +515,18 @@ def test_a_returned_sale_cannot_be_voided_or_returned_twice(store):
         corrections.record_return(sale.sale_id, ReturnFacts("2026-11-22"))
     with pytest.raises(ReturnNotFoundError):
         corrections.cancel_return("R000009")
+
+
+def test_the_reason_of_a_return_stands_on_the_return_and_not_in_the_history(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    facts = ReturnFacts("2026-11-28", 42000, reason="Did not fit the case of Pat Example")
+
+    record = SaleCorrections(store).record_return(sale.sale_id, facts)
+
+    assert record.reason == store.get_sale(sale.sale_id).return_reason == facts.reason
+    returned = ItemHistory(store).list("Q0001")[0]
+    assert returned.summary == ("R000001: sale S000001 returned on 2026-11-28, refund USD 420.00")
+    assert "Pat Example" not in repr(ItemHistory(store).list("Q0001"))
 
 
 def test_return_amounts_are_parsed_like_every_other_amount():

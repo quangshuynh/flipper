@@ -246,6 +246,7 @@ class SaleCorrections:
                 if facts.refund_cents is not None
                 else "refund not recorded yet"
             )
+            # The reason stands on the return. History can never be edited, so it leaves it out.
             record_event(
                 connection,
                 item["internal_id"],
@@ -254,7 +255,6 @@ class SaleCorrections:
                 subject_id=return_id,
                 summary=(
                     f"{return_id}: sale {sale.sale_id} returned on {facts.returned_on}, {refund}"
-                    f"{f' ({facts.reason})' if facts.reason else ''}"
                 ),
                 changes=_status_change(item["status"], status),
             )

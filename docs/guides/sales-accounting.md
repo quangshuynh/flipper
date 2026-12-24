@@ -92,7 +92,8 @@ here.
 ## When something went wrong
 
 **You mistyped something.** **Correct it** changes where and when the item sold, the price, the
-shipping the buyer paid, and the note. The history of the item keeps the old values. An imported
+shipping the buyer paid, and the note. The history of the item keeps the old values. Of the note it
+only says that it changed, so what you take out of a note does not stay in the history. An imported
 sale cannot be changed that way, because it repeats what eBay reported.
 
 **The buyer got money back and kept the item.** That is a refund. **Add a refund** lowers what you

@@ -326,7 +326,10 @@ class ManualSales:
         )
 
     def edit(self, sale_id: str, facts: SaleFacts) -> SaleRecord:
-        """Correct the facts of a sale that was entered by hand. The history keeps both values."""
+        """Correct the facts of a sale that was entered by hand.
+
+        The history keeps both values, except for the note.
+        """
         store = self._store
         with store.transaction() as connection:
             sale = store.sale_in(connection, sale_id)
@@ -386,13 +389,16 @@ class ManualSales:
                 "buyer_shipping_cents": "shipping the buyer paid",
                 "note": "note",
             }
+            edited = ", ".join(names[name] for name in changes)
+            # History can never be edited, so it says that a note changed but not what it said.
+            changes.pop("note", None)
             record_event(
                 connection,
                 sale.inventory_internal_id,
                 at=at,
                 kind="sale_edited",
                 subject_id=sale.sale_id,
-                summary=f"{sale.sale_id}: edited {', '.join(names[name] for name in changes)}",
+                summary=f"{sale.sale_id}: edited {edited}",
                 changes=changes,
             )
         return store.get_sale(sale_id)
