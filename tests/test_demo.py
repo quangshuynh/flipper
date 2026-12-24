@@ -640,7 +640,7 @@ def test_the_backups_of_a_demo_are_deleted_together_with_it(tmp_path, quick):
 def _a_real_backup(demo, tmp_path):
     _real_database(tmp_path / "mine" / "inventory.db")
     create_backup(tmp_path / "mine" / "inventory.db", tmp_path / "moved", name="mine")
-    (tmp_path / "moved" / "mine").rename(demo.backups / "mine")
+    shutil.move(tmp_path / "moved" / "mine", demo.backups)
     return demo.backups / "mine"
 
 
@@ -661,13 +661,13 @@ def _a_changed_file_in_a_backup(demo, tmp_path):
 
 
 def _a_link_to_backups_elsewhere(demo, tmp_path):
-    demo.backups.rename(tmp_path / "elsewhere")
+    shutil.move(demo.backups, tmp_path / "elsewhere")
     _link_folder(demo.backups, tmp_path / "elsewhere")
     return demo.backups
 
 
 def _a_link_to_files_elsewhere(demo, tmp_path):
-    (demo.backups / "made" / "attachments").rename(tmp_path / "elsewhere")
+    shutil.move(demo.backups / "made" / "attachments", tmp_path / "elsewhere")
     _link_folder(demo.backups / "made" / "attachments", tmp_path / "elsewhere")
     return demo.backups / "made"
 
