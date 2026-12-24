@@ -598,8 +598,9 @@ def deal_compare(request: Request):
                     "corrected."
                 )
         candidates.append(candidate)
-        columns.append((index, key, candidate, fields))
+        columns.append((index, candidate, fields))
     return page(
+        keys=keys,
         columns=columns,
         rows=side_by_side(candidates),
         differences=differences(candidates),

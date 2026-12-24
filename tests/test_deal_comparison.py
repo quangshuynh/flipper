@@ -239,6 +239,29 @@ def test_one_that_is_missing_does_not_hide_the_others(browser, store):
     assert nothing.status_code == 200 and "<table" not in nothing.text
 
 
+def _compare_again(browser, page):
+    """Press the button under the assumptions without changing any of them."""
+    form = page.text.split('action="/deals/compare"', 1)[1].split("</form>", 1)[0]
+    fields = re.findall(r'<input[^>]*? name="([^"]+)"[^>]*? value="([^"]*)"', form)
+    return browser.get("/deals/compare", params=fields)
+
+
+def test_each_keeps_its_own_assumptions_when_one_before_it_is_missing(browser, store):
+    _planned(browser)
+    _planned(browser, CPU_PLAN, **CPU)
+    page = _compare(browser, "P0077", "P0001", "P0002")
+    assert _row(page, "Profit") == ["USD 29.56", "USD 40.00"]
+
+    again = _compare_again(browser, page)
+    assert _row(again, "Profit") == ["USD 29.56", "USD 40.00"]
+    assert "There is no possible purchase P0077." in _text(again)
+
+    # A listing that eBay does not return right now is asked for again with the one that is left.
+    alone = _compare_again(browser, _compare(browser, "P0077", "P0001"))
+    assert alone.status_code == 200
+    assert _row(alone, "Profit") == ["USD 29.56"]
+
+
 @pytest.mark.parametrize(
     ("numbers", "message"),
     [

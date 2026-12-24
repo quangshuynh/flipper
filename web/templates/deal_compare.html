@@ -12,9 +12,9 @@
 {% if columns %}
 <section class="panel table-wrap" tabindex="0" aria-label="Deals side by side">
 <table class="table-rows comparison">
-<thead><tr><th scope="col">Compared</th>{% for index, key, candidate, fields in columns %}<th scope="col"><a href="{{ candidate.path }}">{{ candidate.title }}</a><small>{{ candidate.summary }}</small></th>{% endfor %}</tr></thead>
+<thead><tr><th scope="col">Compared</th>{% for index, candidate, fields in columns %}<th scope="col"><a href="{{ candidate.path }}">{{ candidate.title }}</a><small>{{ candidate.summary }}</small></th>{% endfor %}</tr></thead>
 <tbody>
-{% for row in rows %}<tr><th scope="row">{{ row.question }}</th>{% for fact in row.facts %}<td data-label="{{ columns[loop.index0][2].title }}">{% if fact.text %}<span{% if fact.tone %} class="money-{{ fact.tone }}"{% endif %}>{{ fact.text|unbroken }}</span>{% else %}{{ v.unknown() }}{% endif %}{% if fact.note %}<small>{{ fact.note|unbroken }}</small>{% endif %}</td>{% endfor %}</tr>
+{% for row in rows %}<tr><th scope="row">{{ row.question }}</th>{% for fact in row.facts %}<td data-label="{{ columns[loop.index0][1].title }}">{% if fact.text %}<span{% if fact.tone %} class="money-{{ fact.tone }}"{% endif %}>{{ fact.text|unbroken }}</span>{% else %}{{ v.unknown() }}{% endif %}{% if fact.note %}<small>{{ fact.note|unbroken }}</small>{% endif %}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
 </table>
@@ -29,9 +29,10 @@
 <form class="panel" method="get" action="/deals/compare" aria-labelledby="change-title">
 <h2 id="change-title">Change the assumptions</h2>
 <p class="muted">What you change here counts only for this comparison. Blank is unknown, and 0 is a known zero.{% if asks_ebay %} Listings on eBay are looked up again every time.{% endif %}</p>
-{% for index, key, candidate, fields in columns %}<input type="hidden" name="opportunity_key" value="{{ key }}">{% endfor %}
+{# Every one that was chosen, also one that is missing now: the fields are numbered by it. #}
+{% for key in keys %}<input type="hidden" name="opportunity_key" value="{{ key }}">{% endfor %}
 <div class="versus-forms">
-{% for index, key, candidate, fields in columns %}<details{% if is_changed %} open{% endif %}><summary>{{ candidate.title }}</summary><div class="form">
+{% for index, candidate, fields in columns %}<details{% if is_changed %} open{% endif %}><summary>{{ candidate.title }}</summary><div class="form">
 {% if candidate.currency != 'USD' %}<p class="muted">Amounts in {{ candidate.currency|currency_name }}.</p>{% endif %}
 <div class="field-row is-tight">{{ inputs(index, candidate, fields, selling) }}{{ inputs(index, candidate, fields, buying) }}</div>
 <details{% if fields.one_way_miles or fields.vehicle_mpg or fields.gas_price or fields.additional_travel_cost or fields.round_trip_minutes %} open{% endif %}><summary>Work out the trip</summary><div class="field-row is-tight">{{ inputs(index, candidate, fields, trip) }}</div></details>
