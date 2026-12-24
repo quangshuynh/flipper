@@ -199,12 +199,7 @@ The comparator reports a tradeoff rather than forcing a universal winner.
 This calculates a synthetic opportunity and writes nothing to inventory:
 
 ```bash
-python main.py deals analyze --title "Test opportunity" --source local \
-  --category electronics --base-price 55 --expected-resale 95 \
-  --sold-comparable 90 --sold-comparable 100 --condition "Used, tested" \
-  --one-way-distance 12 --vehicle-mpg 28 --gas-price 3.45 \
-  --additional-travel-cost 2 --travel-minutes 40 \
-  --minimum-sale-days 4 --maximum-sale-days 7
+python main.py deals analyze --title "Test opportunity" --source local --category electronics --base-price 55 --expected-resale 95 --sold-comparable 90 --sold-comparable 100 --condition "Used, tested" --one-way-distance 12 --vehicle-mpg 28 --gas-price 3.45 --additional-travel-cost 2 --travel-minutes 40 --minimum-sale-days 4 --maximum-sale-days 7
 ```
 
 The command performs no lookup, geocoding, persistence, or marketplace request.

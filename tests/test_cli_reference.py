@@ -79,6 +79,17 @@ def test_the_reference_names_every_command_in_full():
     assert missing == []
 
 
+def test_no_command_of_the_manual_goes_on_in_a_second_line():
+    # Only some terminals continue a line after "\\", and PowerShell is none of them.
+    broken = [
+        f"{page.name}: {line}"
+        for page in (ROOT / "README.md", *(ROOT / "docs").rglob("*.md"))
+        for line in page.read_text("utf-8").splitlines()
+        if line.lstrip().startswith("python main.py") and line.endswith("\\")
+    ]
+    assert broken == []
+
+
 def test_every_command_in_the_reference_can_be_read():
     # Those of the seller account and of the web app are only read here. They wait for a browser.
     # The commands of the demo are run by the test of its own guide.

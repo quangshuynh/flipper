@@ -112,8 +112,7 @@ If you use the [feed analysis](analysis.md), `acquire` turns one of its listings
 keeps the value it had estimated:
 
 ```bash
-python main.py acquire --feed data/listings.json --listing-id LISTING_ID \
-  --cost 241.37 --date 2026-09-16
+python main.py acquire --feed data/listings.json --listing-id LISTING_ID --cost 241.37 --date 2026-09-16
 ```
 
 The cost is what you paid in total. The asking price and the estimates of the feed never take its
