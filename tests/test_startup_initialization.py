@@ -277,13 +277,23 @@ def test_cli_attachment_root_uses_configuration_unless_flag_given(monkeypatch, t
     assert len(list((tmp_path / "flag-files").iterdir())) == 1
 
 
-def test_cli_invalid_storage_configuration_fails_clearly(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("setting", "reason"),
+    [
+        ("relative", 'must be an absolute directory path; it was read as "relative"\n'),
+        ("{}\x0clipper", 'is not a possible path: it was read as "{}?lipper".'),
+    ],
+)
+def test_cli_invalid_storage_configuration_fails_clearly(
+    monkeypatch, tmp_path, capsys, setting, reason
+):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FLIPPER_DATA_DIR", "relative")
+    monkeypatch.setenv("FLIPPER_DATA_DIR", setting.format(tmp_path))
 
     assert cli.main(["inventory", "list"]) == 1
 
-    assert "FLIPPER_DATA_DIR must be an absolute" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert error.startswith(f"Error: FLIPPER_DATA_DIR {reason.format(tmp_path)}")
     assert list(tmp_path.iterdir()) == []
 
 

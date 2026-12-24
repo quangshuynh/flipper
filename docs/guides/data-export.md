@@ -31,9 +31,9 @@ whether Flipper uses that folder from then on:
 
 1. Run the command that the page shows under **Restore a backup**. It checks the backup before and
    after copying it. As long as there is no backup in the folder for them, put in the path of yours.
-2. Set `FLIPPER_DATA_DIR` in `.env` to the new folder, and leave `FLIPPER_INVENTORY_DB` and
-   `FLIPPER_ATTACHMENT_ROOT` empty there. If the Flipper folder has no `.env` yet, copy
-   `.env.example` and name the copy `.env`.
+2. Set `FLIPPER_DATA_DIR` in `.env` to the new folder, without quotation marks, and leave
+   `FLIPPER_INVENTORY_DB` and `FLIPPER_ATTACHMENT_ROOT` empty there. If the Flipper folder has no
+   `.env` yet, copy `.env.example` and name the copy `.env`.
 3. Start Flipper again, and look whether everything is there. The page **Your data** names the
    database that is open under **Where your records are**.
 
@@ -61,7 +61,7 @@ drive has failed:
     On macOS and Linux, paths look like `/home/you/my-records`.
 
 4. Copy the file `.env.example` in the Flipper folder, name the copy `.env`, and write the path of
-   the new folder into it:
+   the new folder into it, without quotation marks:
 
     ```text
     FLIPPER_DATA_DIR=C:\my-records

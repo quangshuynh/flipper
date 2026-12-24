@@ -32,7 +32,7 @@
 {% endif %}<pre class="preserve"><code>{{ restore }}</code></pre>
 {% if not newest and not unreadable %}<p>Or copy the backup into <code>{{ folder }}</code> and open this page again. Then the command is complete.</p>{% endif %}
 {% if of_demo %}<p>The restored records are examples too, so there is nothing to switch to. With your own records, this page says here how to go on with the restored ones.</p>
-{% else %}<p>To switch to the restored records, set <code>FLIPPER_DATA_DIR</code> in <code>.env</code> to the new folder, leave <code>FLIPPER_INVENTORY_DB</code> and <code>FLIPPER_ATTACHMENT_ROOT</code> empty there, and start Flipper again. If the Flipper folder has no <code>.env</code> yet, copy <code>.env.example</code> and name the copy <code>.env</code>.</p>
+{% else %}<p>To switch to the restored records, set <code>FLIPPER_DATA_DIR</code> in <code>.env</code> to the new folder, without quotation marks, leave <code>FLIPPER_INVENTORY_DB</code> and <code>FLIPPER_ATTACHMENT_ROOT</code> empty there, and start Flipper again. If the Flipper folder has no <code>.env</code> yet, copy <code>.env.example</code> and name the copy <code>.env</code>.</p>
 {% endif %}
 </details>{% endif %}
 

@@ -1,8 +1,14 @@
+import os
+import re
+from io import StringIO
 from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
 
 from storage_config import StorageConfigurationError, resolve_storage
+
+ROOT = Path(__file__).parents[1]
 
 
 def test_unconfigured_defaults_preserve_historical_locations(tmp_path):
@@ -58,8 +64,65 @@ def test_existing_relative_database_path_remains_supported():
 
 
 def test_relative_data_directory_is_rejected():
-    with pytest.raises(StorageConfigurationError, match="FLIPPER_DATA_DIR must be an absolute"):
+    with pytest.raises(StorageConfigurationError) as refused:
         resolve_storage({"FLIPPER_DATA_DIR": "relative/data"})
+    assert str(refused.value) == (
+        'FLIPPER_DATA_DIR must be an absolute directory path; it was read as "relative/data"'
+    )
+
+
+def _read_settings(text):
+    """What a file ``.env`` with this text sets."""
+    return dotenv_values(stream=StringIO(text))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FLIPPER_DATA_DIR",
+        "FLIPPER_INVENTORY_DB",
+        "FLIPPER_ATTACHMENT_ROOT",
+        "FLIPPER_BACKUP_DIR",
+    ],
+)
+def test_a_windows_path_in_quotation_marks_is_refused_as_it_was_read(name):
+    """Between them, the beginnings of these two folder names stand for special characters."""
+    with pytest.raises(StorageConfigurationError) as refused:
+        resolve_storage(_read_settings(f'{name}="D:\\flipper\\new"\n'))
+    assert str(refused.value) == (
+        f'{name} is not a possible path: it was read as "D:?lipper?ew". Between double quotation '
+        "marks, a backslash begins a special character. Leave the quotation marks out, or write / "
+        "instead."
+    )
+
+
+def test_the_example_shows_how_to_write_a_windows_path():
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    [line] = re.findall(r"^# (FLIPPER_DATA_DIR=.+)$", example, re.M)
+    settings = _read_settings(line)
+    assert line == f"FLIPPER_DATA_DIR={settings['FLIPPER_DATA_DIR']}"
+    assert re.search(r"^FLIPPER_DATA_DIR=[A-Z]:\\.* .*\\f", line)  # with all that can go wrong
+    if os.name == "nt":
+        assert resolve_storage(settings).data_dir == Path(settings["FLIPPER_DATA_DIR"])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="other systems allow nearly every name")
+def test_a_path_that_windows_cannot_have_is_refused():
+    for path in ('D:\\records"', "D:\\mine|yours", "D:\\records?\\new", "D:\\a:b", "D:/<records>"):
+        with pytest.raises(StorageConfigurationError) as refused:
+            resolve_storage({"FLIPPER_DATA_DIR": path})
+        assert str(refused.value) == (
+            f'FLIPPER_DATA_DIR is not a possible path: it was read as "{path}", and Windows allows '
+            'none of the characters < > : " | ? * in a name'
+        )
+    for path in (
+        "D:\\flipper\\records\\",
+        "D:/flipper/records",
+        "\\\\server\\share\\records",
+        "\\\\?\\D:\\records",
+        "D:\\K\u00fchler & Co. (alt)\\Teile #1",
+    ):
+        assert resolve_storage({"FLIPPER_DATA_DIR": path}).data_dir == Path(path)
 
 
 def test_backups_go_beside_the_directory_that_holds_the_database(tmp_path):
@@ -91,8 +154,11 @@ def test_an_explicit_backup_directory_takes_precedence(tmp_path):
 
 
 def test_relative_backup_directory_is_rejected():
-    with pytest.raises(StorageConfigurationError, match="FLIPPER_BACKUP_DIR must be an absolute"):
+    with pytest.raises(StorageConfigurationError) as refused:
         resolve_storage({"FLIPPER_BACKUP_DIR": "backups"})
+    assert str(refused.value) == (
+        'FLIPPER_BACKUP_DIR must be an absolute directory path; it was read as "backups"'
+    )
 
 
 def test_file_credential_backend_uses_the_data_directory(tmp_path):

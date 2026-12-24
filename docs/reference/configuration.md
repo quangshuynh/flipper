@@ -62,6 +62,10 @@ Blank values are treated as unset. The web app and CLI resolve locations the sam
 | `FLIPPER_BACKUP_DIR` | Optional absolute directory for backups made in the web app |
 | `FLIPPER_CREDENTIAL_BACKEND` | `keyring` (default) or `file` for the seller refresh token |
 
+Write a Windows path in `.env` as it is and without quotation marks, even if it has a space in it:
+`FLIPPER_DATA_DIR=D:\My records\flipper`. Between double quotation marks, a backslash begins a
+special character, and `\f` would no longer be the beginning of a folder name.
+
 Precedence:
 
 1. Inventory database: CLI `--database`, else `FLIPPER_INVENTORY_DB`, else
@@ -90,9 +94,10 @@ $FLIPPER_DATA_DIR/
     credentials/ebay-seller.json   (only with FLIPPER_CREDENTIAL_BACKEND=file)
 ```
 
-Invalid storage settings, such as a relative `FLIPPER_DATA_DIR` or `FLIPPER_BACKUP_DIR` or an
-unknown credential backend, stop the web app at startup and make CLI storage commands exit with an
-error. Resolving settings never creates, moves, or copies files. The CLI-only analyzer caches
+Invalid storage settings, such as a relative `FLIPPER_DATA_DIR` or `FLIPPER_BACKUP_DIR`, a path that
+cannot exist, or an unknown credential backend, stop the web app at startup and make CLI storage
+commands exit with an error. The error shows the path as it was read. Resolving settings never
+creates, moves, or copies files. The CLI-only analyzer caches
 (`data/flipper_seen.db` and `data/part_prices.db`) are disposable and are not affected by these
 settings.
 

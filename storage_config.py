@@ -7,6 +7,7 @@ copies files. Callers create directories only when they actually write.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,9 +27,12 @@ KEYRING_BACKEND = "keyring"
 FILE_BACKEND = "file"
 CREDENTIAL_BACKENDS = (KEYRING_BACKEND, FILE_BACKEND)
 
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
+_IMPOSSIBLE_ON_WINDOWS = re.compile(r'[<>:"|?*]')
+
 
 class StorageConfigurationError(ValueError):
-    """Storage configuration is invalid; the message names only settings, never secrets."""
+    """Storage configuration is invalid; the message names settings and paths, never secrets."""
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,35 @@ def _value(environ: Mapping[str, str], name: str) -> str | None:
     return value or None
 
 
+def _path(environ: Mapping[str, str], name: str) -> Path | None:
+    """Read a path, and refuse one that nobody can have meant before anything is stored there."""
+    value = _value(environ, name)
+    if value is None:
+        return None
+    if _CONTROL_CHARACTER.search(value):
+        # A file named .env turns "D:\flipper" into this, because \f stands for a form feed there.
+        raise StorageConfigurationError(
+            f'{name} is not a possible path: it was read as "{_CONTROL_CHARACTER.sub("?", value)}".'
+            " Between double quotation marks, a backslash begins a special character. Leave the "
+            "quotation marks out, or write / instead."
+        )
+    if os.name == "nt" and _IMPOSSIBLE_ON_WINDOWS.search(os.path.splitdrive(value)[1]):
+        raise StorageConfigurationError(
+            f'{name} is not a possible path: it was read as "{value}", and Windows allows none of '
+            'the characters < > : " | ? * in a name'
+        )
+    return Path(value)
+
+
+def _absolute_path(environ: Mapping[str, str], name: str) -> Path | None:
+    path = _path(environ, name)
+    if path is not None and not path.is_absolute():
+        raise StorageConfigurationError(
+            f'{name} must be an absolute directory path; it was read as "{_value(environ, name)}"'
+        )
+    return path
+
+
 def resolve_storage(
     environ: Mapping[str, str] | None = None, *, default_root: str | Path = ""
 ) -> StorageConfig:
@@ -75,30 +108,14 @@ def resolve_storage(
     directory so a secret is never written to an implicit repository-relative location.
     """
     environ = os.environ if environ is None else environ
-    data_dir_value = _value(environ, DATA_DIR_ENV)
-    data_dir = None
-    if data_dir_value is not None:
-        data_dir = Path(data_dir_value)
-        if not data_dir.is_absolute():
-            raise StorageConfigurationError(f"{DATA_DIR_ENV} must be an absolute directory path")
+    data_dir = _absolute_path(environ, DATA_DIR_ENV)
 
-    database_value = _value(environ, INVENTORY_DB_ENV)
-    if database_value is not None:
-        inventory_database = Path(database_value)
-    elif data_dir is not None:
-        inventory_database = data_dir / INVENTORY_DB_FILENAME
-    else:
-        inventory_database = Path(default_root) / "data" / INVENTORY_DB_FILENAME
+    default_dir = data_dir or Path(default_root) / "data"
+    inventory_database = _path(environ, INVENTORY_DB_ENV) or default_dir / INVENTORY_DB_FILENAME
+    attachment_root = _path(environ, ATTACHMENT_ROOT_ENV)
 
-    attachment_value = _value(environ, ATTACHMENT_ROOT_ENV)
-    attachment_root = Path(attachment_value) if attachment_value is not None else None
-
-    backup_value = _value(environ, BACKUP_DIR_ENV)
-    if backup_value is not None:
-        backup_dir = Path(backup_value)
-        if not backup_dir.is_absolute():
-            raise StorageConfigurationError(f"{BACKUP_DIR_ENV} must be an absolute directory path")
-    else:
+    backup_dir = _absolute_path(environ, BACKUP_DIR_ENV)
+    if backup_dir is None:
         backup_dir = Path(os.path.abspath(inventory_database)).parent.parent / BACKUPS_DIRNAME
 
     backend = (_value(environ, CREDENTIAL_BACKEND_ENV) or KEYRING_BACKEND).lower()
