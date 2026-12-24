@@ -1,9 +1,13 @@
+import asyncio
 import re
+import threading
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
@@ -1004,36 +1008,36 @@ def test_throttle_backs_off_exponentially_with_a_cap():
     clock = Clock()
     throttle = LoginThrottle(clock)
     for _ in range(LoginThrottle.FREE_FAILURES):
-        assert throttle.retry_after("a") == 0
-        throttle.record_failure("a")
+        assert throttle.begin("a") == 0
     delays = []
     for _ in range(12):
-        delays.append(throttle.retry_after("a"))
+        delays.append(throttle.begin("a"))
+        assert throttle.begin("a") == delays[-1]  # asking too early does not extend the wait
         clock.now += delays[-1]
-        throttle.record_failure("a")
+        assert throttle.begin("a") == 0
     assert delays[:4] == [1, 2, 4, 8]
     assert max(delays) == LoginThrottle.MAX_DELAY_SECONDS
-    assert throttle.retry_after("other") == 0
+    assert throttle.begin("other") == 0
 
 
 def test_throttle_success_resets_and_idle_entries_expire():
     clock = Clock()
     throttle = LoginThrottle(clock)
     for _ in range(8):
-        throttle.record_failure("a")
-        throttle.record_failure("b")
+        throttle.begin("a")
+        throttle.begin("b")
     throttle.record_success("a")
-    assert throttle.retry_after("a") == 0
-    assert throttle.retry_after("b") > 0
+    assert throttle.begin("a") == 0
+    assert throttle.begin("b") > 0
     clock.now += LoginThrottle.FORGET_AFTER_SECONDS
-    assert throttle.retry_after("b") == 0
-    assert len(throttle) == 0
+    assert throttle.begin("b") == 0
+    assert len(throttle) == 1
 
 
 def test_throttle_state_is_bounded():
     throttle = LoginThrottle(Clock())
     for index in range(LoginThrottle.MAX_ENTRIES * 3):
-        throttle.record_failure(f"client-{index}")
+        throttle.begin(f"client-{index}")
     assert len(throttle) == LoginThrottle.MAX_ENTRIES
 
 
@@ -1061,7 +1065,69 @@ def test_login_throttling_is_generic_skips_verification_and_recovers(hosted, mon
 
     clock.now += 1
     assert _sign_in(hosted.client).status_code == 303
-    assert web_security.login_throttle.retry_after("testclient") == 0
+    assert len(web_security.login_throttle) == 0
+
+
+def _visitor(address):
+    """A browser at one address, for requests that are on their way at the same time."""
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=(address, 50000)),
+        base_url=ORIGIN,
+        headers={"Origin": ORIGIN},
+    )
+
+
+def test_guesses_sent_at_the_same_moment_are_limited_too(hosted, monkeypatch):
+    monkeypatch.setattr(web_security, "login_throttle", LoginThrottle(Clock()))
+    checked = []
+
+    def slow(config, password):
+        checked.append(password)
+        time.sleep(0.02)
+        return False
+
+    monkeypatch.setattr(web_app, "_verify_owner_password", slow)
+
+    async def guess_together():
+        async with _visitor("192.0.2.1") as visitor:
+            guesses = [visitor.post("/login", data={"password": f"guess {n}"}) for n in range(30)]
+            return [answer.status_code for answer in await asyncio.gather(*guesses)]
+
+    answers = asyncio.run(guess_together())
+    assert len(checked) == LoginThrottle.FREE_FAILURES
+    assert answers.count(401) == LoginThrottle.FREE_FAILURES
+    assert answers.count(429) == 30 - LoginThrottle.FREE_FAILURES
+
+
+def test_other_pages_answer_while_passwords_are_checked(hosted, monkeypatch):
+    monkeypatch.setattr(web_security, "login_throttle", LoginThrottle(Clock()))
+    finish = threading.Event()
+    at_once = []
+
+    def check(config, password):
+        at_once.append(password)
+        finish.wait(20)
+        return False
+
+    monkeypatch.setattr(web_app, "_verify_owner_password", check)
+
+    async def look_at_a_page_meanwhile():
+        visitors = [_visitor(f"192.0.2.{number}") for number in range(1, 61)]
+        guesses = [
+            asyncio.create_task(visitor.post("/login", data={"password": "guess"}))
+            for visitor in visitors
+        ]
+        try:
+            while not at_once:
+                await asyncio.sleep(0.01)
+            async with _visitor("198.51.100.1") as owner:
+                page = await asyncio.wait_for(owner.get("/login"), timeout=10)
+            return page.status_code, len(at_once)
+        finally:
+            finish.set()
+            await asyncio.gather(*guesses)
+
+    assert asyncio.run(look_at_a_page_meanwhile()) == (200, 1)
 
 
 def test_malformed_login_requests_do_not_grow_throttle_state(hosted):

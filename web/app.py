@@ -5,7 +5,6 @@ from __future__ import annotations
 import mimetypes
 import re
 import sqlite3
-import threading
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -14,6 +13,7 @@ from functools import partial
 from uuid import uuid4
 from urllib.parse import urlencode
 
+import anyio
 from fastapi import HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -252,14 +252,14 @@ async def web_http_error(request: Request, exc: StarletteHTTPException):
     )
 
 
-_password_verification_lock = threading.Lock()
+# One scrypt verification at a time bounds CPU and memory under login floods. The others wait
+# without holding one of the threads that all pages share.
+_password_verifications = anyio.CapacityLimiter(1)
 
 
 def _verify_owner_password(config: web_security.WebSecurityConfig, password: str) -> bool:
-    """Run one scrypt verification at a time to bound CPU and memory under login floods."""
     assert config.password_hash is not None
-    with _password_verification_lock:
-        return verify_password(password, config.password_hash)
+    return verify_password(password, config.password_hash)
 
 
 def _render_login(request: Request, next_path: str, error: str | None = None, status_code=200):
@@ -288,7 +288,7 @@ async def login_submit(request: Request):
     next_path = web_security.safe_next_path(fields.get("next"))
     throttle = web_security.login_throttle
     key = web_security.throttle_key(request)
-    wait = throttle.retry_after(key)
+    wait = throttle.begin(key)
     if wait > 0:
         response = _render_login(
             request,
@@ -300,8 +300,10 @@ async def login_submit(request: Request):
         return response
     # Unstripped, so the password verifies exactly as it was typed when hashed.
     password = fields.get("password", "")
-    if not await run_in_threadpool(_verify_owner_password, config, password):
-        throttle.record_failure(key)
+    right = await anyio.to_thread.run_sync(
+        _verify_owner_password, config, password, limiter=_password_verifications
+    )
+    if not right:
         return _render_login(request, next_path, "Incorrect password.", status_code=401)
     throttle.record_success(key)
     codec = config.session_codec()

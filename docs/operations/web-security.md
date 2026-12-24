@@ -234,6 +234,8 @@ Failed sign-ins use bounded, in-process exponential backoff, suited to the one-p
 (no Redis or database):
 
 - Five failures are free. After that, the wait doubles from 1 second up to a 5-minute cap.
+- An attempt counts before its password is checked, so many guesses sent at the same moment are
+  limited like guesses sent one after the other.
 - While throttled, attempts receive a generic `429` with `Retry-After`. They are refused before
   password verification and do not extend the wait.
 - A successful sign-in clears the client's record, and records idle for an hour are forgotten.
@@ -243,8 +245,8 @@ The client key is the address the ASGI server reports. Flipper never parses `X-F
 itself. Behind a proxy that is not configured as trusted, all clients share the proxy's address, so
 throttling becomes global. That is the conservative failure: an attacker could delay the owner for
 up to five minutes after stopping, but can never lock the owner out permanently. Only one scrypt
-verification runs at a time, which bounds CPU and memory under a flood of guesses. A long random
-passphrase remains the primary defense.
+verification runs at a time, which bounds CPU and memory under a flood of guesses, and the ones that
+wait do not hold up other pages. A long random passphrase remains the primary defense.
 
 ## Reverse proxy expectations
 

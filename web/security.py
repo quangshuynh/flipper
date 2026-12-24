@@ -537,9 +537,10 @@ class LoginThrottle:
 
     Keys are the server-resolved client address, which is the proxy's address unless the ASGI
     server is configured to trust that proxy's forwarding headers; Flipper never parses
-    ``X-Forwarded-For`` itself. Throttled attempts are refused before password verification and do
-    not extend the delay, the delay is capped, and idle entries are forgotten, so no request can
-    lock the owner out permanently.
+    ``X-Forwarded-For`` itself. An attempt counts before its password is checked, so guesses that
+    are sent together cannot all be checked before the first one is known to be wrong. Throttled
+    attempts are refused before password verification and do not extend the delay, the delay is
+    capped, and idle entries are forgotten, so no request can lock the owner out permanently.
     """
 
     FREE_FAILURES = 5
@@ -569,25 +570,23 @@ class LoginThrottle:
                 break
             del self._entries[key]
 
-    def retry_after(self, key: str) -> float:
-        """Seconds before ``key`` may attempt again; 0 when allowed."""
-        with self._lock:
-            now = self._clock()
-            self._purge(now)
-            entry = self._entries.get(key)
-            if entry is None:
-                return 0.0
-            failures, last = entry
-            return max(0.0, last + self._delay(failures) - now)
+    def begin(self, key: str) -> float:
+        """Count an attempt as failed and return 0, or return the seconds ``key`` has to wait.
 
-    def record_failure(self, key: str) -> None:
+        ``record_success`` forgets the attempt again once its password turned out to be right.
+        """
         with self._lock:
             now = self._clock()
-            failures = self._entries.pop(key, (0, now))[0] + 1
-            self._entries[key] = (failures, now)
             self._purge(now)
+            failures, last = self._entries.get(key, (0, now))
+            wait = last + self._delay(failures) - now
+            if wait > 0:
+                return wait
+            self._entries.pop(key, None)
+            self._entries[key] = (failures + 1, now)
             while len(self._entries) > self.MAX_ENTRIES:
                 self._entries.popitem(last=False)
+            return 0.0
 
     def record_success(self, key: str) -> None:
         with self._lock:
