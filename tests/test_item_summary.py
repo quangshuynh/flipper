@@ -22,7 +22,7 @@ from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from tests.page_forms import said
 from web.context import SubmittedForms, redirect
-from web.item_summary import item_figures
+from web.item_summary import cost_when_it_left, item_figures
 from web.next_step import next_step
 
 TODAY = date(2026, 12, 22)
@@ -624,6 +624,27 @@ def test_a_refund_from_the_seller_takes_off_what_was_lost(store, refund, tax, sa
     archive_item(store, "Q0001", reason="sent_back", refund=refund)
     (_paid, _left, lost), _step = _facts(store)
     assert (lost.question, lost.amount, lost.note) == said
+
+
+@pytest.mark.parametrize(
+    ("refund", "tax", "paid", "told"),
+    [
+        ("560", "0", ("USD 0.00", "USD 560.00 less what you got back"), "You lost nothing."),
+        ("565", "0", ("USD 560.00", "More than that came back"), "You gained USD 5.00."),
+        ("590", "24.80", ("USD 584.80", "More than that came back"), "You gained USD 5.20."),
+        ("560", "", ("USD 0.00", "Still unknown: purchase tax"), "You lost the purchase tax."),
+        ("565", "", ("USD 560.00", "Still unknown: purchase tax"), "You gained at most USD 5.00."),
+    ],
+)
+def test_nobody_pays_less_than_nothing(store, refund, tax, paid, told):
+    _add(store)
+    CostLedger(store).set_purchase_costs(
+        "Q0001", parse_purchase_costs(price="560", all_in=False, tax=tax, shipping="0")
+    )
+    record = archive_item(store, "Q0001", reason="sent_back", refund=refund)
+    figure = _figure(store, "You paid")
+    assert (figure.amount, figure.note) == paid
+    assert cost_when_it_left(record) == told
 
 
 def test_an_item_without_a_recorded_reason_is_no_loss(store):

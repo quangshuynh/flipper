@@ -81,17 +81,21 @@ def item_figures(
 
 def _paid(record: InventoryRecord, page: str) -> Figure:
     basis = record.cost_basis
+    path = f"{page}/costs"
     if basis.recorded is None:
-        return Figure("You paid", "", "Add the price to see any profit", f"{page}/costs", "Unknown")
-    if basis.missing:
-        note = f"Still unknown: {', '.join(basis.missing)}"
-    elif basis.recorded > basis.purchase_price:
+        return Figure("You paid", "", "Add the price to see any profit", path, "Unknown")
+    paid = basis.recorded
+    if paid < 0:
+        paid, note = paid - basis.expenses, "More than that came back"
+    elif paid > basis.purchase_price:
         note = f"{money(basis.purchase_price)} plus what was added to it"
-    elif basis.recorded < basis.purchase_price:
+    elif paid < basis.purchase_price:
         note = f"{money(basis.purchase_price)} less what you got back"
     else:
         note = "Everything recorded so far"
-    return Figure("You paid", money(basis.recorded), note, f"{page}/costs")
+    if basis.missing:
+        note = f"Still unknown: {', '.join(basis.missing)}"
+    return Figure("You paid", money(paid), note, path)
 
 
 def _worth(value: ValueRecord | None, why_none: str, page: str, today: date) -> Figure:
@@ -329,6 +333,8 @@ def cost_when_it_left(record: InventoryRecord) -> str:
         return f"What it cost you, {cost}, no longer counts in any total.{parts}" if cost else ""
     if basis.recorded is None:
         return "How much you lost is unknown until you enter what you paid."
+    if basis.recorded == 0 and basis.missing:
+        return f"You lost the {listed(basis.missing)}."
     if basis.recorded < 0:
         return f"You gained {'' if basis.complete else 'at most '}{money(-basis.recorded)}."
     return f"You lost {cost or 'nothing'}."
