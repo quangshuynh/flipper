@@ -2,7 +2,10 @@
 
 ## The analyzer skips every listing
 
-Use a fresh deduplication database or new listing IDs. Seen IDs are intentionally persistent.
+Flipper remembers the listings that it is done with and skips them in every later run. To look at
+them again, delete `data/flipper_seen.db`, or give that file another name. The next run starts a new
+one. It holds only the IDs of the listings, so you lose no records. To look at a single one again,
+give it a new `id` in `data/listings.json` instead.
 
 ## The web app opens the wrong inventory
 

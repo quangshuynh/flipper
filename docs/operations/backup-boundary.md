@@ -33,6 +33,7 @@ The database holds, and a backup therefore preserves exactly:
 - Sales and accounting: `sales` (external order/line identities and revenue components),
   `manual_sales`, `sale_costs` (manual and eBay Finances components and their external identities),
   `sale_reconciliation_confirmations`, `sale_returns`, and `sale_voids`.
+- `costs_never_known`: the costs of items and sales that you said you will never know.
 - `inventory_attachments` metadata.
 
 Decision vs. Outcome is derived from explicit links between these tables, so it has no separate

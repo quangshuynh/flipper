@@ -59,7 +59,7 @@ available.`
 
 | Variable | Meaning |
 | --- | --- |
-| `FLIPPER_WEB_SECURITY_MODE` | `local` (default) or `hosted` |
+| `FLIPPER_WEB_SECURITY_MODE` | `local` (default), `lan` (set by `python main.py web lan`), or `hosted` |
 | `FLIPPER_PASSWORD_HASH` | Encoded owner-password hash; never the password itself |
 | `FLIPPER_SESSION_SECRET` | Random session-signing secret (at least 43 characters) |
 | `FLIPPER_PUBLIC_ORIGIN` | Canonical `https://host[:port]` origin, with no path; hosted only |

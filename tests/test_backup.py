@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -669,6 +670,19 @@ def test_restoring_a_demo_says_that_the_records_are_examples(source, demo, tmp_p
     # Nobody is told to run Flipper on invented records.
     assert "These are the example records of a demo, not your own." in said[demo]
     assert "FLIPPER_DATA_DIR" not in said[demo]
+
+
+def test_the_manual_names_every_table_that_a_backup_preserves(source):
+    page = Path(__file__).parents[1] / "docs" / "operations" / "backup-boundary.md"
+    [preserved] = re.findall(
+        r"preserves exactly:$(.+)^## What a backup never contains$",
+        page.read_text(encoding="utf-8"),
+        re.M | re.S,
+    )
+    with closing(sqlite3.connect(source.database)) as connection:
+        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        unnamed = {name for (name,) in tables if f"`{name}`" not in preserved}
+    assert {name for name in unnamed if not name.endswith("_sequence")} == set()
 
 
 def test_missing_source_is_not_created(tmp_path):

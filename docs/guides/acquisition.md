@@ -5,8 +5,8 @@ the item is sold or archived, so you can write it on the box.
 
 ## Add an item
 
-Choose **Inventory**, then **Add item**. Only the title is required. The rest can wait, and Flipper
-shows what is still missing.
+Choose **Inventory**, then **Add an item**. Only the title is required. The rest can wait, and
+Flipper shows what is still missing.
 
 | Field | What to enter |
 | --- | --- |
