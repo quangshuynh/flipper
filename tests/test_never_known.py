@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from inventory.corrections import ItemCorrections
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
@@ -109,6 +110,17 @@ def test_a_price_that_turns_up_after_all_counts_like_any_other(store):
     row = _row(store)
     assert (row.profit_state, row.realized_profit) == (ProfitState.REALIZED, Decimal("26"))
     assert (row.unknown_costs, row.to_enter) == ((), ())
+
+
+def test_a_found_price_that_is_taken_out_again_is_given_up_as_before(store):
+    """So undoing an entry brings back what the owner had said, too."""
+    stop_asking(store, "Q0001")
+    before = store.get("Q0001").cost_basis
+    CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(10000))
+    entry = ItemHistory(store).list("Q0001")[0]
+    ItemCorrections(store).undo("Q0001", entry.event_id)
+    assert store.get("Q0001").cost_basis == before
+    assert before.given_up and not before.to_enter
 
 
 def test_another_trip_is_another_question(store):

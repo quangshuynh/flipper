@@ -60,7 +60,8 @@ Some amounts are gone for good, such as the price of something you have had for 
 will never know it** below the total. The cost stays unknown: Flipper counts nothing for it, and no
 result becomes final without it. It only stops asking, so the item or its sale leaves the [list of
 things to do](reports-dashboard.md#what-needs-doing). If the amount turns up after all, enter it
-like any other. **Ask for it again** takes the statement back.
+like any other. What you said comes back when you take that amount out again. **Ask for it again**
+takes the statement back.
 
 This covers what is unknown at that moment. When something else turns out to be missing later,
 Flipper asks for that.
