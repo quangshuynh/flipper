@@ -298,6 +298,32 @@ def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
             "is dated 2026-11-01, before sale S000004 on 2026-11-03",
         ),
         (
+            "UPDATE sale_returns SET returned_on = '2026-12-02'",
+            Severity.PROBLEM,
+            "S000005",
+            "is dated 2026-12-01, but the item was sold as S000004 on 2026-11-03 and had not come "
+            "back by then",
+        ),
+        (
+            "UPDATE sale_returns SET sale_internal_id = 5, returned_on = '2026-12-02'",
+            Severity.PROBLEM,
+            "S000005",
+            "is dated 2026-12-01, but the item was sold as S000004 on 2026-11-03 and had not come "
+            "back by then",
+        ),
+        (
+            "UPDATE marketplace_listings SET listed_on = '2026-09-30' WHERE listing_id = 'L000001'",
+            Severity.NOTICE,
+            "L000001",
+            "is dated 2026-09-30, before Q0008 was bought on 2026-10-01",
+        ),
+        (
+            "UPDATE listing_offers SET received_on = '2026-09-30'",
+            Severity.NOTICE,
+            "O000001",
+            "is dated 2026-09-30, before Q0008 was bought on 2026-10-01",
+        ),
+        (
             "UPDATE sales SET buyer_shipping_minor = 11 WHERE sale_id = 'S000001'",
             Severity.PROBLEM,
             "S000001",

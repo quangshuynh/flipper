@@ -132,12 +132,36 @@ def _sold_at(day: str) -> str:
     return f"{day}T12:00:00Z"
 
 
-def check_order(item: sqlite3.Row, sold_on: str) -> None:
+def check_order(
+    store: InventoryStore,
+    connection: sqlite3.Connection,
+    item: sqlite3.Row,
+    sold_on: str,
+    sale: SaleRecord | None = None,
+) -> None:
+    """Refuse a day on which nobody could sell the item: not bought yet, or still sold.
+
+    ``sale`` is the one whose day changes. If its days disagree already, any other day is fine.
+    """
     acquired = item["acquired_at"]
     if acquired is not None and sold_on < acquired:
         raise InventoryValidationError(
             f"sale date {sold_on} is before {item['inventory_id']} was bought on {acquired}; "
             "correct one of the two dates"
+        )
+    returned_on, itself = (sale.returned_on, sale.internal_id) if sale else (None, 0)
+
+    def came_back(day: str) -> list[sqlite3.Row]:
+        return store.came_back_after(
+            connection, item["internal_id"], day, until=returned_on, but_not=itself
+        )
+
+    still_sold = came_back(sold_on)
+    if still_sold and not (sale and came_back(sale.sold_on)):
+        last = still_sold[-1]
+        raise InventoryValidationError(
+            f"{item['inventory_id']} came back from {last['sale_id']} on {last['returned_on']}, so "
+            f"it cannot have been sold on {sold_on}; correct one of the two dates"
         )
 
 
@@ -247,7 +271,7 @@ class ManualSales:
                     f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
                     "single items before recording a sale"
                 )
-            check_order(item, facts.sold_on)
+            check_order(store, connection, item, facts.sold_on)
             at = store.now()
             sale_id = store.next_identifier(connection, "sale_id_sequence", "S")
             self._insert(connection, item, sale_id, facts, at)
@@ -346,7 +370,7 @@ class ManualSales:
                 "SELECT * FROM inventory_items WHERE internal_id = ?",
                 (sale.inventory_internal_id,),
             ).fetchone()
-            check_order(item, facts.sold_on)
+            check_order(store, connection, item, facts.sold_on, sale)
             if sale.returned_on is not None and facts.sold_on > sale.returned_on:
                 raise InventoryValidationError(
                     f"sale date {facts.sold_on} is after the return on {sale.returned_on}"

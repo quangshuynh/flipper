@@ -171,7 +171,7 @@ class SaleCorrections:
                 raise InventoryValidationError(f"{sale.sale_id} is not voided")
             item = self._item(connection, sale)
             self._require_in_stock(connection, item, f"restoring {sale.sale_id}")
-            check_order(item, sale.sold_on)
+            check_order(store, connection, item, sale.sold_on)
             at = store.now()
             connection.execute(
                 "DELETE FROM sale_voids WHERE sale_internal_id = ?", (sale.internal_id,)
@@ -206,6 +206,7 @@ class SaleCorrections:
                 raise InventoryValidationError(
                     f"return date {facts.returned_on} is before the sale on {sale.sold_on}"
                 )
+            self._require_back_before_the_next_sale(connection, sale, facts.returned_on)
             if sale.currency != "USD" and any(
                 (facts.refund_cents, facts.fee_credit_cents, facts.return_shipping_cents)
             ):
@@ -404,6 +405,24 @@ class SaleCorrections:
             raise InventoryValidationError(
                 f"{item['inventory_id']} is {item['status']}; bring it back to inventory before "
                 f"{action}"
+            )
+
+    @staticmethod
+    def _require_back_before_the_next_sale(
+        connection: sqlite3.Connection, sale: SaleRecord, returned_on: str
+    ) -> None:
+        again = connection.execute(
+            """SELECT sale_id, substr(sold_at, 1, 10) AS sold_on FROM sales
+            WHERE inventory_internal_id = ? AND internal_id <> ?
+              AND substr(sold_at, 1, 10) >= ? AND substr(sold_at, 1, 10) < ?
+              AND internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
+            ORDER BY sold_at, internal_id LIMIT 1""",
+            (sale.inventory_internal_id, sale.internal_id, sale.sold_on, returned_on),
+        ).fetchone()
+        if again is not None:
+            raise InventoryValidationError(
+                f"{sale.inventory_id} was sold again as {again['sale_id']} on {again['sold_on']}, "
+                f"so it cannot have come back on {returned_on}; correct one of the two dates"
             )
 
     @staticmethod

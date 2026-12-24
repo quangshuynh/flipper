@@ -73,7 +73,7 @@ def archive_item(
         if day is None:
             # The purchase can be dated a day ahead of UTC, which is where today comes from.
             day = before["left_on"] or max(at[:10], item["acquired_at"] or "")
-        _require_day(connection, item, day)
+        _require_day(store, connection, item, day)
         if before["reason"] == "sent_back" and (refunded or sending):
             raise InventoryValidationError(
                 f"{item['inventory_id']} was sent back already; correct what was refunded among "
@@ -157,21 +157,14 @@ def _archived_as(connection: sqlite3.Connection, item: sqlite3.Row) -> dict[str,
     }
 
 
-def _require_day(connection: sqlite3.Connection, item: sqlite3.Row, day: str) -> None:
+def _require_day(
+    store: InventoryStore, connection: sqlite3.Connection, item: sqlite3.Row, day: str
+) -> None:
     """Refuse a day on which the owner did not have the item yet, or did not have it back yet."""
     why = ""
     if item["acquired_at"] is not None and day < item["acquired_at"]:
         why = f"you bought it on {item['acquired_at']}"
-    back = connection.execute(
-        """SELECT sales.sale_id, returned.returned_on
-        FROM sale_returns AS returned JOIN sales ON sales.internal_id = returned.sale_internal_id
-        WHERE sales.inventory_internal_id = ? AND returned.cancelled_at IS NULL
-          AND sales.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
-          AND returned.returned_on > ?
-        ORDER BY returned.returned_on DESC LIMIT 1""",
-        (item["internal_id"], day),
-    ).fetchone()
-    if back is not None:
+    for back in store.came_back_after(connection, item["internal_id"], day):
         why = f"it came back from {back['sale_id']} on {back['returned_on']}"
     if why:
         raise InventoryValidationError(

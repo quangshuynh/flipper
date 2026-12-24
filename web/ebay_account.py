@@ -235,7 +235,10 @@ def order_rows(
         for sale in sales
         if not sale.is_manual
     }
-    current = {sale.inventory_id: sale for sale in sales if not sale.voided and not sale.returned}
+    sold: dict[str, list[SaleRecord]] = {}
+    for sale in sales:
+        if not sale.voided:
+            sold.setdefault(sale.inventory_id, []).append(sale)
     rows = []
     for review in reviewed:
         order, match = review["order"], review["match"]
@@ -247,11 +250,25 @@ def order_rows(
         elif order.canceled:
             says = {"note": "The order was canceled, so there is nothing to import."}
         elif found is not None:
-            says = _matched(order, line, found, current.get(found.inventory_id))
+            became = _sale_from(order, sold.get(found.inventory_id, ()))
+            says = _matched(order, line, found, became)
         else:
             says = _unmatched(match.status, line, by_number.get(line.sku or ""))
         rows.append(_order_row(order, line, says))
     return tuple(rows)
+
+
+def _sale_from(order: EbayOrder, sales: Sequence[SaleRecord]) -> SaleRecord | None:
+    """The sale of an item that an order stands for: the one that counts, or one since returned."""
+    current = [sale for sale in sales if not sale.returned]
+    if current:
+        return current[-1]
+    returned = [sale for sale in sales if (sale.returned_on or "") > _day_of(order)]
+    return min(returned, key=lambda sale: sale.returned_on or "", default=None)
+
+
+def _day_of(order: EbayOrder) -> str:
+    return order.creation_date.date().isoformat()
 
 
 def _recorded(sale: SaleRecord, line: EbayOrderLineItem, canceled: bool) -> dict[str, Any]:
@@ -273,7 +290,8 @@ def _matched(
     order: EbayOrder, line: EbayOrderLineItem, item: InventoryRecord, sale: SaleRecord | None
 ) -> dict[str, Any]:
     if sale is not None:
-        return {"note": f"{item.inventory_id} was already sold as", "sale": sale}
+        after = f"It came back on {sale.returned_on}." if sale.returned else ""
+        return {"note": f"{item.inventory_id} was already sold as", "sale": sale, "after": after}
     page = f"/inventory/{item.inventory_id}"
     if item.status not in IN_STOCK:
         return {
@@ -324,7 +342,7 @@ def _order_row(order: EbayOrder, line: EbayOrderLineItem, says: Mapping[str, Any
         order_id=order.order_id,
         line_item_id=line.line_item_id,
         title=line.title,
-        sold_on=order.creation_date.date().isoformat(),
+        sold_on=_day_of(order),
         quantity=line.quantity,
         states=tuple(
             _in_words(names, state)

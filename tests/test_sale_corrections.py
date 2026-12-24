@@ -59,7 +59,7 @@ def confirmed(store, sale):
     return store.list_reconciliation_confirmations().get(sale.internal_id, frozenset())
 
 
-def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012", currency="USD"):
+def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012", currency="USD", day=20):
     return store.import_sale(
         inventory_id=inventory_id,
         marketplace="eBay",
@@ -69,8 +69,13 @@ def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012", currency
         quantity=1,
         gross_amount=Decimal("400"),
         currency=currency,
-        sold_at=datetime(2026, 11, 20, 18, tzinfo=timezone.utc),
+        sold_at=datetime(2026, 11, day, 18, tzinfo=timezone.utc),
     )
+
+
+def sell_and_take_back(store, sold_on, returned_on):
+    sale = ManualSales(store).record("Q0001", replace(LOCAL, sold_on=sold_on))
+    return SaleCorrections(store).record_return(sale.sale_id, ReturnFacts(returned_on, 0, 0, 0))
 
 
 # Recording by hand
@@ -242,6 +247,57 @@ def test_an_edited_sale_stays_between_the_purchase_and_the_return(store):
     assert manual.edit(sale.sale_id, replace(LOCAL, sold_on="2026-11-28")).sold_on == "2026-11-28"
 
 
+def test_an_item_is_not_sold_again_before_it_came_back(store):
+    sell_and_take_back(store, "2026-11-20", "2026-11-28")
+    manual = ManualSales(store)
+    for day in ("2026-11-10", "2026-11-20", "2026-11-27"):
+        with pytest.raises(InventoryValidationError) as refused:
+            manual.record("Q0001", replace(LOCAL, sold_on=day))
+        assert str(refused.value) == (
+            f"Q0001 came back from S000001 on 2026-11-28, so it cannot have been sold on {day}; "
+            "correct one of the two dates"
+        )
+    again = manual.record("Q0001", replace(LOCAL, sold_on="2026-11-28"))
+    with pytest.raises(InventoryValidationError, match="^Q0001 came back from S000001 on"):
+        manual.edit(again.sale_id, replace(LOCAL, sold_on="2026-11-27"))
+    # The first sale is not in the way of the second one, and neither is a voided one.
+    assert manual.edit("S000001", replace(LOCAL, sold_on="2026-11-21")).sold_on == "2026-11-21"
+    SaleCorrections(store).record_return(again.sale_id, ReturnFacts("2026-11-30", 0, 0, 0))
+    with pytest.raises(InventoryValidationError, match="^Q0001 came back from S000001 on"):
+        manual.edit(again.sale_id, replace(LOCAL, sold_on="2026-11-27"))
+
+
+def test_an_order_from_before_the_item_came_back_is_no_new_sale(store):
+    """The owner entered the sale and its return by hand, and eBay still knows the order."""
+    sell_and_take_back(store, "2026-11-20", "2026-11-28")
+    with pytest.raises(SaleImportError) as refused:
+        import_ebay(store)
+    assert str(refused.value) == (
+        "Q0001 was already sold as S000001 and came back on 2026-11-28, so this order from "
+        "2026-11-20 is no new sale"
+    )
+    assert (store.get("Q0001").status, len(store.list_sales())) == ("acquired", 1)
+    sale, created = import_ebay(store, day=28)
+    assert (sale.sale_id, created, store.get("Q0001").status) == ("S000002", True, "sold")
+
+
+def test_dates_that_disagree_already_do_not_stop_another_correction(store):
+    manual, corrections = ManualSales(store), SaleCorrections(store)
+    first = sell_and_take_back(store, "2026-11-10", "2026-11-12")
+    sell_and_take_back(store, "2026-11-20", "2026-11-28")
+    corrections.cancel_return(first.return_id)  # in order to enter it anew
+    lower = replace(LOCAL, sold_on="2026-11-11", price_cents=40000)
+    assert manual.edit("S000001", lower).sold_on == "2026-11-11"
+    with pytest.raises(InventoryValidationError) as refused:
+        corrections.record_return("S000001", ReturnFacts("2026-11-21", 0, 0, 0))
+    assert str(refused.value) == (
+        "Q0001 was sold again as S000002 on 2026-11-20, so it cannot have come back on "
+        "2026-11-21; correct one of the two dates"
+    )
+    corrections.record_return("S000001", ReturnFacts("2026-11-20", 0, 0, 0))
+    assert check_records(store).ok
+
+
 def test_what_was_taken_out_of_a_note_is_gone(store):
     """A note can be corrected and the history cannot, so the history never repeats one."""
     manual = ManualSales(store)
@@ -341,6 +397,17 @@ def test_a_voided_sale_cannot_come_back_over_a_newer_one(store):
     assert second.sale_id == "S000002"
     with pytest.raises(InventoryValidationError, match="since been sold as S000002"):
         corrections.restore(first.sale_id)
+
+
+def test_a_voided_sale_cannot_come_back_from_before_a_return(store):
+    first = ManualSales(store).record("Q0001", LOCAL)
+    SaleCorrections(store).void(first.sale_id)
+    sell_and_take_back(store, "2026-11-18", "2026-11-28")
+    with pytest.raises(
+        InventoryValidationError, match="^Q0001 came back from S000002 on 2026-11-28"
+    ):
+        SaleCorrections(store).restore(first.sale_id)
+    assert store.get_sale(first.sale_id).voided
 
 
 def test_a_voided_sale_cannot_come_back_for_an_archived_item(store):
@@ -774,16 +841,27 @@ def test_an_item_that_is_marked_as_sold_again_keeps_the_day_of_its_sale(store):
     assert store.get("Q0001").sold_at == sale.sold_at
 
 
-def test_the_return_of_the_wrong_one_of_two_sales_can_be_moved_to_the_other(store):
+def test_a_return_belongs_to_the_right_one_of_two_sales(store):
     first, second = sell_twice(store)
     corrections = SaleCorrections(store)
-    wrong = corrections.record_return(first.sale_id, ReturnFacts("2026-12-05", 42000, 0, 0))
+    with pytest.raises(
+        InventoryValidationError, match="^Q0001 was sold again as S000002 on 2026-12"
+    ):
+        corrections.record_return(first.sale_id, ReturnFacts("2026-12-05", 39000, 0, 0))
+    back = corrections.record_return(first.sale_id, ReturnFacts("2026-11-30", 42000, 0, 0))
     with pytest.raises(InventoryValidationError, match="void it or record its return before"):
-        corrections.cancel_return(wrong.return_id)
+        corrections.cancel_return(back.return_id)
     corrections.record_return(second.sale_id, ReturnFacts("2026-12-05", 39000, 0, 0))
-    corrections.cancel_return(wrong.return_id)
-    assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("sold", first.sold_at)
     assert check_records(store).findings == ()
+
+    corrections.cancel_return(back.return_id)
+    assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("sold", first.sold_at)
+    [finding] = check_records(store).findings
+    assert (finding.subject, finding.text) == (
+        "S000002",
+        "is dated 2026-12-01, but the item was sold as S000001 on 2026-11-20 and had not come "
+        "back by then.",
+    )
 
 
 # Archiving

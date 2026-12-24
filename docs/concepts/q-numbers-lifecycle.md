@@ -44,7 +44,8 @@ sale.
 
 Flipper keeps the days of these steps as far as it knows them, and it does not make up the others.
 An item that was sold without a listing has no listing day. Dates that contradict each other are
-refused, such as a purchase after the sale or a return before it.
+refused, such as a purchase after the sale, a return before it, or a second sale from before the
+item came back.
 
 ## The history
 

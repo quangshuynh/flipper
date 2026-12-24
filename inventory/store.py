@@ -2097,6 +2097,13 @@ class InventoryStore:
                     f"{item['inventory_id']} was already sold as {current.sale_id}; void that sale "
                     "if it was recorded by mistake, or record a return if the item came back"
                 )
+            day = sold_timestamp[:10]
+            earlier = self.came_back_after(connection, item["internal_id"], day)
+            if earlier:
+                raise SaleImportError(
+                    f"{item['inventory_id']} was already sold as {earlier[0]['sale_id']} and came "
+                    f"back on {earlier[0]['returned_on']}, so this order from {day} is no new sale"
+                )
             sale_id = self.next_identifier(connection, "sale_id_sequence", "S")
             cursor = connection.execute(
                 """INSERT INTO sales (
@@ -2189,6 +2196,32 @@ class InventoryStore:
             (internal_id,),
         ).fetchone()
         return self._sale_record(row) if row is not None else None
+
+    @staticmethod
+    def came_back_after(
+        connection: sqlite3.Connection,
+        internal_id: int,
+        day: str,
+        *,
+        until: str | None = None,
+        but_not: int = 0,
+    ) -> list[sqlite3.Row]:
+        """The sales an item came back from only after a day, so that nobody could sell it then.
+
+        ``until`` leaves out what was sold on that day or later, and ``but_not`` one sale. The
+        first to come back stands first.
+        """
+        return connection.execute(
+            """SELECT sales.sale_id, returned.returned_on
+            FROM sale_returns AS returned
+            JOIN sales ON sales.internal_id = returned.sale_internal_id
+            WHERE sales.inventory_internal_id = ? AND sales.internal_id <> ?
+              AND returned.cancelled_at IS NULL AND returned.returned_on > ?
+              AND sales.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
+              AND (? IS NULL OR substr(sales.sold_at, 1, 10) < ?)
+            ORDER BY returned.returned_on, returned.internal_id""",
+            (internal_id, but_not, day, until, until),
+        ).fetchall()
 
     def add_sale_cost(
         self,

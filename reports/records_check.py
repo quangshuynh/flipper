@@ -123,6 +123,25 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
           AND returned.returned_on < substr(sales.sold_at, 1, 10)""",
         "is dated {returned_on}, before sale {sale_id} on {sold}.",
     ),
+    (  # Two sales of one item overlap. Two that both still count are named above.
+        Severity.PROBLEM,
+        """SELECT later.sale_id AS subject, substr(later.sold_at, 1, 10) AS sold,
+            earlier.sale_id AS other, substr(earlier.sold_at, 1, 10) AS before
+        FROM sales AS earlier
+        JOIN sales AS later ON later.inventory_internal_id = earlier.inventory_internal_id
+          AND (substr(later.sold_at, 1, 10), later.internal_id)
+            > (substr(earlier.sold_at, 1, 10), earlier.internal_id)
+        LEFT JOIN sale_returns AS back
+          ON back.sale_internal_id = earlier.internal_id AND back.cancelled_at IS NULL
+        LEFT JOIN sale_returns AS again
+          ON again.sale_internal_id = later.internal_id AND again.cancelled_at IS NULL
+        WHERE earlier.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
+          AND later.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)
+          AND (back.returned_on > substr(later.sold_at, 1, 10)
+            OR (back.return_id IS NULL AND again.return_id IS NOT NULL))""",
+        "is dated {sold}, but the item was sold as {other} on {before} and had not come back by "
+        "then.",
+    ),
     (
         Severity.PROBLEM,
         """SELECT item.inventory_id AS subject, item.acquired_at,
@@ -184,6 +203,17 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
         WHERE listing.ended_on IS NULL AND item.status IN ('sold', 'archived')""",
         "is {status}, but listing {listing_id} on {platform} is still active. Take it down there, "
         "then end it here.",
+    ),
+    (
+        Severity.NOTICE,
+        """SELECT entry.subject, entry.day, item.inventory_id, item.acquired_at
+        FROM (SELECT listing_id AS subject, listed_on AS day, inventory_internal_id
+              FROM marketplace_listings
+              UNION ALL
+              SELECT offer_id, received_on, inventory_internal_id FROM listing_offers) AS entry
+        JOIN inventory_items AS item ON item.internal_id = entry.inventory_internal_id
+        WHERE entry.day < item.acquired_at""",
+        "is dated {day}, before {inventory_id} was bought on {acquired_at}.",
     ),
     (
         Severity.NOTICE,

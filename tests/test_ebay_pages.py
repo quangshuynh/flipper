@@ -22,7 +22,7 @@ from ebay.seller_oauth import (
     SellerUnreachableError,
 )
 from inventory.store import InventoryStore
-from sales.corrections import SaleCorrections
+from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, parse_sale_facts
 from tests.test_item_pages import _add, _follow, _press, _text
 from tests.test_web import _ebay_order, _mock_live_listings, _mock_live_orders, _order_line
@@ -396,6 +396,30 @@ def test_a_sale_that_was_recorded_by_hand_is_not_recorded_twice(browser, store, 
 
     assert f"{item} was already sold as S000001" in _text(page)
     assert "Import this sale" not in page.text
+
+
+def test_the_order_of_a_sale_that_came_back_is_not_offered_as_a_new_one(
+    browser, store, monkeypatch
+):
+    item = _linked(store)
+    facts = {"sold_on": "2026-09-19", "price": "75", "buyer_shipping": "0", "marketplace": "eBay"}
+    sale = ManualSales(store).record(item, parse_sale_facts(facts))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-09-25", 7500))
+    refunded = replace(_ebay_order(_order_line(sku=item)), payment_status="FULLY_REFUNDED")
+    sold_again = replace(
+        refunded, order_id="order-2", creation_date=datetime(2026, 9, 26, tzinfo=timezone.utc)
+    )
+    _mock_live_orders(monkeypatch, [refunded, sold_again])
+
+    page = browser.get("/ebay/orders")
+
+    assert f"{item} was already sold as S000001 . It came back on 2026-09-25." in _text(page)
+    assert page.text.count("Import this sale") == 1  # the order from after the return
+
+    order = {"order_id": "order-1", "line_item_id": "line-1"}
+    refused = _follow(browser, _press(browser, "/ebay/orders/import", **order))
+    assert "so this order from 2026-09-19 is no new sale" in _text(refused)
+    assert (store.get(item).status, len(store.list_sales())) == ("acquired", 1)
 
 
 def test_an_order_without_a_matching_item_says_what_is_missing(browser, store, monkeypatch):

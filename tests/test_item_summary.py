@@ -542,7 +542,7 @@ def test_what_a_returned_sale_cost_is_shown_while_the_item_is_in_stock(store):
     SaleCorrections(store).void(second.sale_id, reason="Mistake")
     assert _figure(store, "The returned sale lost you").amount == "USD 13.70"
 
-    _take_back(store, _sell(store, "2026-12-01", "600", ALL_KNOWN), {**REFUNDED, "refund": "600"})
+    _take_back(store, _sell(store, "2026-12-05", "600", ALL_KNOWN), {**REFUNDED, "refund": "600"})
     both = _figure(store, "The returned sales lost you")
     assert (both.amount, both.note) == (
         "USD 27.40",
