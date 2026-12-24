@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple
 
 from backup.fingerprint import (
     COUNTER_TABLES,
@@ -38,6 +39,9 @@ CHECKSUM_KEY = "manifest_sha256"
 CAPTURE_ATTEMPTS = 3
 # Waits before retrying a refused rename, about three seconds in total.
 RENAME_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+# How many missing files a refusal names. It names the folder with them, and when every file is
+# missing, the folder is the thing to look at.
+_FILES_NAMED = 3
 _CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _EXCLUDED = (
@@ -85,6 +89,15 @@ class BackupResult:
 class RestoreResult:
     destination: Path
     manifest: dict
+
+
+class _AttachmentRow(NamedTuple):
+    """An attachment as the database records it."""
+
+    attachment_id: str
+    stored_filename: str
+    byte_size: int
+    inventory_id: str
 
 
 def _utc_timestamp(clock) -> datetime:
@@ -175,17 +188,51 @@ def _integrity_problems(connection: sqlite3.Connection) -> list[str]:
     return problems
 
 
-def _attachment_rows(connection: sqlite3.Connection) -> list[tuple[str, str, int]]:
+def _attachment_rows(connection: sqlite3.Connection) -> list[_AttachmentRow]:
     exists = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_attachments'"
     ).fetchone()
     if exists is None:
         return []
     rows = connection.execute(
-        "SELECT attachment_id, stored_filename, byte_size FROM inventory_attachments "
-        "ORDER BY attachment_id"
+        "SELECT files.attachment_id, files.stored_filename, files.byte_size, items.inventory_id "
+        "FROM inventory_attachments AS files "
+        "JOIN inventory_items AS items ON items.internal_id = files.inventory_internal_id "
+        "ORDER BY files.attachment_id"
     ).fetchall()
-    return [(bytes(a).decode(), bytes(s).decode(), size) for a, s, size in rows]
+    return [
+        _AttachmentRow(bytes(a).decode(), bytes(s).decode(), size, bytes(item).decode())
+        for a, s, size, item in rows
+    ]
+
+
+def missing_attachment(attachment_id: str, inventory_id: str, file: Path) -> str:
+    """Say which file stops a copy of the records, and what the owner can do about it.
+
+    The file has the name that it needs in the attachment folder, which is also its name in every
+    earlier backup. The name it was attached under can hold a person's name.
+    """
+    return (
+        f"attachment {attachment_id} of {inventory_id} is missing: there is no file {file}. Copy "
+        "it back, for example from an older backup. If it is gone for good, "
+        f"{_removal(attachment_id, inventory_id)} removes its entry"
+    )
+
+
+def altered_attachment(
+    attachment_id: str, inventory_id: str, file: Path, *, size: int, recorded: int
+) -> str:
+    """Say which file is not the one that was attached, and how to go on with either of them."""
+    return (
+        f"attachment {attachment_id} of {inventory_id} was altered: {file} has {size} bytes "
+        f"instead of {recorded}. Copy the original back, for example from an older backup. To keep "
+        "the changed file instead, attach it again, and then "
+        f"{_removal(attachment_id, inventory_id)} removes the old entry"
+    )
+
+
+def _removal(attachment_id: str, inventory_id: str) -> str:
+    return f"python main.py inventory remove-attachment {inventory_id} {attachment_id}"
 
 
 def _snapshot_database(source: Path, target: Path) -> None:
@@ -325,7 +372,8 @@ def _capture(
     Attachment import writes the file before committing metadata, and removal moves the file
     away before deleting metadata. A referenced file that is absent therefore usually means a
     removal is in flight, so the whole capture is retried a bounded number of times. A file
-    still missing afterwards is reported rather than silently omitted.
+    still missing afterwards is reported rather than silently omitted, with the command that ends
+    the refusal.
     """
     for attempt in range(1, attempts + 1):
         for entry in list(staging.iterdir()):
@@ -358,22 +406,24 @@ def _capture(
         target_dir.mkdir()
         files: list[dict] = []
         missing: list[str] = []
-        for attachment_id, stored_filename, byte_size in rows:
+        for attachment_id, stored_filename, byte_size, inventory_id in rows:
             if not _safe_name(stored_filename):
                 raise BackupError(f"attachment {attachment_id} has an unsafe stored filename")
             source = root / stored_filename
+            absent = missing_attachment(attachment_id, inventory_id, source)
             if not source.is_file():
-                missing.append(attachment_id)
+                missing.append(absent)
                 continue
             try:
                 size, sha256 = _copy_file(source, target_dir / stored_filename)
             except FileNotFoundError:
-                missing.append(attachment_id)
+                missing.append(absent)
                 continue
             if size != byte_size:
                 raise BackupError(
-                    f"attachment {attachment_id} is {size} bytes but the database records "
-                    f"{byte_size}; refusing to back up inconsistent data"
+                    altered_attachment(
+                        attachment_id, inventory_id, source, size=size, recorded=byte_size
+                    )
                 )
             files.append(
                 {
@@ -387,10 +437,10 @@ def _capture(
             return state, files, attempt
         if attempt < attempts:
             time.sleep(retry_delay)
-    raise BackupError(
-        f"database references {len(missing)} attachment file(s) missing from the attachment "
-        f"directory (attachment IDs: {', '.join(missing)}); no backup was produced"
-    )
+    if (others := len(missing) - _FILES_NAMED) > 0:
+        counted = "one more file is" if others == 1 else f"{others} more files are"
+        missing[_FILES_NAMED:] = [f"and {counted} missing"]
+    raise BackupError("; ".join(missing))
 
 
 class _ManifestError(ValueError):
@@ -533,7 +583,7 @@ def _read_manifest(backup: Path) -> VerificationResult:
 
 def _database_problems(
     database: Path, manifest: dict, *, immutable: bool
-) -> tuple[list[str], list[tuple[str, str, int]]]:
+) -> tuple[list[str], list[_AttachmentRow]]:
     """Check SQLite integrity and logical state against the manifest."""
     problems: list[str] = []
     try:
@@ -573,7 +623,7 @@ def _database_problems(
 
 
 def _attachment_problems(
-    directory: Path, manifest: dict, database_rows: list[tuple[str, str, int]]
+    directory: Path, manifest: dict, database_rows: list[_AttachmentRow]
 ) -> list[str]:
     problems: list[str] = []
     files = manifest["attachments"]["files"]
@@ -581,7 +631,9 @@ def _attachment_problems(
         (entry["attachment_id"], entry["path"].split("/", 1)[1], entry["size_bytes"])
         for entry in files
     }
-    if recorded != set(database_rows):
+    if recorded != {
+        (row.attachment_id, row.stored_filename, row.byte_size) for row in database_rows
+    }:
         problems.append("attachment inventory does not match the database attachment records")
     expected_names = set()
     for entry in files:

@@ -117,14 +117,25 @@ class AttachmentService:
         return path
 
     def remove(self, inventory_id: str, attachment_id: str) -> AttachmentRecord:
+        """Remove an attachment, also one whose file is gone or was already moved away.
+
+        An entry without a file stops every backup, so there has to be a way to remove it.
+        """
         record = self.store.get_attachment(attachment_id, inventory_id=inventory_id)
-        final_path = self.path_for(record)
+        final_path = self._owned_path(record.stored_filename)
+        # A removal that was interrupted leaves the file here, and this one finishes it.
         staged_path = self._owned_path(f".{attachment_id}.removing")
-        final_path.replace(staged_path)
+        if final_path.is_file():
+            final_path.replace(staged_path)
         try:
             removed = self.store.remove_attachment_metadata(inventory_id, attachment_id)
+        except AttachmentNotFoundError:
+            # Another program removed the entry in the meantime, so nothing needs the file.
+            staged_path.unlink(missing_ok=True)
+            raise
         except Exception:
-            staged_path.replace(final_path)
+            if staged_path.is_file():
+                staged_path.replace(final_path)
             raise
         staged_path.unlink(missing_ok=True)
         return removed

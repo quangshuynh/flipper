@@ -4,6 +4,7 @@ from dataclasses import replace
 import pytest
 
 from inventory.attachments import MAX_ATTACHMENT_BYTES, AttachmentService
+from inventory.events import ItemHistory
 from inventory.store import (
     AttachmentNotFoundError,
     AttachmentValidationError,
@@ -163,6 +164,93 @@ def test_metadata_delete_failure_restores_file_and_row(tmp_path, monkeypatch):
         service.remove(record.inventory_id, attachment.attachment_id)
     assert service.path_for(attachment).read_bytes() == JPEG
     assert store.get_attachment(attachment.attachment_id) == attachment
+
+
+def test_an_entry_can_be_removed_when_its_file_is_already_gone(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    record = item(store)
+    service = AttachmentService(store)
+    attachment = service.add(record.inventory_id, source(tmp_path))
+    service.path_for(attachment).unlink()
+
+    assert service.remove(record.inventory_id, attachment.attachment_id) == attachment
+
+    assert store.list_attachments(record.inventory_id) == []
+    assert ItemHistory(store).list(record.inventory_id)[0].summary == "Removed other photo.jpg"
+    # Only an entry that exists can be removed.
+    with pytest.raises(AttachmentNotFoundError):
+        service.remove(record.inventory_id, attachment.attachment_id)
+
+
+def interrupted(service, attachment, monkeypatch):
+    """Stop a removal after the file was moved away, as a crash or a closed window does."""
+
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(service.store, "remove_attachment_metadata", stop)
+        with pytest.raises(KeyboardInterrupt):
+            service.remove(attachment.inventory_id, attachment.attachment_id)
+    [left_over] = service.root.iterdir()
+    assert left_over.name == f".{attachment.attachment_id}.removing"
+
+
+def test_a_removal_that_was_interrupted_can_be_finished(tmp_path, monkeypatch):
+    store = InventoryStore(tmp_path / "inventory.db")
+    service = AttachmentService(store)
+    attachment = service.add(item(store).inventory_id, source(tmp_path))
+    interrupted(service, attachment, monkeypatch)
+
+    assert service.remove(attachment.inventory_id, attachment.attachment_id) == attachment
+
+    assert store.list_attachments(attachment.inventory_id) == []
+    assert list(service.root.iterdir()) == []
+
+
+@pytest.mark.parametrize("left_over", [True, False])
+def test_a_failed_removal_keeps_the_entry_and_what_is_left_of_the_file(
+    tmp_path, monkeypatch, left_over
+):
+    store = InventoryStore(tmp_path / "inventory.db")
+    service = AttachmentService(store)
+    attachment = service.add(item(store).inventory_id, source(tmp_path))
+    if left_over:
+        interrupted(service, attachment, monkeypatch)
+    else:
+        service.path_for(attachment).unlink()
+
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError("synthetic delete failure")
+
+    monkeypatch.setattr(store, "remove_attachment_metadata", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        service.remove(attachment.inventory_id, attachment.attachment_id)
+
+    assert store.get_attachment(attachment.attachment_id) == attachment
+    if left_over:
+        assert service.path_for(attachment).read_bytes() == JPEG
+    else:
+        assert list(service.root.iterdir()) == []
+
+
+def test_two_removals_at_once_leave_neither_an_entry_nor_a_file(tmp_path, monkeypatch):
+    store = InventoryStore(tmp_path / "inventory.db")
+    service = AttachmentService(store)
+    attachment = service.add(item(store).inventory_id, source(tmp_path))
+    remove_entry = store.remove_attachment_metadata
+
+    def after_the_other_one(*args, **kwargs):
+        # The other program finds the file already moved away, and is quicker with the entry.
+        remove_entry(*args, **kwargs)
+        return remove_entry(*args, **kwargs)
+
+    monkeypatch.setattr(store, "remove_attachment_metadata", after_the_other_one)
+    with pytest.raises(AttachmentNotFoundError):
+        service.remove(attachment.inventory_id, attachment.attachment_id)
+
+    assert store.list_attachments(attachment.inventory_id) == []
+    assert list(service.root.iterdir()) == []
 
 
 def test_archive_and_sale_retain_attachments_and_database_delete_is_restricted(tmp_path):

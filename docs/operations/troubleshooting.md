@@ -22,6 +22,13 @@ Open **Settings**, **Your data**, and choose **Check the records**. It works out
 time and names records that contradict each other. Most mistakes can be [taken
 back](../guides/inventory-attachments.md#history-and-mistakes) where they were made.
 
+## A backup says that an attachment is missing
+
+A file that you attached to an item is not in the attachment folder any more, and a backup without
+it would not be complete. The message names the item and the file. Copy the file back under that
+name: an older backup has it in its own `attachments` folder. If it is gone for good, run the
+command from the message. It removes the entry of the file, and backups work again.
+
 ## The buttons for copying a listing text are missing
 
 They need a script, and your browser does not run it or does not allow a page to use the clipboard.

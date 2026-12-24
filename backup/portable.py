@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from backup.fingerprint import open_read_only
-from backup.service import RENAME_RETRY_DELAYS
+from backup.service import RENAME_RETRY_DELAYS, altered_attachment, missing_attachment
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
 from reports.csv_export import CSV_ENCODING, escape_text, export_inventory_csv, export_sales_csv
 from reports.csv_export import ExportError as CsvExportError
@@ -465,9 +465,11 @@ def _locate_attachments(
         if Path(stored_name).name != stored_name:
             problems.append(f"{label} is recorded with an unsafe file name")
         elif not source.is_file():
-            problems.append(f"{label} is missing from the attachment folder")
+            problems.append(missing_attachment(attachment_id, inventory_id, source))
         elif (actual := source.stat().st_size) != size:
-            problems.append(f"{label} was altered: it has {actual} bytes instead of {size}")
+            problems.append(
+                altered_attachment(attachment_id, inventory_id, source, size=actual, recorded=size)
+            )
         else:
             folder = _safe_name(inventory_id)
             name = _unique_name(

@@ -14,6 +14,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -184,6 +185,24 @@ def test_files_that_belong_to_no_item_are_mentioned_because_they_are_not_in_the_
     text = _text(_follow(browser, _back_up(browser)))
 
     assert "Not in it: 1 file from the attachment folder that no item uses." in text
+
+
+def test_a_missing_file_is_named_with_the_command_that_lets_backups_go_on(
+    browser, store, backups, monkeypatch
+):
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    [photo] = AttachmentService(store).list("Q0001")
+    (store.path.parent / "attachments" / photo.stored_filename).unlink()
+
+    answer = _back_up(browser)
+
+    assert answer.status_code == 503
+    text = _text(answer)
+    assert f"No backup was made. Attachment {photo.attachment_id} of Q0001 is missing" in text
+    [command] = re.findall(r"python main\.py (inventory remove-attachment \S+ \S+) removes", text)
+    assert main.main(command.split()) == 0
+    assert _back_up(browser).status_code == 303
+    assert _names(backups) == [NAME]
 
 
 def test_a_backup_goes_to_the_configured_folder(browser, store, backups, monkeypatch, tmp_path):

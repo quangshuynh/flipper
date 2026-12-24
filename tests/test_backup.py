@@ -1,6 +1,8 @@
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
 import sqlite3
 import threading
@@ -427,10 +429,71 @@ def test_missing_referenced_attachment_fails_instead_of_claiming_completeness(
     victim = sorted(source.attachments.iterdir())[0]
     victim.unlink()
 
-    with pytest.raises(BackupError, match="missing from the attachment directory"):
+    with pytest.raises(BackupError, match="is missing: there is no file"):
         create_backup(source.database, tmp_path / "out", name="incomplete")
 
     assert list((tmp_path / "out").iterdir()) == []
+
+
+def suggested_command(message: str) -> list[str]:
+    """The arguments of the command that a refused backup or export proposes."""
+    [command] = re.findall(r"python main\.py (inventory remove-attachment \S+ \S+)", message)
+    return shlex.split(command)
+
+
+def test_a_missing_file_stops_backups_only_until_its_entry_is_removed(
+    source, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(source.database))
+    [photo] = AttachmentService(source.store).list("Q0002")
+    file = source.attachments / photo.stored_filename
+    file.unlink()
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+
+    message = str(refused.value)
+    assert f"attachment {photo.attachment_id} of Q0002 is missing" in message
+    assert str(file) in message
+    # A file name can hold a person's name, so messages use the attachment ID.
+    assert photo.original_filename not in message
+    assert cli.main(suggested_command(message)) == 0
+    result = create_backup(source.database, tmp_path / "out")
+    assert result.manifest["attachments"]["count"] == 1
+
+
+def test_a_removal_that_was_interrupted_does_not_stop_backups_for_good(
+    source, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(source.database))
+    [photo] = AttachmentService(source.store).list("Q0002")
+    file = source.attachments / photo.stored_filename
+    file.replace(source.attachments / f".{photo.attachment_id}.removing")
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+    assert cli.main(suggested_command(str(refused.value))) == 0
+
+    result = create_backup(source.database, tmp_path / "out")
+    assert result.manifest["attachments"]["count"] == 1
+    assert result.unreferenced_files == ()
+
+
+def test_many_missing_files_are_counted_instead_of_all_being_named(source, tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    for _copy in range(5):
+        AttachmentService(source.store).add("Q0001", tmp_path / "photo.jpg")
+    for file in source.attachments.iterdir():
+        file.unlink()
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+
+    message = str(refused.value)
+    assert message.count("is missing: there is no file") == 3
+    assert message.endswith("; and 4 more files are missing")
 
 
 def test_attachment_removal_in_flight_is_retried(source, tmp_path, monkeypatch):
@@ -453,11 +516,17 @@ def test_attachment_removal_in_flight_is_retried(source, tmp_path, monkeypatch):
 
 
 def test_attachment_size_disagreeing_with_metadata_is_refused(source, tmp_path):
-    victim = sorted(source.attachments.iterdir())[0]
+    [photo] = AttachmentService(source.store).list("Q0002")
+    victim = source.attachments / photo.stored_filename
     victim.write_bytes(victim.read_bytes()[:-1])
 
-    with pytest.raises(BackupError, match="refusing to back up inconsistent data"):
+    with pytest.raises(BackupError) as refused:
         create_backup(source.database, tmp_path / "out", name="mismatch")
+
+    message = str(refused.value)
+    assert f"attachment {photo.attachment_id} of Q0002 was altered: {victim} has" in message
+    assert f"has {len(JPEG) - 1} bytes instead of {len(JPEG)}" in message
+    assert suggested_command(message)[-2:] == ["Q0002", photo.attachment_id]
     assert list((tmp_path / "out").iterdir()) == []
 
 

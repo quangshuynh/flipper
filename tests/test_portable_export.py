@@ -603,6 +603,9 @@ def test_missing_and_altered_attachments_stop_the_export_before_it_writes(databa
     message = str(caught.value)
     assert f"attachment {photo[0]} of Q0001 is missing" in message
     assert f"attachment {receipt[0]} of Q0001 was altered" in message
+    for attachment_id, stored_filename in (photo, receipt):
+        assert str(database.parent / "attachments" / stored_filename) in message
+        assert f"python main.py inventory remove-attachment Q0001 {attachment_id} " in message
     # A file name can hold a person's name, so messages use the attachment ID.
     assert "Jane Doe" not in message
     assert not (tmp_path / "out").exists()

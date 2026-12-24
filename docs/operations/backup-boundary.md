@@ -118,7 +118,8 @@ The command resolves storage the same way as every other command (`--database`,
    them as it goes. Flipper writes an attachment file before committing its metadata and moves a
    file away before deleting its metadata. A referenced file that is missing therefore usually means
    a removal is in progress, so capture retries up to three times. A file that stays missing, or
-   whose size differs from its metadata, fails the backup.
+   whose size differs from its metadata, fails the backup. The message names the item, the file as
+   it is called in the attachment directory, and the command that removes its entry.
 4. Runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check` on the copy and computes the
    manifest.
 5. Assembles everything in a hidden `.<name>.*.partial` directory in the output directory, writes

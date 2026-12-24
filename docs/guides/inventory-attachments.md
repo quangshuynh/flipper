@@ -121,4 +121,5 @@ among them, so give it its category. The web pages show files but do not take or
 
 The files are stored in the `attachments` folder beside the database, under names that Flipper
 chooses. A [backup](../operations/backup-boundary.md) holds both together. Do not copy one without
-the other.
+the other. When a file is missing there, no backup can be made, because it would not be complete:
+copy the file back, or remove its entry with `remove-attachment`, which works without the file, too.
