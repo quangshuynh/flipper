@@ -126,4 +126,5 @@ value chosen yet".
 **More than it cost** compares the value with what the item cost you, before selling costs. Nobody
 has paid that difference yet. The [Pricing tab](pricing-and-fees.md) says what would be left after
 fees and shipping. When the item is sold, Flipper compares what the buyer paid with the last value
-that you had entered before the sale.
+that you had entered before the sale for the condition it was sold in, unless there is an [estimate
+from its purchase](historical-insights.md#how-good-your-estimates-were).

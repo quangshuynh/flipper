@@ -17,7 +17,7 @@ from sales.corrections import ReturnFacts, SaleCorrections
 from tests.test_buying_plan import FORM, PROSPECT
 from tests.test_item_pages import _text
 from tests.test_portfolio import add, sell
-from tests.test_research_library import sold
+from tests.test_research_library import describe, sold
 from tests.test_valuations import _valuation
 from tests.web_client import local_client
 from web.app import app
@@ -225,6 +225,68 @@ def test_a_returned_item_is_compared_with_its_next_sale(store):
     assert row.comparison.resale_error == Decimal("-10")
 
 
+# In what condition it was
+
+
+def test_what_was_planned_for_a_working_one_says_nothing_about_a_broken_one(store):
+    item = _bought(store, "340", condition="used_tested")
+    describe(store, "used_tested")
+    _note(store, item, "330", "2026-11-01")
+    describe(store, "for_parts")
+    sell(store, item, "2026-12-01", 9200)
+    report = valuation_accuracy_report(store)
+    assert (report.rows, report.comparable_count) == ((), 0)
+
+    _note(store, item, "95", "2026-11-20")
+    row = _only(store)
+    assert (row.estimate.source, row.estimate.amount) == (EstimateSource.RESEARCH, Decimal("95"))
+    assert row.comparison.resale_error == Decimal("-3")
+
+
+def test_the_last_value_for_the_condition_it_was_sold_in_counts(store):
+    item = add(store, "RTX 4080", "500")
+    describe(store, "used_tested")
+    _note(store, item, "700", "2026-11-01")
+    describe(store, "for_parts")
+    _note(store, item, "150", "2026-11-20")
+    describe(store, "used_tested")  # it only needed a new fan
+    sell(store, item, "2026-12-01", 68000)
+    assert _only(store).estimate.amount == Decimal("700")
+
+
+@pytest.mark.parametrize(
+    ("bought_as", "sold_as", "counts"),
+    [
+        ("used_tested", "used_tested", True),
+        # Such things are bought to be tested or repaired, and the plan is about what follows.
+        ("used_untested", "used_tested", True),
+        ("for_parts", "used_tested", True),
+        ("for_parts", "for_parts", True),
+        ("new", "open_box", False),
+        ("used_tested", "used_untested", False),
+        ("used_untested", "for_parts", False),
+        # While nobody said what it was, only a broken one is certainly another one.
+        ("unknown", "used_untested", True),
+        ("unknown", "for_parts", False),
+        ("used_tested", "", True),
+    ],
+)
+def test_a_plan_counts_unless_the_item_got_worse(store, bought_as, sold_as, counts):
+    item = _bought(store, "735", condition=bought_as)
+    describe(store, sold_as)
+    sell(store, item, "2026-12-01", 71000)
+    assert len(valuation_accuracy_report(store).rows) == counts
+
+
+def test_an_analysis_is_about_a_working_one(store):
+    item = add(store, "PC", "400")
+    _valuation(store, item)
+    describe(store, "for_parts")
+    _note(store, item, "60", "2026-11-20")
+    sell(store, item, "2026-12-01", 5500)
+    assert _only(store).estimate.source is EstimateSource.RESEARCH
+
+
 # The pages
 
 
@@ -294,7 +356,7 @@ def test_insights_lists_every_estimate_with_its_sale(browser, store):
 def test_insights_says_how_to_get_an_estimate(browser, store):
     sell(store, add(store, "RTX 4080", "500"), "2026-11-21", 68000)
     page = _text(browser.get("/insights"))
-    assert "No sold item had an estimate from before its sale yet." in page
+    assert "No sold item had an estimate from before its sale yet that was for the same" in page
     assert "Note what an item is worth on its Research tab before you sell it" in page
 
 

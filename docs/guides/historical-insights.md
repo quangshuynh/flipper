@@ -68,6 +68,11 @@ An estimate from the day of the sale still counts. One that was made after the s
 already, so it does not, whichever of the three it is. For a value, the moment you entered it
 decides, whatever day it carries.
 
+An estimate for another condition than the one you sold it in is passed over, and the next one
+counts. What a working graphics card should bring says nothing about one that you sold for parts.
+What you expected of an untested or a broken one still counts when you sold it tested or repaired,
+because that is what you bought it for.
+
 Only an estimate in the currency of the sale can be compared, because nothing is ever converted. A
 sale that came back is left out. Open the list below the numbers to see every sale beside its
 estimate and where that came from. The page of a sale shows the same comparison.

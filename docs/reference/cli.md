@@ -326,8 +326,10 @@ year once there is more than one. `--from` and `--to` limit `reports sales` to t
 days, `reports summary` to the sales and to what was written off then, and `reports inventory` to
 the items that you bought then. `reports valuation` compares what you expected an item to sell for
 with what its buyer paid, and says where each estimate came from: from the purchase, or else the
-last value you noted before the sale. `reports check` recalculates the books and exits with status 1
-when records contradict each other. It corrects nothing.
+last value you noted before the sale. One for [another
+condition](../guides/historical-insights.md#how-good-your-estimates-were) than the one sold does not
+count. `reports check` recalculates the books and exits with status 1 when records contradict each
+other. It corrects nothing.
 
 ### Taking your records elsewhere
 

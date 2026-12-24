@@ -361,7 +361,9 @@ def _valuation(store: InventoryStore, args: argparse.Namespace) -> None:
     report = valuation_accuracy_report(store)
     print("Valuation Accuracy Report")
     if not report.rows:
-        print("No sold item had an estimate from before its sale yet.")
+        print_wrapped(
+            "No sold item had an estimate from before its sale yet that was for the same condition."
+        )
     for row in report.rows:
         estimate, compared = row.estimate, row.comparison
         expected = f"estimated resale: {dollars(estimate.amount, estimate.currency)}"

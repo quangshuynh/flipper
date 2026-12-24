@@ -4,7 +4,7 @@ An item can be estimated more than once before it is sold. What was expected whe
 counts first, because that is what the money was spent on: the analysis saved with the purchase,
 or the plan of the possible purchase that the item was. Without either, the last value noted on its
 Research tab counts. None of them counts when it was made after the sale, because then it knew the
-answer already.
+answer already, or when it was made for another condition than the one the item was sold in.
 """
 
 from __future__ import annotations
@@ -16,12 +16,15 @@ from decimal import Decimal
 from enum import StrEnum
 from statistics import median
 
+from inventory.details import CONDITIONS, ItemDetailsRepository
 from inventory.store import InventoryRecord, InventoryStore, SaleRecord
 from reports.service import ProfitState, SaleReportRow, load_sales_report, utc_date
 from research.buying_plan import BuyingPlans
 from research.prospects import BOUGHT
 from research.values import ItemValues, ValueRecord
 from valuations import ValuationComparison, compare_valuation_to_sale
+
+_RANKS = {condition: rank for rank, condition in enumerate(CONDITIONS)}  # the best one is first
 
 
 class EstimateSource(StrEnum):
@@ -40,6 +43,7 @@ class SaleEstimate:
     made_on: date
     label: str
     gross_profit: Decimal | None = None  # only an analysis expects one, before selling costs
+    bought_as: str | None = None  # the condition that a possible purchase was found in
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,7 @@ def compare_with_estimates(
     estimate from its purchase, because a noted value can still change until the sale.
     """
     analyses, plans, values = _analyses(store), _plans(store), ItemValues(store).by_item()
+    details = ItemDetailsRepository(store).by_item()
     sold = {row.sale.inventory_id: row for row in sales}
     rows = []
     for item in items:
@@ -78,7 +83,12 @@ def compare_with_estimates(
         known = [found[number] for found in (analyses, plans) if number in found]
         if sale is not None:
             sold_on = utc_date(sale.sale.sold_at)
-            known = [estimate for estimate in known if estimate.made_on <= sold_on]
+            sold_as = details[item.internal_id].condition if item.internal_id in details else None
+            known = [
+                estimate
+                for estimate in known
+                if estimate.made_on <= sold_on and not _got_worse(estimate.bought_as, sold_as)
+            ]
             known += _noted_before(sale.sale, values.get(item.internal_id, ()))
         if known:
             rows.append(_row(item, known, sale))
@@ -108,14 +118,27 @@ def _plans(store: InventoryStore) -> dict[str, SaleEstimate]:
             plan.currency,
             utc_date(plan.prospect.decided_at),
             "When you bought it",
+            bought_as=plan.prospect.fields["condition"],
         )
         for plan in BuyingPlans(store).list(status=BOUGHT)
         if plan.expected_cents is not None
     }
 
 
+def _got_worse(bought_as: str | None, sold_as: str | None) -> bool:
+    """Whether an item was sold in a worse condition than the one it was bought in.
+
+    What was expected of an untested or a broken one still counts once it was tested or repaired,
+    because that is what it was bought for. While nobody said what condition it was in, only a
+    broken one is certainly worse.
+    """
+    return _RANKS.get(sold_as, 0) > _RANKS.get(bought_as, _RANKS["used_untested"])
+
+
 def _noted_before(sale: SaleRecord, values: Iterable[ValueRecord]) -> list[SaleEstimate]:
-    last = next((value for value in values if _was_entered_before(sale, value)), None)
+    """The last value for the condition that the item was sold in."""
+    fitting = (value for value in values if not value.is_outdated)
+    last = next((value for value in fitting if _was_entered_before(sale, value)), None)
     if last is None:
         return []
     amount = _dollars(last.value_cents)
