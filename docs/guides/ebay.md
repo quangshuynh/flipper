@@ -17,9 +17,12 @@ run:
 python main.py ebay connect
 ```
 
-**Settings** shows whether you are connected. `python main.py ebay disconnect` removes the
-authorization from your computer. When eBay refuses a request because a permission is missing,
-connect again.
+**Settings** shows whether you are connected, and what is still missing if you are not. To remove
+the authorization from your computer, run `python main.py ebay disconnect`.
+
+When a page about eBay has nothing to show, it says why. If eBay no longer accepts the permission,
+connect again with the same command. If eBay did not answer, try again a little later. Your own
+records are there in either case.
 
 The token that eBay hands out is kept in the credential store of your operating system, or on a
 server in a [file that only its owner can
@@ -32,28 +35,30 @@ Put the Q-number of the item into the **custom label (SKU)** of the listing, exa
 writes it, such as `Q0001`. That is the only thing Flipper goes by. It never compares titles or
 prices.
 
-Open **eBay** to see your active listings beside your inventory:
+Open **eBay** to see your active listings beside your inventory. `python main.py ebay listings`
+shows the same with short codes:
 
-| Result | What it means | What to do |
-| --- | --- | --- |
-| Matched | The label names an item, and nothing speaks against it | Nothing |
-| Missing SKU | The listing has no custom label | Add the Q-number on eBay |
-| Invalid SKU | The label is not a Q-number | Correct it on eBay |
-| Missing local | The label is a Q-number that Flipper does not have | Import the item, or correct the label |
-| Conflict | The label and your records disagree | Read the reason beside it |
+| Beside the listing | Code | What it means | What to do |
+| --- | --- | --- | --- |
+| Linked to Q0001 | `MATCHED` | The label names an item, and Flipper knows the listing | Nothing |
+| Can be linked to Q0001 | `MATCHED` | The label names an item | **Link** |
+| Not in Flipper | `MISSING_LOCAL` | You have no item with this Q-number | Add it, or correct the label |
+| No label | `MISSING_SKU` | The listing has no custom label | Enter the Q-number on eBay |
+| Unknown label | `INVALID_SKU` | The label is not a Q-number | Correct it on eBay |
+| Conflict | `CONFLICT` | The label and your records disagree | Read the reason beside it |
 
 A conflict always says what disagrees, for example that the item is sold in Flipper although the
 listing is still active, that two listings have the same label, or that the item is linked to
 another listing. It also says where to correct it.
 
-**Synchronize safe local state** stores the link to the listing with every matched item and marks
-the item as listed. It does not add an entry under [Listings](listings-and-offers.md), so note the
-price there if you want Flipper to follow it. A listing that is gone changes nothing in Flipper,
-because Flipper cannot know why it is gone.
+**Link** stores the listing with every item that can be linked, and marks the item as listed. It
+does not add an entry under [Listings](listings-and-offers.md), so note the price there if you want
+Flipper to follow it. A listing that is gone changes nothing in Flipper, because Flipper cannot know
+why it is gone.
 
-When you import a missing item, Flipper asks where, when, and for how much you bought it. Leave
-blank what you do not know, and enter 0 only for something that was free. The asking price on eBay
-is never taken for what you paid.
+When you add a missing item, Flipper asks where, when, and for how much you bought it. Leave blank
+what you do not know, and enter 0 only for something that was free. The asking price on eBay is
+never taken for what you paid.
 
 ## Orders and Finances
 
@@ -63,14 +68,20 @@ years back.
 
 An order can be imported when all of this is true:
 
-- Its custom label is exactly the Q-number of one item, and that item is in stock.
+- Its custom label is exactly the Q-number of one item, which is in stock and linked to eBay. If you
+  did not link it while the listing was active, open **Edit** on the page of the item and enter
+  `eBay` and the Q-number as the SKU under **Link to an eBay listing**.
 - One unit was sold, and the item has the quantity 1.
 - eBay names the price, and the shipping the buyer paid clearly belongs to this one item. When
   several items were bought together and shipping was charged, Flipper does not split it.
 
-**Import matched sale** then records the sale and marks the item as sold. Until you choose it,
-nothing changes. Importing the same order again does nothing, and if eBay reports other amounts than
-before, Flipper reports a conflict instead of changing your records.
+**Import this sale** then records the sale and marks the item as sold. Until you choose it, nothing
+changes. Where the button is missing, the page says what stands in the way and where to go on: link
+the item first, or enter the sale yourself. A canceled order is no sale, so it cannot be imported on
+this page.
+
+An order that you imported leads to its sale. Importing it again does nothing, and if eBay reports
+other amounts than before, Flipper reports a conflict instead of changing your records.
 
 What you earned from an order is the price plus the shipping the buyer paid. Sales tax that eBay
 collected is shown, but it is never income and never a cost. Flipper does not work out missing

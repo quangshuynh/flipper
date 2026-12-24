@@ -6,7 +6,7 @@ import mimetypes
 import re
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
@@ -41,7 +41,6 @@ from deals.scoring import present_deal_score, present_frozen_deal_score
 from ebay.compliance import app
 from ebay.discovery import DiscoveryConfig, EbayDiscoveryClient, EbayDiscoveryError
 from ebay.active_listings import ActiveListingsApiError, ActiveListingsClient
-from ebay.listing_reconciliation import summarize as summarize_listings
 from ebay.listing_workflow import import_listing, reconcile_listings, sync_listings
 from ebay.fulfillment import FulfillmentApiError, FulfillmentClient
 from ebay.reconciliation import reconcile_ebay_orders
@@ -60,7 +59,7 @@ from research.evidence import Comparables
 from research.links import search_links
 from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
-from web import security as web_security
+from web import ebay_account, security as web_security
 from web.context import (
     ROOT,
     STATIC,
@@ -79,6 +78,7 @@ from web.deal_comparison import (
     from_plan,
     side_by_side,
 )
+from web.item_page import explain
 from web.passwords import verify_password
 from web.possible_purchases import possible_purchases
 from web.saved_research import comparisons, saved_research
@@ -127,6 +127,9 @@ for pages in (
 ):
     app.include_router(pages.router)
 research_store = EphemeralResearchStore()
+# What can keep the owner's own eBay data away: the connection, or the service behind each page.
+_NO_LISTINGS = (SellerOAuthError, ActiveListingsApiError)
+_NO_ORDERS = (SellerOAuthError, FulfillmentApiError)
 RESEARCH_COOKIE = "flipper_research"
 
 
@@ -180,15 +183,6 @@ def _taxonomy(client) -> tuple[dict[str, tuple[str, ...]], str]:
         return client.category_ancestry(), client.config.marketplace_id
     except (AttributeError, EbayDiscoveryError):
         return {}, getattr(getattr(client, "config", None), "marketplace_id", "EBAY_US")
-
-
-def _safe_ebay_error(exc: Exception) -> str:
-    if isinstance(exc, SellerOAuthError):
-        return (
-            "eBay authorization is unavailable or no longer has the required scope. "
-            "Reconnect with the supported CLI connection workflow, then try again."
-        )
-    return "eBay listings are temporarily unavailable. No local inventory was changed."
 
 
 def _safe_discovery_error(exc: Exception) -> str:
@@ -767,170 +761,148 @@ def settings_page(request: Request):
         request,
         "settings.html",
         section="settings",
-        title="Integrations / Settings",
-        ebay=SellerOAuthConfig.connection_status_from_environment(),
+        title="Settings",
+        ebay=(status := SellerOAuthConfig.connection_status_from_environment()),
+        obstacle=ebay_account.connection_needs(status),
     )
 
 
 @app.get("/ebay/listings", response_class=HTMLResponse)
 def ebay_listings_page(request: Request, message: str = "", error_message: str = ""):
-    """Isolate the optional live eBay call from every other dashboard page."""
+    """Show the owner's active listings beside the inventory. Nothing else needs this call."""
+    return _ebay_listings_page(request, message=message, error_message=error_message)
+
+
+def _ebay_listings_page(
+    request: Request,
+    *,
+    entered: Mapping[str, str] | None = None,
+    status_code: int = 200,
+    **context,
+):
+    page = {"section": "ebay", "title": "eBay listings", "entered": entered or {}, **context}
     try:
-        results = _live_listing_results(_store())
-    except (SellerOAuthError, ActiveListingsApiError) as exc:
+        rows = ebay_account.listing_rows(_live_listing_results(_store()))
+    except _NO_LISTINGS as exc:
+        stop = ebay_account.obstacle(exc)
         return _render(
-            request,
-            "ebay_listings.html",
-            section="ebay",
-            title="eBay Listings",
-            results=(),
-            summary=None,
-            error=_safe_ebay_error(exc),
-            status_code=503,
+            request, "ebay_listings.html", obstacle=stop, status_code=stop.status_code, **page
         )
     return _render(
         request,
         "ebay_listings.html",
-        section="ebay",
-        title="eBay Listings",
-        results=results,
-        summary=summarize_listings(results),
-        error=None,
-        message=message,
-        error_message=error_message,
+        obstacle=None,
+        rows=rows,
+        to_link=sum(row.can_link for row in rows),
+        status_code=status_code,
+        **page,
     )
 
 
 @app.get("/ebay/orders", response_class=HTMLResponse)
 def ebay_orders_page(request: Request, message: str = "", error_message: str = ""):
-    """Review transient recent order lines before an explicit local sale import."""
+    """Show recent orders beside the books. Only the owner's click turns one into a sale."""
+    page = {
+        "section": "ebay",
+        "title": "Import sales from eBay",
+        "message": message,
+        "error_message": error_message,
+    }
+    store = _store()
     try:
-        rows = _live_order_review(_store())
-    except (SellerOAuthError, FulfillmentApiError) as exc:
+        reviewed = _live_order_review(store)
+    except _NO_ORDERS as exc:
+        stop = ebay_account.obstacle(exc)
         return _render(
-            request,
-            "ebay_orders.html",
-            section="ebay",
-            title="eBay Sales",
-            rows=(),
-            error=_safe_ebay_error(exc),
-            status_code=503,
+            request, "ebay_orders.html", obstacle=stop, status_code=stop.status_code, **page
         )
-    return _render(
-        request,
-        "ebay_orders.html",
-        section="ebay",
-        title="eBay Sales",
-        rows=rows,
-        error=None,
-        message=message,
-        error_message=error_message,
-    )
+    rows = ebay_account.order_rows(reviewed, store.list(), store.list_sales(include_voided=True))
+    return _render(request, "ebay_orders.html", obstacle=None, rows=rows, **page)
 
 
 @app.post("/ebay/orders/import")
 async def ebay_order_import(request: Request):
-    """Re-fetch and explicitly import one selected external order line."""
+    """Ask eBay again for the one chosen order line, and record it as a sale."""
     fields = await _post_fields(request)
-    order_id = fields.get("order_id", "")
-    line_item_id = fields.get("line_item_id", "")
-    if not order_id or not line_item_id:
-        return _redirect("/ebay/orders", error_message="Order and line identity are required.")
+    chosen = (fields.get("order_id", ""), fields.get("line_item_id", ""))
     store = _store()
     try:
-        rows = _live_order_review(store)
-    except (SellerOAuthError, FulfillmentApiError) as exc:
-        return _redirect("/ebay/orders", error_message=_safe_ebay_error(exc))
+        reviewed = _live_order_review(store) if all(chosen) else []
+    except _NO_ORDERS as exc:
+        return _redirect("/ebay/orders", error_message=ebay_account.nothing_changed(exc))
     selected = [
-        row
-        for row in rows
-        if row["order"].order_id == order_id and row["match"].line_item.line_item_id == line_item_id
+        review
+        for review in reviewed
+        if (review["order"].order_id, review["match"].line_item.line_item_id) == chosen
     ]
     if len(selected) != 1:
         return _redirect(
             "/ebay/orders",
-            error_message="The selected eBay order line is no longer available for review.",
+            error_message="eBay no longer lists this order. Nothing was imported.",
         )
     order = selected[0]["order"]
-    line = selected[0]["match"].line_item
-    selected_order = replace(
+    order = replace(
         order,
-        line_items=(line,),
+        line_items=(selected[0]["match"].line_item,),
         source_line_count=order.source_line_count or len(order.line_items),
     )
+    known = {sale.sale_id for sale in store.list_sales()}
     try:
-        result = import_ebay_sales([selected_order], store)[0]
+        result = import_ebay_sales([order], store)[0]
     except InventoryValidationError as exc:
-        return _redirect("/ebay/orders", error_message=str(exc))
-    if result.status in {SaleImportStatus.IMPORTED, SaleImportStatus.ALREADY_IMPORTED}:
-        assert result.sale is not None
-        message = (
-            "eBay sale imported. Review fees, shipping, refunds, and adjustments."
-            if result.status is SaleImportStatus.IMPORTED
-            else "This eBay sale was already imported; no duplicate was created."
-        )
-        return _redirect(f"/sales/{result.sale.sale_id}", message=message)
-    detail = f": {result.detail}" if result.detail else ""
-    return _redirect(
-        "/ebay/orders",
-        error_message=(f"Sale was not imported ({result.status.value.replace('_', ' ')}){detail}."),
-    )
+        return _redirect("/ebay/orders", error_message=explain(exc))
+    if result.sale is None:
+        return _redirect("/ebay/orders", error_message=ebay_account.why_not_imported(result))
+    sale_id = result.sale.sale_id
+    if result.status is SaleImportStatus.ALREADY_IMPORTED:
+        message = f"{sale_id} was already imported. Nothing was changed."
+    elif sale_id in known:
+        message = f"{sale_id} now shows price, shipping, and tax apart."
+    else:
+        message = f"Sale {sale_id} imported. Now enter what selling cost you."
+    return _redirect(f"/sales/{sale_id}#content", message=message)
 
 
 @app.post("/ebay/listings/sync")
 async def ebay_listings_sync(request: Request):
+    """Link every item whose Q-number is the custom label of an active listing."""
     await _post_fields(request)
     store = _store()
     try:
         summary = sync_listings(store, _live_listing_results(store))
-    except (SellerOAuthError, ActiveListingsApiError) as exc:
-        return _render(
-            request,
-            "ebay_listings.html",
-            section="ebay",
-            title="eBay Listings",
-            results=(),
-            summary=None,
-            error=_safe_ebay_error(exc),
-            status_code=503,
-        )
+    except _NO_LISTINGS as exc:
+        return _redirect("/ebay/listings", error_message=ebay_account.nothing_changed(exc))
     except InventoryValidationError as exc:
-        return _redirect("/ebay/listings", error_message=str(exc))
-    message = (
-        f"{summary.checked} listings checked; {summary.already_synchronized} already "
-        f"synchronized; {summary.updated} local inventory items updated; "
-        f"{summary.conflicts} conflicts. eBay was not modified."
-    )
-    return _redirect("/ebay/listings", message=message)
+        return _redirect("/ebay/listings", error_message=explain(exc))
+    return _redirect("/ebay/listings", message=ebay_account.what_was_linked(summary))
 
 
 @app.post("/ebay/listings/import")
 async def ebay_listing_import(request: Request):
+    """Add the item of a listing whose Q-number the inventory does not have."""
     fields = await _post_fields(request)
-    required = {
-        "item_id": "listing identity",
-        "sku": "Q-number",
-    }
-    missing = [label for name, label in required.items() if not fields.get(name)]
-    if missing:
-        return _redirect("/ebay/listings", error_message=f"Required: {', '.join(missing)}.")
     store = _store()
     try:
-        results = _live_listing_results(store)
         record, created = import_listing(
             store,
-            results,
-            item_id=fields["item_id"],
-            sku=fields["sku"],
+            _live_listing_results(store),
+            item_id=fields.get("item_id", ""),
+            sku=fields.get("sku", ""),
             source=fields.get("source"),
             acquired_at=fields.get("acquired_at"),
             acquisition_cost=fields.get("acquisition_cost"),
         )
-    except (SellerOAuthError, ActiveListingsApiError) as exc:
-        return _redirect("/ebay/listings", error_message=_safe_ebay_error(exc))
+    except _NO_LISTINGS as exc:
+        return _redirect("/ebay/listings", error_message=ebay_account.nothing_changed(exc))
     except (InventoryValidationError, ValueError) as exc:
-        return _redirect("/ebay/listings", error_message=str(exc))
+        return _ebay_listings_page(
+            request, entered=fields, error_message=explain(exc), status_code=400
+        )
     return _redirect(
-        f"/inventory/{record.inventory_id}",
-        message=("Imported from eBay." if created else "Already imported; no duplicate created."),
+        f"/inventory/{record.inventory_id}#content",
+        message=(
+            f"{record.inventory_id} is in your inventory now, and it is marked as listed."
+            if created
+            else f"{record.inventory_id} was in your inventory already. Nothing was changed."
+        ),
     )

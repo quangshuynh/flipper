@@ -1,0 +1,10 @@
+{# Why eBay has nothing to show, and what helps. The page passes an obstacle. #}
+{% macro steps(missing) %}<ol class="steps">
+{% if missing %}<li>Get keys from eBay's developer program and enter them in <code>.env</code> (or in the settings of your host): {% for name in missing %}{{ ' and ' if loop.last and not loop.first else (', ' if not loop.first) }}<code>{{ name }}</code>{% endfor %}. The guide in <code>docs/guides/ebay.md</code> explains them.</li>
+{% endif %}<li>Run this command in the Flipper folder of the computer that runs Flipper. eBay then asks you to agree. Flipper never sees your eBay password.<pre><code>python main.py ebay connect</code></pre></li>
+<li>{{ 'Start Flipper again, so that it reads the keys.' if missing else 'Open this page again.' }}</li>
+</ol>{% endmacro %}
+
+{% macro explain(obstacle, page='') %}<h2>{{ obstacle.title }}</h2>
+<p>{{ obstacle.text }}</p>
+{% if obstacle.connects %}{{ steps(obstacle.missing) }}{% elif page %}<a class="button" href="{{ page }}">Try again</a>{% endif %}{% endmacro %}

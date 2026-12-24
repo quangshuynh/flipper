@@ -156,12 +156,14 @@ def test_the_ebay_pages_say_why_nothing_was_stored(browser, full_demo, monkeypat
     before = full_demo.list()
     for path, fields in (
         ("/ebay/listings/sync", {"confirm": "1"}),
-        ("/ebay/listings/import", {"item_id": "7", "sku": "Q0007"}),
         ("/ebay/orders/import", {"order_id": "order-1", "line_item_id": "line-1"}),
     ):
         answer = browser.post(path, data=fields, follow_redirects=False)
         assert answer.status_code == 303, path
         assert "error_message=This+is+a+demo+with+example+records" in answer.headers["location"]
+    refused = browser.post("/ebay/listings/import", data={"item_id": "7", "sku": "Q0007"})
+    assert refused.status_code == 400  # the form comes back with what was typed
+    assert "This is a demo with example records" in refused.text
     assert full_demo.list() == before and full_demo.list_sales() == []
 
 

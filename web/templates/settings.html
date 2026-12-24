@@ -1,12 +1,11 @@
-{% extends "base.html" %}{% block content %}
-<section class="panel"><h2>Your data</h2><p>Back up your records, download them in open formats, or check that your books add up.</p><a class="button secondary" href="/settings/data">Open your data</a></section>
-<section class="panel"><h2>Selling fees</h2><p>What each marketplace takes from a sale. Flipper uses these fees to estimate what a price would leave you and what to pay at most.</p><a class="button secondary" href="/settings/fees">Open selling fees</a></section>
-<section class="panel"><h2>eBay seller integration</h2><dl class="detail-list">
-<div><dt>Environment</dt><dd>{{ ebay.environment|title }}</dd></div>
-<div><dt>Configuration</dt><dd>{{ 'Complete' if ebay.configured else 'Incomplete — missing seller client configuration' }}</dd></div>
-<div><dt>Local authorization</dt><dd>{% if ebay.connected is sameas true %}Connected{% elif ebay.connected is sameas false %}Disconnected / reconnect required{% else %}Authorization unavailable{% endif %}</dd></div>
-<div><dt>Access</dt><dd>Read-only active listings, Fulfillment orders, and Finances transactions</dd></div></dl>
-<div class="callout"><h3>Connection actions</h3><p>OAuth remains in the secure CLI flow so authorization state, codes, and refresh tokens never enter browser pages. If listing authorization or scope is rejected, reconnect here:</p><pre><code>python main.py ebay connect
-python main.py ebay disconnect</code></pre></div></section>
-<section class="panel prose"><h2>Privacy and storage</h2><p>Flipper reads the local SQLite inventory as authoritative. Settings performs no live listing request. This page exposes only environment/configuration booleans and never renders client secrets, OAuth tokens, auth codes, deletion tokens, credential-store values, buyer data, addresses, payment details, or raw marketplace payloads.</p></section>
+{% extends "base.html" %}
+{% import "partials/ebay_connection.html" as c %}
+{% block content %}
+<section class="panel narrow"><h2>Your data</h2><p>Back up your records, download them in open formats, or check that your books add up.</p><a class="button secondary" href="/settings/data">Open your data</a></section>
+<section class="panel narrow"><h2>Selling fees</h2><p>What each marketplace takes from a sale. Flipper uses these fees to estimate what a price would leave you and what to pay at most.</p><a class="button secondary" href="/settings/fees">Open selling fees</a></section>
+<section class="panel narrow">{% if obstacle %}{{ c.explain(obstacle) }}{% else %}<h2>Connected to eBay</h2>
+<p>Flipper can read your <a href="/ebay/listings">active listings</a>, your <a href="/ebay/orders">orders</a>, and what eBay charged you. It cannot change anything there.</p>
+<p>To end the connection, run this command in the Flipper folder:</p><pre><code>python main.py ebay disconnect</code></pre>{% endif %}
+{% if ebay.environment == 'sandbox' %}<p class="muted">Flipper is set to eBay's sandbox, which holds test data only.</p>{% endif %}</section>
+<section class="panel narrow"><h2>Privacy</h2><p>Everything you record stays on the computer that runs Flipper. It asks eBay only when you open a page that shows something from eBay, and this page is not one of them. No page shows a key, a token, or a password.</p></section>
 {% endblock %}

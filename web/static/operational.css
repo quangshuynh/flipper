@@ -349,6 +349,18 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .changes dt{color:var(--muted)}.changes dt::after{content:":"}
 .changes dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .changes del{color:var(--muted)}.changes ins{font-weight:700;text-decoration:none}
+/* What eBay reports about the owner's account, beside what Flipper knows. In these cells a link
+   stands in a sentence, so it has to look like one. */
+.table-wrap .online{min-width:0}
+.online tbody th{font-size:.95rem;overflow-wrap:anywhere}
+.online thead th{white-space:nowrap}.online thead th:first-child{width:38%}
+.online td p{margin:0}.online td .badge{margin-bottom:.35rem}
+.online td a{color:var(--link);text-decoration:underline}
+.online td form:not(.stacked-form){margin-top:.6rem}
+.online summary{font-weight:650}
+.steps{display:grid;gap:1rem;max-width:74ch;margin:1rem 0 0;padding-left:1.4rem}
+.steps li::marker{font-weight:800}
+.steps pre{margin:.6rem 0 0}.panel pre:last-child{margin-bottom:0}
 /* On a phone each row of a long list becomes a block of its own, so that nothing hides sideways */
 .panel.table-wrap{padding:0}
 @media(max-width:820px){.figures a{flex-basis:40%}}

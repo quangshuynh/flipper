@@ -192,7 +192,7 @@ def test_live_ebay_listings_page_is_isolated_and_renders_state(monkeypatch, tmp_
 
     assert response.status_code == 200
     assert "Recorder" in response.text
-    assert "MATCHED" in response.text
+    assert 'Can be linked to <a href="/inventory/Q0001">Q0001</a>' in response.text
     assert "buyer" not in response.text.lower()
 
 
@@ -209,9 +209,9 @@ def test_ebay_sales_review_discovers_exact_match_without_mutating_local_state(
         marketplace_sku="Q0001",
     )
     store.transition_status(item.inventory_id, "listed")
+    together = [_order_line(), _order_line("line-2", None), _order_line("line-3", "Q9999")]
     _mock_live_orders(
-        monkeypatch,
-        [_ebay_order(_order_line(), _order_line("line-2", None), _order_line("line-3", "Q9999"))],
+        monkeypatch, [_ebay_order(*together), _ebay_order(_order_line(), order_id="order-2")]
     )
 
     response = client.get("/ebay/orders")
@@ -219,12 +219,11 @@ def test_ebay_sales_review_discovers_exact_match_without_mutating_local_state(
     assert response.status_code == 200
     assert "Olympus recorder" in response.text
     assert "USD 75.00" in response.text
-    assert "Unknown for this line" in response.text
-    assert "USD 3.98" in response.text
-    assert "matched" in response.text
-    assert "missing sku" in response.text
-    assert "unmatched" in response.text
-    assert response.text.count("Import matched sale") == 1
+    assert "The buyer paid USD 8.07 to ship all 3 items together." in response.text
+    assert "USD 3.98 sales tax" in response.text
+    assert "It had no custom label" in response.text
+    assert "No item has the label Q9999." in response.text
+    assert response.text.count(">Import this sale</button>") == 1
     assert store.get("Q0001").status == "listed"
     assert store.list_sales() == []
 
@@ -289,7 +288,7 @@ def test_ebay_order_failure_and_stale_selection_leave_authoritative_state_unchan
     )
 
     assert stale.status_code == 303
-    assert "no+longer+available" in stale.headers["location"]
+    assert "Nothing+was+imported" in stale.headers["location"]
     assert store.get("Q0001").status == "listed"
     assert store.list_sales() == []
 
@@ -304,7 +303,7 @@ def test_ebay_order_failure_and_stale_selection_leave_authoritative_state_unchan
         follow_redirects=False,
     )
     assert failed.status_code == 303
-    assert "temporarily+unavailable" in failed.headers["location"]
+    assert "eBay+did+not+answer.+Nothing+was+changed." in failed.headers["location"]
     assert "secret" not in failed.headers["location"]
     assert store.get("Q0001").status == "listed"
     assert store.list_sales() == []
@@ -715,9 +714,8 @@ def test_settings_exposes_status_but_never_secrets(monkeypatch, tmp_path):
     response = client.get("/settings")
 
     assert response.status_code == 200
-    assert "Production" in response.text
-    assert "Connected" in response.text
-    assert "Complete" in response.text
+    assert "Connected to eBay" in response.text
+    assert "sandbox" not in response.text
     for value in (*secrets.values(), "refresh-token-secret-value"):
         assert value not in response.text
 
@@ -732,9 +730,10 @@ def test_settings_displays_sandbox_and_disconnected(monkeypatch, tmp_path):
 
     response = client.get("/settings")
 
-    assert "Sandbox" in response.text
-    assert "Complete" in response.text
-    assert "Disconnected" in response.text
+    assert "Flipper is set to eBay's sandbox" in response.text
+    assert "eBay is not connected" in response.text
+    assert "python main.py ebay connect" in response.text
+    assert "EBAY_SELLER" not in response.text  # nothing is missing
 
 
 def test_settings_handles_incomplete_configuration(monkeypatch, tmp_path):
@@ -746,8 +745,9 @@ def test_settings_handles_incomplete_configuration(monkeypatch, tmp_path):
 
     response = client.get("/settings")
 
-    assert "Production" in response.text
-    assert "Incomplete — missing seller client configuration" in response.text
+    assert "eBay is not connected" in response.text
+    assert "<code>EBAY_SELLER_RUNAME</code>" in response.text
+    assert "EBAY_SELLER_CLIENT_ID" not in response.text  # it is there already
     assert "secret-not-rendered" not in response.text
 
 
@@ -765,7 +765,7 @@ def test_settings_handles_credential_store_failure(monkeypatch, tmp_path):
 
     response = client.get("/settings")
 
-    assert "Authorization unavailable" in response.text
+    assert "Flipper cannot read the connection to eBay" in response.text
     assert "synthetic secret error" not in response.text
 
 
@@ -874,12 +874,12 @@ def test_listing_get_is_read_only_and_renders_all_attention_states(monkeypatch, 
 
     assert response.status_code == 200
     assert store.get(local.inventory_id).status == "acquired"
-    assert "Linked to Q0001" in response.text
-    assert "Import into Flipper" in response.text
-    assert "no Flipper Q-number SKU" in response.text
-    assert "not a canonical Flipper Q-number" in response.text
+    assert 'Can be linked to <a href="/inventory/Q0001">Q0001</a>' in response.text
+    assert "Add Q0007 to your inventory" in response.text
+    assert "It has no custom label." in response.text
+    assert "“bad” is not a Q-number" in response.text
     assert "Q0002 is sold in Flipper, but this listing is still active." in response.text
-    assert "eBay asking price: USD 75.00" in response.text
+    assert "USD 75.00" in response.text
     assert 'value="75' not in response.text
 
 
@@ -895,8 +895,8 @@ def test_web_sync_updates_local_state_idempotently_and_redirects(monkeypatch, tm
     assert first.status_code == second.status_code == 303
     assert store.get(item.inventory_id).status == "listed"
     assert store.get(item.inventory_id).marketplace_item_id == "item-1"
-    assert "updated" in first.headers["location"]
-    assert "already" in second.headers["location"]
+    assert "Linked+1+item" in first.headers["location"]
+    assert "already+linked" in second.headers["location"]
 
 
 def test_web_import_allows_unknown_acquisition_and_is_idempotent(monkeypatch, tmp_path):
@@ -1021,7 +1021,7 @@ def test_ebay_errors_are_sanitized_and_dashboard_never_fetches(monkeypatch, tmp_
     assert dashboard.status_code == 200
     assert calls == 1
     assert listings.status_code == 503
-    assert "temporarily unavailable" in listings.text
+    assert "eBay did not answer" in listings.text
     assert "raw-token-secret" not in listings.text
 
 
@@ -1211,7 +1211,7 @@ def test_something_bought_on_ebay_can_be_sold_on_ebay(monkeypatch, tmp_path):
     )
     own = EbayActiveListing("456", "Q0001", "Camera", "Active", Money(Decimal("90"), "USD"), 1)
     _mock_live_listings(monkeypatch, [own])
-    assert "Linked to Q0001" in client.get("/ebay/listings").text
+    assert ">Link 1 item</button>" in client.get("/ebay/listings").text
 
     client.post("/ebay/listings/sync", data={"confirm": "1"})
     listed = store.get("Q0001")
