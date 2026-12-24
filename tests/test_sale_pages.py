@@ -1148,6 +1148,18 @@ def test_every_earlier_sale_names_its_result(browser, store):
     assert "returned 2026-05-28. No result until you enter the refund." in selling
 
 
+@pytest.mark.parametrize("costs", [{}, {"fees": "0", "shipping_cost": "4", "nothing_else": "yes"}])
+def test_something_given_away_has_no_margin(browser, store, costs):
+    _sell(store, "Free cable", paid="5", price="0", costs=costs)
+    for path in ("/", "/insights", "/sales", "/sales/S000001", "/inventory/Q0001"):
+        page = browser.get(path)
+        assert page.status_code == 200, path
+        assert "Free cable" in page.text or path == "/insights"
+    row = _text_of(browser.get("/sales").text.partition("<tbody>")[2].partition("</tr>")[0])
+    assert ("USD 9.00 loss realized" if costs else "a loss of at least USD 5.00") in row
+    assert "margin" not in row
+
+
 def _sell_twice(store):
     """What versions without returns left behind: two sales of one item, and both count."""
     first = _sell(store, costs=ALL_KNOWN)
