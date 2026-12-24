@@ -11,6 +11,7 @@ from cli.common import (
     heading,
     print_cost_so_far,
     print_unknown,
+    print_wrapped,
     typed,
 )
 from cli.research import asking_price
@@ -18,6 +19,7 @@ from deals.models import SourceIdentity
 from inventory.details import CONDITIONS
 from inventory.intake import NewItem, add_item, parse_new_item
 from inventory.store import InventoryRecord, InventoryStore
+from research.buying_plan import BuyingPlans
 from research.evidence import Comparables
 from research.prospects import PROSPECT_SOURCES, ProspectRecord, Prospects
 
@@ -140,5 +142,10 @@ def _buy(store: InventoryStore, args: argparse.Namespace) -> None:
     print(f"Acquired on: {record.acquired_at or 'unknown'}")
     print(f"Asking price: {asking_price(prospect)}")
     print_cost_so_far(record.cost_basis)
+    if planned := BuyingPlans(store).get(prospect.prospect_id).extras:
+        print_wrapped(
+            f"You planned {planned}. This is not copied. Enter what you really spent with "
+            "inventory travel and inventory expense add."
+        )
     if moved := Comparables(store).list(record.inventory_id):
         print(f"Prices moved to {record.inventory_id}: {len(moved)}")

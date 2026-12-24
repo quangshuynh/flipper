@@ -115,7 +115,9 @@ compares what you expected with what really happened.
 - **I bought it** opens the form for a [new item](acquisition.md). The title, the condition, where
   you found it, your notes, and the link are filled in. The asking price is not filled in as what
   you paid, because only you know that. The prices you found move to the new item, and so do the
-  fees, the shipping, and the targets of your plan. The possible purchase stays readable as it was,
-  with a link to the item.
+  fees, the shipping, and the targets of your plan. A trip and other buying costs that you planned
+  are not copied, because a plan is no expense. The form and the confirmation name both amounts, and
+  you enter what you really spent on the item's **Costs** tab. The possible purchase stays readable
+  as it was, with a link to the item.
 - **Pass on it** moves it out of the list, with a reason if you like. **Watch it again** brings it
   back at any time. Nothing is ever deleted, because the next offer may look like this one.

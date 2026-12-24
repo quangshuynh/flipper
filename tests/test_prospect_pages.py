@@ -474,6 +474,40 @@ def test_buying_one_asks_what_was_paid_and_takes_the_research_along(browser, sto
     assert plan.selling.seller_shipping_cents == 18_00
 
 
+def test_planned_buying_costs_are_named_and_never_copied(browser, store):
+    page = _watch(browser)
+    trip = {
+        "travel_cost": "0.00",
+        "one_way_miles": "60",
+        "vehicle_mpg": "25",
+        "gas_price": "3.50",
+        "additional_travel_cost": "0",
+    }
+    _press(browser, f"{page}/plan", **(PLAN | trip | {"other_acquisition_cost": "25"}))
+    planned = "You planned USD 16.80 for the trip and USD 25.00 for other buying costs."
+
+    form = browser.get("/inventory/new?prospect=P0001")
+    assert (
+        f"{planned} This is not copied. Once the item is added, enter what you really spent "
+        "under Costs." in _text(form)
+    )
+    fields = {"prospect": "P0001", "title": "SSD", "all_in": "yes"}
+    assert planned in _text(_press(browser, "/inventory/new", **fields, price="much"))
+
+    bought = _follow(browser, _press(browser, "/inventory/new", **fields, price="560"))
+    assert f"Q0001 added. {planned} Enter what you really spent under Costs." in _text(bought)
+    assert store.get("Q0001").cost_basis.recorded == 560
+
+
+def test_without_planned_buying_costs_none_are_named(browser, store):
+    page = _watch(browser)
+    _press(browser, f"{page}/plan", **(PLAN | {"travel_cost": "0"}))
+    assert "You planned" not in _text(browser.get("/inventory/new?prospect=P0001"))
+    fields = {"prospect": "P0001", "title": "SSD", "price": "560", "all_in": "yes"}
+    bought = _follow(browser, _press(browser, "/inventory/new", **fields))
+    assert "Q0001 added." in _text(bought) and "You planned" not in _text(bought)
+
+
 def test_one_that_was_bought_without_a_plan_shows_no_empty_result(browser, store):
     planned, unplanned = _watch(browser), _watch(browser, title="Another SSD")
     _press(browser, f"{planned}/plan", **PLAN)

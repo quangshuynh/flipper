@@ -187,6 +187,22 @@ class BuyingPlan:
         )
 
     @property
+    def extras(self) -> str:
+        """Name what the owner planned to spend besides what the seller gets, or nothing.
+
+        Buying copies none of it, because only the owner knows what they really spent.
+        """
+        trip, others = self.trip_cents, self._cents("other_acquisition_cost")
+        planned = []
+        if trip:
+            planned.append(f"{format_money(trip, self.currency)} for the trip")
+        elif trip is None and self.trip is not None:
+            planned.append("a trip")  # what it costs was still unknown
+        if others:
+            planned.append(f"{format_money(others, self.currency)} for {OTHER_BUYING_COSTS}")
+        return " and ".join(planned)
+
+    @property
     def fee_summary(self) -> str:
         """What the chosen profile charges on what, or an empty text for an amount of your own."""
         return "" if self.profile is None else self.profile.summary

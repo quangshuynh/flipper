@@ -457,6 +457,39 @@ def _buy(store, number="P0001"):
     return add_item(store, item, prospect_id=number)
 
 
+@pytest.mark.parametrize(
+    ("planned", "extras"),
+    [
+        ({"travel_cost": "0", "other_acquisition_cost": "0"}, ""),
+        ({"travel_cost": "12.50", "other_acquisition_cost": "0"}, "USD 12.50 for the trip"),
+        (
+            {
+                "travel_cost": "",
+                "one_way_miles": "60",
+                "vehicle_mpg": "25",
+                "gas_price": "3.50",
+                "additional_travel_cost": "0",
+                "other_acquisition_cost": "25",
+            },
+            "USD 16.80 for the trip and USD 25.00 for other buying costs",
+        ),
+        # The trip was planned, and what it costs was still unknown.
+        (
+            {"travel_cost": "", "one_way_miles": "60", "other_acquisition_cost": "25"},
+            "a trip and USD 25.00 for other buying costs",
+        ),
+        ({"travel_cost": "", "other_acquisition_cost": ""}, ""),
+    ],
+)
+def test_the_planned_costs_that_the_seller_does_not_get_are_named(store, planned, extras):
+    assert _saved(store, **planned).extras == extras
+
+
+def test_planned_costs_are_named_in_the_currency_of_the_plan(store):
+    plan = _saved(store, {"currency": "EUR"}, travel_cost="0", other_acquisition_cost="4.5")
+    assert plan.extras == "EUR 4.50 for other buying costs"
+
+
 def test_what_was_planned_for_selling_it_moves_to_the_item(store, plans):
     ebay = FeeProfiles(store).from_preset("ebay_no_store")
     before = _saved(

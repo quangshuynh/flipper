@@ -38,6 +38,7 @@ from reports.history_text import history_entries
 from reports.estimates import EstimateSource, compare_with_estimates
 from reports.item_sales import load_item_sales
 from reports.service import inventory_report
+from research.buying_plan import BuyingPlans
 from research.prospects import (
     PROSPECT_SOURCES,
     ProspectNotFoundError,
@@ -222,6 +223,11 @@ async def find_serial(request: Request):
 # Adding an item
 
 
+def _planned(store: InventoryStore, prospect: ProspectRecord | None) -> str:
+    """What the owner planned to spend besides the price of something they are adding now."""
+    return "" if prospect is None else BuyingPlans(store).get(prospect.prospect_id).extras
+
+
 def _render_new_item(request: Request, values: dict[str, str], **context):
     return render(
         request,
@@ -231,7 +237,7 @@ def _render_new_item(request: Request, values: dict[str, str], **context):
         values=values,
         kinds=[(spec.key, spec.label) for spec in CATEGORIES],
         conditions=CONDITIONS,
-        **{"error_message": "", "prospect": None, **context},
+        **{"error_message": "", "prospect": None, "planned": "", **context},
     )
 
 
@@ -264,7 +270,9 @@ def new_item_form(request: Request, like: str = "", prospect: str = ""):
                 f"/inventory/{found.inventory_id}#content",
                 message=f"{found.prospect_id} was already added as {found.inventory_id}.",
             )
-        return _render_new_item(request, values | _known_from(found), prospect=found)
+        return _render_new_item(
+            request, values | _known_from(found), prospect=found, planned=_planned(store, found)
+        )
     if like:
         model = find_item(store, like)
         details = ItemDetailsRepository(store).get(model.inventory_id)
@@ -285,6 +293,8 @@ async def new_item(request: Request):
         return earlier
     store = open_store()
     prospect_id = fields.get("prospect", "")
+    prospect = _prospect(store, prospect_id)
+    planned = _planned(store, prospect)
     try:
         item = parse_new_item(fields, now=store.now())
         if fields.get("like"):
@@ -295,13 +305,14 @@ async def new_item(request: Request):
         return _render_new_item(
             request,
             fields,
-            prospect=_prospect(store, prospect_id),
+            prospect=prospect,
+            planned=planned,
             error_message=explain(exc),
             status_code=400,
         )
     return submitted_forms.remember(
         fields,
-        redirect(f"/inventory/{record.inventory_id}/details", message=_added(record)),
+        redirect(f"/inventory/{record.inventory_id}/details", message=_added(record, planned)),
     )
 
 
@@ -314,10 +325,14 @@ def _prospect(store: InventoryStore, prospect_id: str) -> ProspectRecord | None:
         return None
 
 
-def _added(record: InventoryRecord) -> str:
+def _added(record: InventoryRecord, planned: str) -> str:
     missing = record.cost_basis.missing
-    unknown = f" Still unknown: {', '.join(missing)}." if missing else ""
-    return f"{record.inventory_id} added.{unknown}"
+    text = f"{record.inventory_id} added."
+    if missing:
+        text += f" Still unknown: {', '.join(missing)}."
+    if planned:
+        text += f" You planned {planned}. Enter what you really spent under Costs."
+    return text
 
 
 # One item

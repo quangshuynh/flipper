@@ -74,8 +74,9 @@ sold,235,9.99,2026-12-05,used_tested,eBay,RTX 3070 FE boxed
 Importing the same file again skips the rows that are already recorded.
 
 `prospects buy` needs the price you paid, because the asking price is not a cost. The prices you
-found move to the new item, and so does what you planned for selling it. These commands correct a
-possible purchase or decide against it:
+found move to the new item, and so does what you planned for selling it. A trip and other buying
+costs that you planned are named and not copied. These commands correct a possible purchase or
+decide against it:
 
 ```bash
 python main.py prospects add --title "16 GB DDR4 kit" --source craigslist --asking-price 25

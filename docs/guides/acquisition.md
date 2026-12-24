@@ -79,8 +79,8 @@ both are entered. Enter 0 where there was none. An item without a recorded trip 
 and nothing is missing.
 
 You enter what really happened. Flipper takes nothing over from an estimate you made before buying,
-and it uses no map, no GPS, and no gas prices. **Clear actual travel** removes the trip. It is not a
-mileage log for your taxes.
+and only reminds you of it when you add the item. It uses no map, no GPS, and no gas prices. **Clear
+actual travel** removes the trip. It is not a mileage log for your taxes.
 
 !!! note "Different from earlier versions"
     Earlier versions counted a trip as complete when only one of the two amounts was known. A sale

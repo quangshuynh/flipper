@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from inventory.details import ItemDetailsRepository
+from research.buying_plan import BuyingPlans, parse_buying
 from research.evidence import Comparables
 from research.prospects import Prospects
 from research.values import ItemValues
@@ -91,6 +92,17 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
     assert prospect.refused("prospects buy P0001 --cost 150").startswith(
         "prospect P0001 was already bought as Q0001"
     )
+
+
+def test_buying_names_the_costs_that_were_planned_and_copies_none(prospect):
+    plan = {"travel_cost": "16.80", "other_acquisition_cost": "25"}
+    BuyingPlans(prospect.store).save("P0001", parse_buying(plan, currency="USD"))
+    output = prospect("prospects buy P0001 --cost 150")
+    assert "Cost so far: USD 150.00\n" in output
+    assert (
+        "You planned USD 16.80 for the trip and USD 25.00 for other buying costs. This is not "
+        "copied. Enter what you really spent with inventory travel and inventory expense add."
+    ) in " ".join(output.split())
 
 
 def test_buying_takes_other_answers_than_those_of_the_prospect(prospect):
