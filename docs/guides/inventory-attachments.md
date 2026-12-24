@@ -92,6 +92,11 @@ choose **Sent back to the seller** and enter what the seller paid back, or 0 if 
 **Sending it back cost you** is for the return label. Both become costs of the item, so **You lost**
 is what the purchase cost you in the end.
 
+If you bring the item back to stock later, both stay among its costs, because Flipper cannot know
+whether the money was really paid. The page names them. Void what no longer applies on the **Costs**
+tab. What still counts is not asked for again when the item leaves another time, so that no amount
+counts twice.
+
 If you keep the item and the seller only paid a part back, that is a **Refund from the seller**
 under [Costs that came later](acquisition.md#costs-that-came-later).
 

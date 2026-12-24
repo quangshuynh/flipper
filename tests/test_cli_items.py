@@ -325,19 +325,29 @@ def test_an_item_that_was_sent_back_costs_what_was_not_refunded(cpu):
     assert cpu.refused("inventory archive Q0001 --reason sent_back --refund 80").startswith(
         "Q0001 was sent back already; correct what was refunded among its costs"
     )
-    assert cpu("inventory bring-back Q0001") == (
+    back = (
         "Brought back Q0001: acquired\n"
-        f"Its refund is still among its costs. Void it if it was never paid:\n  {refund}"
+        "Still among its costs since it left. Void what no longer applies:\n"
     )
-    assert cpu("inventory archive Q0001 --reason lost --refund 10") == (
-        "Archived Q0001: Lost, stolen, or destroyed\nCounted as a profit: USD 3.40\n"
+    assert cpu("inventory bring-back Q0001") == f"{back}  {refund}"
+    again = "inventory archive Q0001 --reason lost --refund 10"
+    assert cpu.refused(again).startswith(
+        "Q0001 left your stock before, and USD 80.00 from the seller (E000001) still counts; "
     )
+    assert cpu("inventory archive Q0001 --reason lost") == (
+        "Archived Q0001: Lost, stolen, or destroyed\nCounted as a loss: USD 6.60\n"
+    )
+    assert cpu("inventory bring-back Q0001") == f"{back}  {refund}"  # whatever the reason was
 
 
 def test_sending_an_item_back_can_cost_something(cpu):
     cpu("inventory set-costs Q0001 --tax 0 --inbound-shipping 0")
-    cpu("inventory archive Q0001 --reason sent_back --refund 80 --return-shipping 12.50")
-    assert "Cost so far: USD 12.50" in cpu("inventory costs Q0001")
+    cpu("inventory archive Q0001 --reason sent_back --refund 0 --return-shipping 12.50")
+    assert "Cost so far: USD 92.50" in cpu("inventory costs Q0001")
+    assert cpu("inventory bring-back Q0001").endswith(
+        "Void what no longer applies:\n"
+        "  E000001 | 2026-12-15 | Other cost | USD 12.50 | Sending it back to the seller\n"
+    )
 
 
 @pytest.mark.parametrize(

@@ -9,9 +9,15 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from hardware.catalog import CATEGORIES, UnknownCategoryError, category, describe
 from inventory.amounts import format_money
-from inventory.archive import ARCHIVE_REASONS, archive_item, archive_reason_label, bring_back
+from inventory.archive import (
+    ARCHIVE_REASONS,
+    archive_item,
+    archive_reason_label,
+    bring_back,
+    entered_when_it_left,
+)
 from inventory.corrections import ItemCorrections
-from inventory.costs import CostLedger
+from inventory.costs import CostLedger, ExpenseRecord
 from inventory.details import (
     CONDITIONS,
     COSMETIC_GRADES,
@@ -396,9 +402,21 @@ def _archive_form(record: InventoryRecord, sent: dict[str, str] | None = None) -
     return EditForm("archive", stored, sent)
 
 
-def _refunded_cents(store: InventoryStore, inventory_id: str) -> int:
-    refunds = CostLedger(store).seller_refunds(inventory_id)
-    return sum(refund.amount_cents for refund in refunds)
+def _refunded_cents(expenses: list[ExpenseRecord]) -> int:
+    return sum(cost.amount_cents for cost in expenses if cost.category == "seller_refund")
+
+
+def _entered_before(expenses: list[ExpenseRecord]) -> str:
+    """Name what still counts since the item left before, up to the verb."""
+    refunded = _refunded_cents(expenses)
+    sending = sum(expense.amount_cents for expense in expenses) - refunded
+    parts = []
+    if refunded:
+        parts.append(f"the refund of {format_money(refunded)}")
+    if sending:
+        parts.append(f"{format_money(sending)} for sending it back")
+    words = " and ".join(parts)
+    return f"{words[:1].upper()}{words[1:]} {'is' if len(parts) == 1 else 'are'}" if parts else ""
 
 
 def _overview(
@@ -427,6 +445,7 @@ def _overview(
     offers = Offers(store).list(record.inventory_id)
     valuation = store.baseline_valuation(record.inventory_id)
     history = ItemHistory(store).list(record.inventory_id)
+    entered = entered_when_it_left(store, record.inventory_id)
     return item_page(
         request,
         record,
@@ -484,7 +503,12 @@ def _overview(
         came_from=Prospects(store).bought_as(record.internal_id),
         archiving=leaving.values,
         item_cost=cost_in_words(record.cost_basis),
-        refunded_cents=_refunded_cents(store, record.inventory_id),
+        refunded_cents=_refunded_cents(CostLedger(store).seller_refunds(record.inventory_id)),
+        entered_before=_entered_before(entered),
+        already_entered={
+            "refund" if expense.category == "seller_refund" else "return_shipping"
+            for expense in entered
+        },
         status_code=400 if problems else 200,
         **refusals(problems, notes=True, archive=record.status != "sold"),
     )
@@ -614,9 +638,9 @@ async def bring_back_item(request: Request, inventory_id: str):
     except CORRECTABLE as exc:
         return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
     message = f"{record.inventory_id} is back in stock."
-    refunded = _refunded_cents(store, record.inventory_id)
-    if refunded and record.archive_reason == "sent_back":
-        message += f" The refund of {format_money(refunded)} is still among its costs."
+    entered = _entered_before(entered_when_it_left(store, record.inventory_id))
+    if entered:
+        message += f" {entered} still among its costs."
     return redirect(f"/inventory/{record.inventory_id}", message=message)
 
 

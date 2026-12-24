@@ -45,8 +45,8 @@ from inventory.archive import (
     archive_item,
     archive_reason_label,
     bring_back,
+    entered_when_it_left,
 )
-from inventory.costs import CostLedger
 from inventory.details import (
     CONDITIONS,
     COSMETIC_GRADES,
@@ -499,11 +499,10 @@ def _print_what_it_had_cost(record: InventoryRecord) -> None:
 
 
 def _bring_back(store: InventoryStore, args: argparse.Namespace) -> None:
-    was_sent_back = store.get(args.inventory_id).archive_reason == "sent_back"
     record = bring_back(store, args.inventory_id)
     print(f"Brought back {record.inventory_id}: {record.status}")
-    refunds = CostLedger(store).seller_refunds(record.inventory_id) if was_sent_back else []
-    if refunds:
-        print("Its refund is still among its costs. Void it if it was never paid:")
-        for refund in refunds:
-            print(f"  {expense_line(refund)}")
+    entered = entered_when_it_left(store, record.inventory_id)
+    if entered:
+        print("Still among its costs since it left. Void what no longer applies:")
+        for expense in entered:
+            print(f"  {expense_line(expense)}")

@@ -297,6 +297,16 @@ def write_expense(
     return expense_id
 
 
+def counted_expenses(connection: sqlite3.Connection, item: sqlite3.Row) -> list[ExpenseRecord]:
+    """What was added to the cost of an item and not voided, for the caller's transaction."""
+    rows = connection.execute(
+        f"{_EXPENSE_SELECT} WHERE inventory_internal_id = ? AND voided_at IS NULL "
+        "ORDER BY item_expenses.internal_id",
+        (item["internal_id"],),
+    )
+    return [_expense(row) for row in rows]
+
+
 def _expense(row: sqlite3.Row) -> ExpenseRecord:
     return ExpenseRecord(
         internal_id=row["internal_id"],

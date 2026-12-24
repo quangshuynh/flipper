@@ -662,9 +662,19 @@ def test_an_item_that_is_sent_back_asks_for_the_refund(browser, store):
     costs = _text(browser.get("/inventory/Q0001/costs"))
     assert "Refund from the seller" in costs and "Sending it back to the seller" in costs
     back = _follow(browser, _press(browser, "/inventory/Q0001/bring-back"))
-    assert ("Q0001 is back in stock. The refund of USD 300.00 is still among its costs.") in _text(
-        back
-    )
+    text = _text(back)
+    both = "The refund of USD 300.00 and USD 9.60 for sending it back are"
+    assert f"Q0001 is back in stock. {both} still among its costs." in text
+
+    # They count already, so the form does not ask for them a second time.
+    assert f"{both} already among its costs. You can void them under Added since" in text
+    form = read_form(back, address)
+    assert "refund" not in form and "return_shipping" not in form
+    CostLedger(store).void_expense("E000001")
+    page = browser.get("/inventory/Q0001")
+    assert "USD 9.60 for sending it back is already among its costs. You can void it" in _text(page)
+    form = read_form(page, address)
+    assert "refund" in form and "return_shipping" not in form
 
 
 def test_an_earlier_refund_is_named_so_that_it_is_not_entered_twice(browser, store):

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from inventory.archive import archive_item, bring_back
+from inventory.archive import archive_item, bring_back, entered_when_it_left
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
@@ -213,6 +213,64 @@ def test_a_refund_stays_recorded_when_the_item_is_brought_back(store):
     item = _buy(store)
     archive_item(store, item, reason="sent_back", refund="300")
     assert bring_back(store, item).cost_basis.recorded == 0
+
+
+REFUND = "USD 250.00 from the seller (E000001)"
+LABEL = "USD 20.00 for sending it back (E000002)"
+
+
+@pytest.mark.parametrize(
+    ("again", "message"),
+    [
+        (
+            {"refund": "250", "return_shipping": "20"},
+            f"{REFUND} and {LABEL} still count; leave both amounts out",
+        ),
+        ({"refund": "260"}, f"{REFUND} still counts; leave that amount out"),
+        ({"refund": "0"}, f"{REFUND} still counts; leave that amount out"),
+        ({"return_shipping": "20"}, f"{LABEL} still counts; leave that amount out"),
+    ],
+)
+@pytest.mark.parametrize("in_between", ["brought back", "called lost"])
+def test_what_was_entered_when_it_left_before_counts_once(store, in_between, again, message):
+    item = _buy(store)
+    archive_item(store, item, reason="sent_back", refund="250", return_shipping="20")
+    if in_between == "brought back":
+        bring_back(store, item)
+    else:
+        archive_item(store, item, reason="lost")
+    with pytest.raises(InventoryValidationError) as refused:
+        archive_item(store, item, reason="sent_back", **again)
+    assert str(refused.value) == (
+        f"Q0001 left your stock before, and {message}, or void what no longer applies among its "
+        "costs first"
+    )
+    assert len(CostLedger(store).list_expenses(item)) == 2
+
+    # What stands is not asked for either.
+    record = archive_item(store, item, reason="sent_back", left_on="2026-12-30")
+    assert (record.archive_reason, record.cost_basis.recorded) == ("sent_back", Decimal("70.00"))
+
+
+def test_a_refund_that_was_never_paid_can_be_voided_and_entered_anew(store):
+    item = _buy(store)
+    archive_item(store, item, reason="sent_back", refund="250", return_shipping="20")
+    bring_back(store, item)
+    CostLedger(store).void_expense("E000001")
+    assert [cost.expense_id for cost in entered_when_it_left(store, item)] == ["E000002"]
+    with pytest.raises(InventoryValidationError, match="enter what the seller paid back"):
+        archive_item(store, item, reason="sent_back")
+    assert archive_item(store, item, reason="sent_back", refund="300").cost_basis.recorded == 20
+
+
+def test_a_part_that_was_refunded_earlier_can_be_followed_by_the_rest(store):
+    item = _buy(store)
+    refund = {"category": "seller_refund", "amount": "40", "incurred_on": "2026-12-20"}
+    CostLedger(store).add_expense(item, **refund)
+    assert entered_when_it_left(store, item) == []
+    record = archive_item(store, item, reason="sent_back", refund="260")
+    assert record.cost_basis.recorded == 0
+    assert len(entered_when_it_left(store, item)) == 2
 
 
 # What leaves the totals without a result

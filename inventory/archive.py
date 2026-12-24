@@ -12,8 +12,8 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from inventory.amounts import clean_text, parse_day, parse_usd
-from inventory.costs import write_expense
+from inventory.amounts import clean_text, format_money, parse_day, parse_usd
+from inventory.costs import ExpenseRecord, counted_expenses, write_expense
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
 
@@ -32,6 +32,7 @@ ARCHIVE_REASONS: dict[str, str] = {
 # Reasons that turn what the item cost, less what was refunded, into a loss.
 WRITE_OFF_REASONS = frozenset({"disposed", "lost", "sent_back"})
 REASON_NOT_RECORDED = "Reason not recorded"
+SENDING_IT_BACK = "Sending it back to the seller"
 
 
 def archive_reason_label(reason: str | None) -> str:
@@ -78,6 +79,7 @@ def archive_item(
                 f"{item['inventory_id']} was sent back already; correct what was refunded among "
                 "its costs"
             )
+        _require_new(connection, item, refunded, sending)
         if refunded:
             write_expense(
                 store, connection, item, category="seller_refund", cents=refunded, day=day
@@ -92,7 +94,7 @@ def archive_item(
                 category="other",
                 cents=sending,
                 day=day,
-                note="Sending it back to the seller",
+                note=SENDING_IT_BACK,
             )
         after = {
             "status": "archived",
@@ -180,13 +182,56 @@ def _require_day(connection: sqlite3.Connection, item: sqlite3.Row, day: str) ->
 
 def _require_refund(connection: sqlite3.Connection, item: sqlite3.Row) -> None:
     """Without the refund, everything the item cost would count as lost."""
-    recorded = connection.execute(
-        """SELECT 1 FROM item_expenses
-        WHERE inventory_internal_id = ? AND category = 'seller_refund' AND voided_at IS NULL""",
+    if not any(_is_refund(expense) for expense in counted_expenses(connection, item)):
+        raise InventoryValidationError("enter what the seller paid back, or 0 if nothing came back")
+
+
+def _require_new(
+    connection: sqlite3.Connection, item: sqlite3.Row, refunded: int | None, sending: int | None
+) -> None:
+    """Refuse an amount that was entered already when the item left before, and still counts."""
+    twice = [
+        expense
+        for expense in _entered_before(connection, item)
+        if (refunded if _is_refund(expense) else sending) is not None
+    ]
+    if not twice:
+        return
+    named = " and ".join(
+        f"{format_money(expense.amount_cents)} "
+        f"{'from the seller' if _is_refund(expense) else 'for sending it back'} "
+        f"({expense.expense_id})"
+        for expense in twice
+    )
+    counts, amounts = ("counts", "that amount") if len(twice) == 1 else ("count", "both amounts")
+    raise InventoryValidationError(
+        f"{item['inventory_id']} left your stock before, and {named} still {counts}; leave "
+        f"{amounts} out, or void what no longer applies among its costs first"
+    )
+
+
+def _is_refund(expense: ExpenseRecord) -> bool:
+    return expense.category == "seller_refund"
+
+
+def _entered_before(connection: sqlite3.Connection, item: sqlite3.Row) -> list[ExpenseRecord]:
+    left = connection.execute(
+        "SELECT 1 FROM item_events WHERE inventory_internal_id = ? AND kind = 'archived'",
         (item["internal_id"],),
     ).fetchone()
-    if recorded is None:
-        raise InventoryValidationError("enter what the seller paid back, or 0 if nothing came back")
+    if left is None:
+        return []
+    return [
+        expense
+        for expense in counted_expenses(connection, item)
+        if _is_refund(expense) or expense.note == SENDING_IT_BACK
+    ]
+
+
+def entered_when_it_left(store: InventoryStore, inventory_id: str) -> list[ExpenseRecord]:
+    """What the seller paid back and what sending it back cost, for an item that left before."""
+    with store.reading() as connection:
+        return _entered_before(connection, store.item_row(connection, inventory_id))
 
 
 def bring_back(store: InventoryStore, inventory_id: str) -> InventoryRecord:
