@@ -18,7 +18,6 @@ from marketplace.listings import MarketplaceListings
 from marketplace.platforms import PLATFORMS, Platform, UnknownPlatformError, platform
 from marketplace.pricing import ItemPricing
 from web.context import (
-    TEXT_FORM_LIMIT_BYTES,
     local_today,
     open_attachments,
     open_store,
@@ -40,7 +39,7 @@ def listing_text(request: Request, inventory_id: str, wanted: str = Query("", al
 
 @router.post("/inventory/{inventory_id}/listing")
 async def save_listing_text(request: Request, inventory_id: str):
-    fields = await post_fields(request, limit=TEXT_FORM_LIMIT_BYTES)
+    fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
     chosen = _platform(fields.get("platform", ""))
@@ -79,7 +78,7 @@ async def save_listing_text(request: Request, inventory_id: str):
 
 @router.post("/inventory/{inventory_id}/listing/flaws")
 async def save_flaws(request: Request, inventory_id: str):
-    fields = await post_fields(request, limit=TEXT_FORM_LIMIT_BYTES)
+    fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
     chosen = _platform(fields.get("platform", ""))

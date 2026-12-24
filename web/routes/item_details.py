@@ -20,7 +20,6 @@ from inventory.details import (
 )
 from inventory.store import InventoryRecord, InventoryStore
 from web.context import (
-    TEXT_FORM_LIMIT_BYTES,
     open_store,
     post_fields,
     redirect,
@@ -74,7 +73,7 @@ def details_form(request: Request, inventory_id: str, category: str = ""):
 
 @router.post("/inventory/{inventory_id}/details")
 async def save_details(request: Request, inventory_id: str):
-    fields = await post_fields(request, limit=TEXT_FORM_LIMIT_BYTES)
+    fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
     try:

@@ -33,15 +33,15 @@ from inventory.profile import is_demo
 from inventory.store import InventoryStore
 from sales.bounds import Bound, share_with_limit, with_limit
 from storage_config import StorageConfig, resolve_storage
+from utils.request_body import read_body
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "web" / "static"
 templates = Jinja2Templates(directory=ROOT / "web" / "templates")
 
-FORM_LIMIT_BYTES = 16_384
-# Item details, listing texts, and pasted spreadsheets hold more text than an ordinary form, and
-# each character outside plain ASCII takes up to twelve bytes in this encoding.
-TEXT_FORM_LIMIT_BYTES = 262_144
+# Notes, listing texts, and pasted spreadsheets hold long texts, and each character outside plain
+# ASCII takes up to twelve bytes in this encoding. Each field has its own, smaller limit.
+FORM_LIMIT_BYTES = 262_144
 
 
 # Storage
@@ -227,9 +227,7 @@ def render(request: Request, template: str, **context):
     return templates.TemplateResponse(request, template, context, status_code=status_code)
 
 
-async def post_fields(
-    request: Request, *, strip: bool = True, limit: int = FORM_LIMIT_BYTES
-) -> dict[str, str]:
+async def post_fields(request: Request, *, strip: bool = True) -> dict[str, str]:
     """Parse small URL-encoded local forms without introducing multipart handling.
 
     Same-origin and authentication checks have already run in the security middleware before
@@ -238,9 +236,7 @@ async def post_fields(
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/x-www-form-urlencoded":
         raise HTTPException(status_code=415, detail="Unsupported form encoding")
-    raw = await request.body()
-    if len(raw) > limit:
-        raise HTTPException(status_code=413, detail="Form is too large")
+    raw = await read_body(request, FORM_LIMIT_BYTES)
     try:
         values = parse_qs(raw.decode("utf-8", errors="strict"), keep_blank_values=True)
     except (UnicodeDecodeError, ValueError) as exc:

@@ -16,10 +16,12 @@ from ebay.signature_verifier import (
     SignatureFormatError,
     build_signature_verifier,
 )
+from utils.request_body import read_body
 
 
 ACCOUNT_DELETION_PATH = "/api/ebay/account-deletion"
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,80}$")
+NOTIFICATION_LIMIT_BYTES = 65_536  # one notification has well under two thousand
 
 app = FastAPI(
     title="Flipper eBay Compliance",
@@ -99,7 +101,7 @@ def verify_account_deletion_endpoint(
 @app.post(ACCOUNT_DELETION_PATH, status_code=status.HTTP_204_NO_CONTENT)
 async def receive_account_deletion_notification(request: Request) -> Response:
     """Verify, process, and then acknowledge an eBay deletion notification."""
-    raw_body = await request.body()
+    raw_body = await read_body(request, NOTIFICATION_LIMIT_BYTES)
     try:
         notification = json.loads(raw_body)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:

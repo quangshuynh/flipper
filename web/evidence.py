@@ -35,7 +35,6 @@ from research.evidence import (
 )
 from research.links import MAX_QUERY_LENGTH, search_links
 from web.context import (
-    TEXT_FORM_LIMIT_BYTES,
     local_today,
     post_fields,
     redirect,
@@ -231,7 +230,7 @@ async def add_price(
 async def import_prices(
     request: Request, store: InventoryStore, subject: Subject, show: Show
 ) -> Response:
-    fields = await post_fields(request, strip=False, limit=TEXT_FORM_LIMIT_BYTES)
+    fields = await post_fields(request, strip=False)
     text = fields.get("rows", "")
     pasted = {"rows": text, "observed_date": fields.get("observed_date", "").strip()}
     try:

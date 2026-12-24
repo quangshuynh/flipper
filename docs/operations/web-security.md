@@ -169,6 +169,9 @@ domain code runs; they are never redirected. The tests keep a classification tab
 registered route and fail when a new route is not classified. FastAPI's generated `/docs`, `/redoc`,
 and `/openapi.json` are not served by the private app.
 
+A form may be 256 KiB long, and a notification from eBay 64 KiB. Anything longer is refused with
+`413` before it is read into memory, also from somebody who is not signed in.
+
 The eBay account-deletion endpoint keeps its own verification. The trusted-host check and headers
 still apply to it, but it needs no `Origin` and no session. The separate `ebay.compliance:app` entry
 point is unchanged.
