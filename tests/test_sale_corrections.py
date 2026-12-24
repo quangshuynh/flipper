@@ -348,19 +348,16 @@ def test_voiding_and_restoring_brings_everything_back(store):
 def test_the_history_tells_when_a_sale_was_recorded_voided_and_restored(store):
     sale = ManualSales(store).record("Q0001", SHIPPED)
     corrections = SaleCorrections(store)
-    corrections.void(sale.sale_id, reason="Buyer never showed up")
-    corrections.restore(sale.sale_id)
+    # The reason can name the buyer. It stands with the sale and goes when the sale is restored.
+    assert corrections.void(sale.sale_id, reason="J. Doe never paid").void_reason
+    assert corrections.restore(sale.sale_id).void_reason == ""
     corrections.void(sale.sale_id)
 
     told = ItemHistory(store).list("Q0001")
     assert [(event.kind, event.summary, event.changes) for event in told[:4]] == [
         ("sale_voided", "Sale S000001 voided", {"status": ("sold", "acquired")}),
         ("sale_restored", "Sale S000001 restored", {"status": ("acquired", "sold")}),
-        (
-            "sale_voided",
-            "Sale S000001 voided: Buyer never showed up",
-            {"status": ("sold", "acquired")},
-        ),
+        ("sale_voided", "Sale S000001 voided", {"status": ("sold", "acquired")}),
         (
             "sale_recorded",
             "Sale S000001 recorded: USD 435.00 on Facebook Marketplace, sold 2026-11-20",
@@ -980,8 +977,23 @@ def test_correcting_only_the_reason_keeps_the_note(store):
     archive_item(store, "Q0001", reason="lost", note="Lost in the post", left_on="2026-12-04")
     corrected = archive_item(store, "Q0001", reason="disposed")
     assert (corrected.archive_reason, corrected.archive_note) == ("disposed", "Lost in the post")
-    summary = ItemHistory(store).list("Q0001")[0].summary
-    assert summary == "Archived on 2026-12-04: Thrown away or recycled (Lost in the post)"
+    archive_item(store, "Q0001", reason="disposed", note="Given to J. Doe")
+    told = [(event.summary, event.changes) for event in ItemHistory(store).list("Q0001")]
+    assert told[:3] == [
+        ("Archived on 2026-12-04: Thrown away or recycled, note changed", {}),
+        (
+            "Archived on 2026-12-04: Thrown away or recycled",
+            {"archive_reason": ("lost", "disposed")},
+        ),
+        (
+            "Archived on 2026-12-04: Lost, stolen, or destroyed",
+            {
+                "status": ("acquired", "archived"),
+                "archive_reason": (None, "lost"),
+                "archived_on": (None, "2026-12-04"),
+            },
+        ),
+    ]
 
 
 @pytest.mark.parametrize(

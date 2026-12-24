@@ -210,6 +210,7 @@ def test_expenses_are_voided_and_restored_instead_of_deleted(store):
 
     voided = ledger.void_expense("e000001", reason="Entered twice")
     assert voided.voided_at is not None
+    assert voided.void_reason == "Entered twice"  # it stands with the cost, not in the history
     assert store.get("Q0001").cost_basis.recorded == Decimal("175")
     with pytest.raises(InventoryValidationError, match="already voided"):
         ledger.void_expense("E000001")
@@ -222,10 +223,7 @@ def test_expenses_are_voided_and_restored_instead_of_deleted(store):
     assert told[1:] == [
         ("expense_added", "E000001: Cleaning and packing supplies USD 9.99 on 2026-11-02"),
         ("expense_added", "E000002: Refund from the seller USD 25.00 on 2026-11-03"),
-        (
-            "expense_voided",
-            "E000001: Cleaning and packing supplies USD 9.99 voided (Entered twice)",
-        ),
+        ("expense_voided", "E000001: Cleaning and packing supplies USD 9.99 voided"),
         ("expense_restored", "E000001: Cleaning and packing supplies USD 9.99 restored"),
     ]
     ledger.void_expense("E000002")

@@ -119,13 +119,17 @@ def archive_item(
                     after["note"],
                 ),
             )
-            aside = f" ({after['note']})" if after["note"] else ""
+            # History can never be edited, so it says that a note changed but not what it said.
+            another_note = changes.pop("note", None) and before["status"] == "archived"
             record_event(
                 connection,
                 item["internal_id"],
                 at=at,
                 kind="archived",
-                summary=f"Archived on {day}: {ARCHIVE_REASONS[reason]}{aside}",
+                summary=(
+                    f"Archived on {day}: {ARCHIVE_REASONS[reason]}"
+                    f"{', note changed' if another_note else ''}"
+                ),
                 changes={_CHANGE_NAMES[name]: change for name, change in changes.items()},
             )
     return store.get(inventory_id)
@@ -134,7 +138,6 @@ def archive_item(
 _CHANGE_NAMES = {
     "status": "status",
     "reason": "archive_reason",
-    "note": "archive_note",
     "left_on": "archived_on",
 }
 

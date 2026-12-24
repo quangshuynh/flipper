@@ -401,7 +401,7 @@ class CostLedger:
                 subject_id=expense.expense_id,
                 summary=(
                     f"{expense.expense_id}: {expense.label} {format_money(expense.amount_cents)} "
-                    f"{action}{f' ({reason})' if reason else ''}"
+                    f"{action}"
                 ),
             )
         return self.get_expense(expense.expense_id)

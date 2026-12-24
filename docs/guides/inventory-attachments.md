@@ -43,10 +43,11 @@ you plan and the flaws that you disclose are part of it. Nothing is ever removed
 so you can always see what a number used to be.
 
 For the same reason some words are not repeated there. Of the texts that you write for a listing,
-and of the note of a listing, an offer, a sale, or a trip, the history only says that they changed.
-Why a buyer returned something stands on the page of the sale. Serial numbers never appear in it.
-Your [fees](pricing-and-fees.md) are a setting: if you change them, every item that uses them
-follows without an entry of its own.
+and of the note of a listing, an offer, a sale, a trip, or something you archived, the history only
+says that they changed. Why a buyer returned something, or why you voided a sale or a cost, stands
+beside that sale or cost and nowhere else. Serial numbers never appear in the history. The notes of
+the item itself do, because an edit of them can be undone. Your [fees](pricing-and-fees.md) are a
+setting: if you change them, every item that uses them follows without an entry of its own.
 
 A mistake is taken back where it happened:
 

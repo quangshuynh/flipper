@@ -170,7 +170,11 @@ class SaleCorrections:
         self._store = store
 
     def void(self, sale_id: str, *, reason: str = "") -> SaleRecord:
-        """Take a sale that never happened out of the books and put its item back in stock."""
+        """Take a sale that never happened out of the books and put its item back in stock.
+
+        The reason can name a buyer, so it stands with the sale and not in the history, which
+        can never be edited.
+        """
         text = clean_text(reason, "reason", REASON_MAX)
         store = self._store
         with store.transaction() as connection:
@@ -198,7 +202,7 @@ class SaleCorrections:
                 at=at,
                 kind="sale_voided",
                 subject_id=sale.sale_id,
-                summary=f"Sale {sale.sale_id} voided{f': {text}' if text else ''}",
+                summary=f"Sale {sale.sale_id} voided",
                 changes=_status_change(item["status"], status),
             )
         return store.get_sale(sale_id)

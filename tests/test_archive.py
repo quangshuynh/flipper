@@ -132,7 +132,7 @@ def test_what_the_seller_does_not_refund_is_lost(store):
     assert _months(store)[0].written_off_usd == Decimal("16.40")
     summaries = [event.summary for event in ItemHistory(store).list(item)]
     assert summaries[:2] == [
-        "Archived on 2026-12-30: Sent back to the seller (Coil whine)",
+        "Archived on 2026-12-30: Sent back to the seller",
         "E000001: Refund from the seller USD 300.00 on 2026-12-30",
     ]
 
