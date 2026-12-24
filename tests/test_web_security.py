@@ -1288,8 +1288,16 @@ def test_invalid_hosted_configuration_fails_without_revealing_values(
 @pytest.mark.parametrize(
     ("environ", "message"),
     [
-        ({web_security.PASSWORD_HASH_ENV: "set"}, "must be configured together"),
-        ({web_security.SESSION_SECRET_ENV: SECRET}, "must be configured together"),
+        (
+            {web_security.PASSWORD_HASH_ENV: "set"},
+            "must be configured together; create FLIPPER_SESSION_SECRET with "
+            "`python main.py auth session-secret`",
+        ),
+        (
+            {web_security.SESSION_SECRET_ENV: SECRET},
+            "must be configured together; create FLIPPER_PASSWORD_HASH with "
+            "`python main.py auth hash-password`",
+        ),
         ({web_security.PUBLIC_ORIGIN_ENV: ORIGIN}, "only valid with FLIPPER_WEB_SECURITY_MODE"),
     ],
 )

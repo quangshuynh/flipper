@@ -84,7 +84,9 @@ accidents; it is not a composition policy. Use a long passphrase from a password
 
 Copy the printed value into `FLIPPER_PASSWORD_HASH`:
 
-- **locally**, add `FLIPPER_PASSWORD_HASH=flipper-scrypt:v1:...` to `.env`;
+- **locally**, add `FLIPPER_PASSWORD_HASH=flipper-scrypt:v1:...` to `.env`, together with a
+  [session secret](#generating-the-session-secret), because Flipper does not start with only one of
+  the two;
 - **on a host**, paste the value into its secret environment-variable setting.
 
 The encoding contains no `$`, `#`, quotes, or spaces, so it needs no quoting in either place.

@@ -335,8 +335,14 @@ def resolve_web_security(environ: Mapping[str, str] | None = None) -> WebSecurit
                 f"{PUBLIC_ORIGIN_ENV} is only valid with {MODE_ENV}=hosted"
             )
         if (hash_value is None) != (secret is None):
+            missing, command = (
+                (SESSION_SECRET_ENV, "session-secret")
+                if secret is None
+                else (PASSWORD_HASH_ENV, "hash-password")
+            )
             raise WebSecurityConfigurationError(
-                f"{PASSWORD_HASH_ENV} and {SESSION_SECRET_ENV} must be configured together"
+                f"{PASSWORD_HASH_ENV} and {SESSION_SECRET_ENV} must be configured together; "
+                f"create {missing} with `python main.py auth {command}`"
             )
 
     password_hash = None

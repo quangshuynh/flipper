@@ -21,39 +21,36 @@ Phone browser ──(home Wi-Fi, plain HTTP)──▶ your computer: python main
 ### 1. One-time setup: an owner password
 
 LAN mode always requires sign-in. It reuses Flipper's owner-password system; see
-[Web security](../operations/web-security.md). Generate the hash:
+[Web security](../operations/web-security.md). It needs two values. The first is the hash of your
+password:
 
 ```bash
 python main.py auth hash-password
 ```
 
 Type a long passphrase twice (it is not echoed). The command prints one line starting with
-`flipper-scrypt:v1:`, which is a hash, not your password. Add it to the uncommitted `.env` file in
-the repository (it is listed in `.gitignore`):
-
-```text
-FLIPPER_PASSWORD_HASH=flipper-scrypt:v1:...
-```
-
-Optional: to stay signed in across Flipper restarts, also add a session secret:
+`flipper-scrypt:v1:`, which is a hash, not your password. The second value signs the sessions, so
+that you stay signed in when Flipper restarts:
 
 ```bash
 python main.py auth session-secret
 ```
 
+Add both to the uncommitted `.env` file in the repository (it is listed in `.gitignore`):
+
 ```text
-FLIPPER_SESSION_SECRET=<the printed value>
+FLIPPER_PASSWORD_HASH=<the printed hash>
+FLIPPER_SESSION_SECRET=<the printed secret>
 ```
 
-Without `FLIPPER_SESSION_SECRET`, LAN mode generates a random secret in memory each time it
-starts. It is never printed or written anywhere, and stopping Flipper signs the phone out. That is
-the default because it needs no stored secret.
+The ordinary local server (`uvicorn web.app:app`) then asks for the password too, once per browser.
+It still accepts only this computer. With only one of the two values in `.env`, it does not start.
 
-!!! note
-    With `FLIPPER_PASSWORD_HASH` in `.env`, the ordinary local server (`uvicorn web.app:app`) also
-    asks for the password once per browser. It still accepts only this computer. To keep local
-    development password-free, set the hash in the terminal session that starts LAN mode instead
-    of in `.env`.
+!!! note "To be asked on the phone only"
+    Leave both values out of `.env`, and set `FLIPPER_PASSWORD_HASH` in the terminal session that
+    starts LAN mode. Without `FLIPPER_SESSION_SECRET`, LAN mode generates a random secret in memory
+    each time it starts. It is never printed or written anywhere, and stopping Flipper signs the
+    phone out.
 
 ### 2. Start Flipper in LAN mode
 
@@ -69,7 +66,6 @@ Flipper LAN mode
   Phone:          http://192.168.1.23:8000
   Database:       C:\Users\you\flipper\data\flipper_inventory.db
   Sign-in:        required (owner password)
-  Sessions:       end when Flipper stops (no FLIPPER_SESSION_SECRET configured)
 
 Keep both devices on the same trusted private network.
 LAN mode uses plain HTTP and is not intended for public Wi-Fi, router port forwarding,
