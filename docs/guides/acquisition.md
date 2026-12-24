@@ -28,8 +28,8 @@ then all you type.
 
 There are more ways to get an item into the inventory:
 
-- **I bought it** on a [possible purchase](possible-purchases.md#decide) fills in the form and moves
-  the prices you found, and your plan for selling it, to the new item.
+- **I bought it** on a [possible purchase](possible-purchases.md#decide) fills in the form. The
+  prices you found move to the new item, and so do the parts of your plan that count for it.
 - **I bought it** on the page of an [eBay listing](ebay-discovery.md) asks for what you paid in
   total, the date, and the source.
 - An active eBay listing of your own can be [imported](ebay.md). Flipper then does not know what you

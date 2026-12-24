@@ -4,7 +4,7 @@
 {% block content %}
 {% if message %}<p class="notice" role="status" id="added">{{ message }}{% if values.get('after') %} <a href="/inventory/{{ values.after }}">Open {{ values.after }}</a>{% if kept %}. {{ kept }}{% endif %}{% endif %}</p>{% endif %}
 {% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
-{% if prospect %}<p class="callout">You are adding {{ prospect.prospect_id }} from your possible purchases. The prices you found and what you planned for selling it move to the new item. The seller's asking price is not filled in, because only what you paid counts.</p>{% endif %}
+{% if prospect %}<p class="callout">You are adding {{ prospect.prospect_id }} from your possible purchases.{% if taken_over %} The new item takes over {{ taken_over }}.{% endif %} The seller's asking price is not filled in, because only what you paid counts.</p>{% endif %}
 {% if planned %}<p class="callout">You planned {{ planned }}. This is not copied. Once the item is added, enter what you really spent under Costs.</p>{% endif %}
 {% if values.get('like') %}<p class="callout">Another one of {{ values.like }}. Brand, model, and specifications are copied. Enter what this unit cost and what condition it is in.</p>{% endif %}
 <form class="panel form" method="post" action="/inventory/new">

@@ -57,9 +57,10 @@ def add_buy_command(prospects) -> None:
         "buy",
         _buy,
         "record that you bought it, as a new inventory item",
-        more="The prices you found, and what you planned for selling it, move to the item. Title, "
-        "category, source, condition, and notes are taken over unless you name others. This cannot "
-        "be taken back.",
+        more="The prices you found move to the item. From a plan in US dollars it takes over the "
+        "fees you chose, the shipping you pay, other selling costs, and what you want to earn. "
+        "Title, category, source, condition, and notes are taken over unless you name others. This "
+        "cannot be taken back.",
     )
     buy.add_argument("prospect_id")
     buy.add_argument("--title", help="what it is")
@@ -157,10 +158,13 @@ def _buy(store: InventoryStore, args: argparse.Namespace) -> None:
     print(f"Acquired on: {record.acquired_at or 'unknown'}")
     print(f"Asking price: {asking_price(prospect)}")
     print_cost_so_far(record)
-    if planned := BuyingPlans(store).get(prospect.prospect_id).extras:
+    plan = BuyingPlans(store).get(prospect.prospect_id)
+    if plan.extras:
         print_wrapped(
-            f"You planned {planned}. This is not copied. Enter what you really spent with "
+            f"You planned {plan.extras}. This is not copied. Enter what you really spent with "
             "inventory travel and inventory expense add."
         )
     if moved := Comparables(store).list(record.inventory_id):
         print(f"Prices moved to {record.inventory_id}: {len(moved)}")
+    if plan.taken_over:
+        print_wrapped(f"Taken over from your plan: {', '.join(plan.taken_over)}")

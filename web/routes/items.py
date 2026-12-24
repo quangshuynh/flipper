@@ -45,6 +45,7 @@ from reports.estimates import EstimateSource, compare_with_estimates
 from reports.item_sales import load_item_sales
 from reports.service import inventory_report
 from research.buying_plan import BuyingPlans
+from research.evidence import Comparables
 from research.prospects import (
     PROSPECT_SOURCES,
     ProspectNotFoundError,
@@ -52,6 +53,7 @@ from research.prospects import (
     Prospects,
 )
 from research.values import ItemValues
+from web.buying_advice import listed
 from web.context import (
     local_today,
     open_attachments,
@@ -233,6 +235,16 @@ def _planned(store: InventoryStore, prospect: ProspectRecord | None) -> str:
     return "" if prospect is None else BuyingPlans(store).get(prospect.prospect_id).extras
 
 
+def _taken_over(store: InventoryStore, prospect: ProspectRecord | None) -> str:
+    """Name what the new item gets from the research for something the owner is adding now."""
+    if prospect is None:
+        return ""
+    names = BuyingPlans(store).get(prospect.prospect_id).taken_over
+    if Comparables(store).list(prospect.prospect_id):
+        names = ("the prices you found", *names)
+    return listed(names) if names else ""
+
+
 def _render_new_item(request: Request, values: dict[str, str], **context):
     return render(
         request,
@@ -304,6 +316,7 @@ def new_item_form(request: Request, like: str = "", prospect: str = "", after: s
             {"acquired_on": local_today().isoformat()} | _known_from(found),
             prospect=found,
             planned=_planned(store, found),
+            taken_over=_taken_over(store, found),
         )
     values = _shared_with(find_item(store, after)) if after else {}
     kept = _filled_in(values) if after else ""
@@ -342,6 +355,7 @@ async def new_item(request: Request):
             fields,
             prospect=prospect,
             planned=planned,
+            taken_over=_taken_over(store, prospect),
             error_message=explain(exc),
             status_code=400,
         )

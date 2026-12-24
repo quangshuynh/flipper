@@ -618,6 +618,30 @@ def test_planned_buying_costs_are_named_and_never_copied(browser, store):
     assert store.get("Q0001").cost_basis.recorded == 560
 
 
+def test_the_form_names_what_the_new_item_takes_over(browser):
+    def said(answer):
+        text = _text(answer).partition(" from your possible purchases. ")[2]
+        return text.partition("The seller's asking price is not filled in")[0].strip()
+
+    page, form = _watch(browser), "/inventory/new?prospect=P0001"
+    assert said(browser.get(form)) == ""
+    _price(browser, page)
+    assert said(browser.get(form)) == "The new item takes over the prices you found."
+    _press(browser, f"{page}/plan", **PLAN)
+    everything = (
+        "The new item takes over the prices you found, the shipping you pay, and what you want to "
+        "earn."
+    )
+    assert said(browser.get(form)) == everything
+    refused = _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="much")
+    assert said(refused) == everything
+
+    # Its amounts are no dollars, and those are all that an item is priced in.
+    page = _watch(browser, title="Another SSD", currency="CAD")
+    _press(browser, f"{page}/plan", **PLAN)
+    assert said(browser.get("/inventory/new?prospect=P0002")) == ""
+
+
 def test_without_planned_buying_costs_none_are_named(browser, store):
     page = _watch(browser)
     _press(browser, f"{page}/plan", **(PLAN | {"travel_cost": "0"}))

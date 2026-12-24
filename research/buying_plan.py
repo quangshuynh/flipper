@@ -220,6 +220,39 @@ class BuyingPlan:
         return " and ".join(planned)
 
     @property
+    def for_the_item(self) -> PricingInputs | None:
+        """What an item that is bought with this plan is priced with, or ``None`` for nothing.
+
+        The expected selling price stays with the prospect: what to ask for the item is a decision
+        of its own. So does an amount of fees that was typed for one price, because it is no rate,
+        and so does every amount in another currency.
+        """
+        if not self.is_saved or self.currency != USD:
+            return None
+        return PricingInputs(
+            fee_profile_id=self.inputs.fee_profile_id,
+            seller_shipping_cents=self.selling.seller_shipping_cents,
+            other_costs_cents=self.selling.other_costs_cents,
+            target_profit_cents=self.inputs.target_profit_cents,
+            target_roi_bps=self.inputs.target_roi_bps,
+        )
+
+    @property
+    def taken_over(self) -> tuple[str, ...]:
+        """Name what the item gets from this plan, as the forms call it."""
+        planned = self.for_the_item
+        if planned is None:
+            return ()
+        targets = (planned.target_profit_cents, planned.target_roi_bps)
+        names = {
+            "the fees you chose": planned.fee_profile_id is not None,
+            "the shipping you pay": planned.seller_shipping_cents is not None,
+            "other selling costs": bool(planned.other_costs_cents),  # every item starts with none
+            "what you want to earn": targets != (None, None),
+        }
+        return tuple(name for name, is_planned in names.items() if is_planned)
+
+    @property
     def fee_summary(self) -> str:
         """What the chosen profile charges on what, or an empty text for an amount of your own."""
         return "" if self.profile is None else self.profile.summary
@@ -502,27 +535,11 @@ def _plan_in(connection: sqlite3.Connection, prospect: ProspectRecord) -> Buying
 def start_pricing(
     connection: sqlite3.Connection, prospect_id: str, *, inventory_internal_id: int, at: str
 ) -> None:
-    """Give an item that was just bought the selling costs and targets that were planned for it.
-
-    The expected selling price stays with the prospect: what to ask for the item is a decision of
-    its own. So does an amount of fees that was typed for one price, because it is no rate.
-    """
+    """Give an item that was just bought the selling costs and targets that were planned for it."""
     prospect = prospect_from(prospect_row(connection, prospect_id))
-    plan = _plan_in(connection, prospect)
-    if not plan.is_saved or plan.currency != USD:
-        return
-    write_pricing(
-        connection,
-        inventory_internal_id,
-        PricingInputs(
-            fee_profile_id=plan.inputs.fee_profile_id,
-            seller_shipping_cents=plan.selling.seller_shipping_cents,
-            other_costs_cents=plan.selling.other_costs_cents,
-            target_profit_cents=plan.inputs.target_profit_cents,
-            target_roi_bps=plan.inputs.target_roi_bps,
-        ),
-        at=at,
-    )
+    planned = _plan_in(connection, prospect).for_the_item
+    if planned is not None:
+        write_pricing(connection, inventory_internal_id, planned, at=at)
 
 
 class BuyingPlans:

@@ -196,6 +196,18 @@ def test_buying_names_the_costs_that_were_planned_and_copies_none(prospect):
         "You planned USD 16.80 for the trip and USD 25.00 for other buying costs. This is not "
         "copied. Enter what you really spent with inventory travel and inventory expense add."
     ) in " ".join(output.split())
+    assert "Taken over" not in output
+
+
+def test_buying_names_what_the_item_takes_over_from_the_plan(prospect):
+    prospect("comparables add P0001 --sold 240 --shipping 12 --date 2026-12-02")
+    plan = {"selling_fees": "30", "outbound_shipping": "12", "target_profit": "40"}
+    BuyingPlans(prospect.store).save("P0001", parse_buying(plan, currency="USD"))
+    output = prospect("prospects buy P0001 --cost 150")
+    assert output.endswith(
+        "Prices moved to Q0001: 1\n"
+        "Taken over from your plan: the shipping you pay, what you want to earn\n"
+    )
 
 
 def test_buying_takes_other_answers_than_those_of_the_prospect(prospect):

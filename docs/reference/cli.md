@@ -87,9 +87,11 @@ A plan for a [possible purchase](../guides/possible-purchases.md#what-to-pay-at-
 the browser. `prospects show` prints what to pay at most by that plan, or what it still needs.
 
 `prospects buy` needs the price you paid, because the asking price is not a cost. The prices you
-found move to the new item, and so do its category and what you planned for selling it. A trip and
-other buying costs that you planned are named and not copied. These commands correct a possible
-purchase or decide against it:
+found move to the new item, and it takes over the category. From a plan in US dollars it also takes
+over the fees you chose, the shipping you pay, other selling costs, and what you want to earn. The
+command names what it took over. An amount of fees that you typed stays behind, because it counts
+for one price only. A trip and other buying costs that you planned are named and not copied. These
+commands correct a possible purchase or decide against it:
 
 ```bash
 python main.py prospects add --title "16 GB DDR4 kit" --source craigslist --asking-price 25

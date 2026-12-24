@@ -632,6 +632,12 @@ def test_what_was_planned_for_selling_it_moves_to_the_item(store, plans):
         target_profit="80",
         target_roi="10",
     )
+    assert before.taken_over == (
+        "the fees you chose",
+        "the shipping you pay",
+        "other selling costs",
+        "what you want to earn",
+    )
     item = _buy(store)
     priced = ItemPricing(store).inputs(item.inventory_id)
     assert priced.fee_profile_id == ebay.internal_id
@@ -650,7 +656,7 @@ def test_what_was_planned_for_selling_it_moves_to_the_item(store, plans):
 
 
 def test_an_amount_of_fees_typed_for_one_price_is_no_rate_for_another(store):
-    _saved(store)
+    assert _saved(store).taken_over == ("the shipping you pay",)
     priced = ItemPricing(store).inputs(_buy(store).inventory_id)
     assert (priced.own_rate_bps, priced.own_fixed_cents) == (None, None)
     assert priced.seller_shipping_cents == 18_00
@@ -660,7 +666,8 @@ def test_without_a_plan_the_item_starts_like_any_other(store, plans):
     ebay = FeeProfiles(store).from_preset("ebay_no_store")
     _saved(store, fee_profile=str(ebay.internal_id), target_profit="80")
     # The page would start with the fees and the target of the last plan. Nobody has saved them.
-    assert plans.get(_prospect(store)).inputs.target_profit_cents == 80_00
+    unsaved = plans.get(_prospect(store))
+    assert (unsaved.inputs.target_profit_cents, unsaved.taken_over) == (80_00, ())
     bought = _buy(store, "P0002")
     other = add_item(store, NewItem(title="Something else"))
     pricing = ItemPricing(store)
@@ -668,7 +675,8 @@ def test_without_a_plan_the_item_starts_like_any_other(store, plans):
 
 
 def test_amounts_in_another_currency_stay_with_the_prospect(store):
-    _saved(store, prospect={"currency": "CAD"}, target_profit="80")
+    plan = _saved(store, prospect={"currency": "CAD"}, target_profit="80")
+    assert plan.taken_over == ()
     bought = _buy(store)
     assert ItemPricing(store).inputs(bought.inventory_id).seller_shipping_cents is None
 
