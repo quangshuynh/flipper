@@ -98,6 +98,19 @@ def test_the_limit_of_a_saved_plan_is_shown(prospect, plan, said):
     assert said.replace("Pay at most", "Your limit was") in prospect("prospects show P0001")
 
 
+def test_the_limit_ends_with_the_condition_it_was_planned_for(prospect):
+    known = dict.fromkeys(("tax", "travel_cost", "other_acquisition_cost"), "0")
+    known |= {"expected_resale": "240", "selling_fees": "40", "outbound_shipping": "15"}
+    prospect("prospects update P0001 --inbound-shipping 0")
+    plan = parse_buying(known | {"other_selling_cost": "0"}, currency="USD")
+    BuyingPlans(prospect.store).save("P0001", plan)
+    assert prospect("prospects update P0001 --condition for_parts").endswith(
+        "Pay at most: unknown\n"
+        "Still unknown: expected selling price\n"
+        "Does not count: USD 240.00 was for an untested one\n"
+    )
+
+
 def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
     prospect("comparables add P0001 --sold 240 --date 2026-12-02")
     assert prospect("prospects buy P0001 --cost 150 --tax 12 --category gpu") == (

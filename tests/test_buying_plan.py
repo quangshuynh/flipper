@@ -148,6 +148,50 @@ def test_tax_follows_the_price(store):
     assert (limit.tax_cents, limit.profit_cents) == (42_19, 80_00)
 
 
+def test_an_expected_price_counts_only_for_the_condition_it_was_entered_for(store, plans):
+    plan = _saved(store, target_profit="80")
+    records = _found(store, "P0001", ("790", "0", ""), ("800", "0", ""))
+    assert plan.limit.price_cents and plan.deal_score(records, as_of=TODAY).available
+
+    Prospects(store).update("P0001", PROSPECT | {"condition": "for_parts"})
+    plan = plans.get("P0001")
+    assert plan.expected_cents is None
+    assert plan.missing == ("expected selling price",)
+    assert plan.outdated_expectation == "USD 790.00 was for a tested one"
+    assert plan.limit == PurchaseLimit(None, plan.missing)
+    assert not plan.deal_score(records, as_of=TODAY).available
+    # What was typed stays in its field. Saving it again says that it still holds.
+    assert buying_fields(plan.inputs)["expected_resale"] == "790.00"
+    plan = plans.save("P0001", plan.inputs)
+    assert (plan.expected_cents, plan.outdated_expectation) == (790_00, "")
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "said"),
+    [
+        ("used_tested", "used_tested", ""),
+        ("used_tested", "used_untested", "USD 790.00 was for a tested one"),
+        ("for_parts", "used_tested", "USD 790.00 was for a broken one"),
+        # Not knowing the condition contradicts nothing, but a broken one needs its own price.
+        ("unknown", "used_tested", ""),
+        ("used_tested", "unknown", ""),
+        ("unknown", "for_parts", "USD 790.00 was entered before the condition was known"),
+    ],
+)
+def test_a_new_condition_asks_for_the_expected_price_again(store, plans, before, now, said):
+    _saved(store, {"condition": before})
+    Prospects(store).update("P0001", PROSPECT | {"condition": now})
+    plan = plans.get("P0001")
+    assert plan.outdated_expectation == said
+    assert (plan.expected_cents is None) == bool(said)
+
+
+def test_a_new_condition_changes_nothing_while_no_price_is_expected(store, plans):
+    _saved(store, expected_resale="")
+    Prospects(store).update("P0001", PROSPECT | {"condition": "for_parts"})
+    assert plans.get("P0001").outdated_expectation == ""
+
+
 def test_an_amount_of_tax_that_is_no_round_rate_stays_as_entered(store):
     plan = _saved(store, prospect={"base_price": "525"}, tax="43.13")
     assert plan.at_asking.tax_cents == 43_13
@@ -354,6 +398,14 @@ def test_fees_and_targets_of_the_last_plan_are_suggested_for_the_next(store, pla
     abroad = plans.get(_prospect(store, currency="CAD"))
     assert (abroad.profile, abroad.suggested_by) == (None, None)
     assert abroad.inputs.target_profit_cents is None
+
+
+def test_a_plan_without_fees_and_targets_suggests_nothing_for_the_next(store, plans):
+    """What the last one should sell for, and in which condition, is about that one only."""
+    _saved(store, selling_fees="", expected_resale="790")
+    following = plans.get(_prospect(store, title="Another one"))
+    assert following.suggested_by is None
+    assert following.inputs.expected_for is None
 
 
 def test_nothing_is_suggested_for_one_that_was_already_bought(store, plans):

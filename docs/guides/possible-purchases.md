@@ -75,6 +75,10 @@ Facebook Marketplace, on r/hardwareswap, on Craigslist, or with a local seller. 
 you want to earn are taken over from the last possible purchase that you planned, and the page says
 from which one.
 
+The expected selling price counts only for the condition that you had noted when you saved it. What a
+tested card brings says nothing about a broken one. When you change the condition, there is no limit
+until you save the assumptions again, with a new price or with the same one.
+
 **Tax at the asking price** is an amount. If you pay less than the seller asks, the tax falls with
 the price, so the limit counts it as a share of the price.
 

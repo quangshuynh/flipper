@@ -26,6 +26,7 @@ from inventory.amounts import clean_text, format_money, parse_day, parse_usd, re
 from inventory.details import details_in
 from inventory.errors import InventoryValidationError
 from inventory.events import changed_fields, record_event
+from research.conditions import is_for_another, one_in
 from research.estimate import METHOD_VERSION, Confidence, MarketEstimate
 from research.evidence import (
     ComparableRecord,
@@ -44,16 +45,6 @@ VALUE_BASES: dict[str, str] = {
     OWN_JUDGEMENT: "Your own judgement",
 }
 VALUE_NOTE_MAX = 500
-
-_FOR_PARTS = "for_parts"
-# What an item in each condition is called in a sentence about its value.
-_ONE = {
-    "new": "a new one",
-    "open_box": "an open-box one",
-    "used_tested": "a tested one",
-    "used_untested": "an untested one",
-    _FOR_PARTS: "a broken one",
-}
 
 
 @dataclass(frozen=True)
@@ -93,7 +84,7 @@ class ValueRecord:
             return ""
         if self.condition is None:
             return "noted without a condition"
-        return f"for {_ONE.get(self.condition, 'one in another condition')}"
+        return f"for {one_in(self.condition)}"
 
 
 _VALUE_SELECT = """SELECT market_values.*, inventory_items.inventory_id,
@@ -121,19 +112,8 @@ def _value(row: sqlite3.Row) -> ValueRecord:
         valued_on=date.fromisoformat(row["valued_on"]),
         created_at=row["created_at"],
         condition=row["condition"],
-        is_outdated=_is_for_another(row["condition"], row["condition_now"]),
+        is_outdated=is_for_another(row["condition"], row["condition_now"]),
     )
-
-
-def _is_for_another(condition: str | None, now: str | None) -> bool:
-    """Whether a value was for the item in another condition than it is in now.
-
-    Not knowing one of the two contradicts nothing. Only a broken item needs a value that says so,
-    because what others pay is for working ones.
-    """
-    if now == _FOR_PARTS:
-        return condition != _FOR_PARTS
-    return None not in (condition, now) and condition != now
 
 
 def current_of(values: Iterable[ValueRecord]) -> ValueRecord | None:

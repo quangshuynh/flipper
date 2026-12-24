@@ -28,6 +28,7 @@ from deals.analysis import (
     expected_sale_time,
     score_deal,
 )
+from deals.comparables import ComparableCondition
 from deals.models import CostComponent, Money, SourceIdentity, TimeToSale
 from deals.scoring import DealScore
 from deals.travel import TripEstimate
@@ -35,6 +36,7 @@ from inventory.amounts import format_money, format_percent, parse_percent, parse
 from inventory.errors import InventoryValidationError
 from marketplace.fee_profiles import FeeProfile, profile_in
 from marketplace.pricing import HIGHEST_TARGET_RETURN, PricingInputs, write_pricing
+from research.conditions import is_for_another, one_in
 from research.evidence import ComparableRecord, estimate_from, sold_totals
 from research.prospects import (
     BOUGHT,
@@ -103,13 +105,15 @@ class BuyingInputs:
     """The owner's assumptions about buying one thing and selling it again.
 
     ``assumptions`` always has every name in ``ASSUMPTION_NAMES``, as text that a form can show. A
-    blank is unknown. Amounts are in the currency of the prospect.
+    blank is unknown. Amounts are in the currency of the prospect. ``expected_for`` is the condition
+    the prospect was in when the expected selling price was saved, if anybody had said so.
     """
 
     assumptions: Mapping[str, str]
     fee_profile_id: int | None = None
     target_profit_cents: int | None = None
     target_roi_bps: int | None = None
+    expected_for: str | None = None
 
 
 @dataclass(frozen=True)
@@ -156,7 +160,19 @@ class BuyingPlan:
 
     @property
     def expected_cents(self) -> int | None:
-        return self._cents("expected_resale")
+        """What it should sell for, unless that was entered for one in another condition."""
+        return None if self.outdated_expectation else self._cents("expected_resale")
+
+    @property
+    def outdated_expectation(self) -> str:
+        """Say why the typed price does not count, as in "USD 340.00 was for a tested one"."""
+        typed, before = self._cents("expected_resale"), self.inputs.expected_for
+        if typed is None or not is_for_another(before, _condition(self.prospect)):
+            return ""
+        amount = format_money(typed, self.currency)
+        if before is None:
+            return f"{amount} was entered before the condition was known"
+        return f"{amount} was for {one_in(before)}"
 
     @cached_property
     def _trip(self) -> tuple[CostComponent, TripEstimate | None]:
@@ -304,6 +320,8 @@ class BuyingPlan:
     def deal_values(self) -> dict[str, str]:
         """The assumptions as the Deal Score takes them, with the fees of the profile as amount."""
         values = dict(self.inputs.assumptions)
+        if self.outdated_expectation:
+            values["expected_resale"] = ""
         if self.profile is not None:
             estimate = self.at_asking.estimate
             fees = None if estimate is None else estimate.total_fees_cents
@@ -341,6 +359,12 @@ class BuyingPlan:
             else f"The median of {sold.count} sold prices is"
         )
         return f"{asks}. {found} {median}, with shipping and your adjustments."
+
+
+def _condition(prospect: ProspectRecord) -> str | None:
+    """The condition that the seller named, or ``None`` while nobody knows it."""
+    condition = prospect.fields["condition"]
+    return None if condition == ComparableCondition.UNKNOWN.value else condition
 
 
 def _in_cents(text: str) -> int | None:
@@ -429,6 +453,7 @@ def _read(row: sqlite3.Row) -> BuyingInputs:
         fee_profile_id=row["fee_profile_internal_id"],
         target_profit_cents=row["target_profit_cents"],
         target_roi_bps=row["target_roi_bps"],
+        expected_for=stored.get("expected_for"),
     )
 
 
@@ -452,7 +477,7 @@ def _plan_in(connection: sqlite3.Connection, prospect: ProspectRecord) -> Buying
         # Fees and targets rarely change from one purchase to the next. Another currency does
         # change them.
         if last and json.loads(last["fields_json"])["currency"] == prospect.fields["currency"]:
-            usual = replace(_read(last), assumptions=inputs.assumptions)
+            usual = replace(_read(last), assumptions=inputs.assumptions, expected_for=None)
             if usual != inputs:
                 inputs, suggested_by = usual, last["prospect_id"]
     profile = None
@@ -507,7 +532,10 @@ class BuyingPlans:
             ]
 
     def save(self, prospect_id: str, inputs: BuyingInputs) -> BuyingPlan:
-        """Replace the plan of a prospect that was not bought yet."""
+        """Replace the plan of a prospect that was not bought yet.
+
+        Its expected selling price then counts for the condition that the prospect is in now.
+        """
         with self._store.transaction() as connection:
             prospect = prospect_from(unbought_prospect_row(connection, prospect_id))
             if inputs.fee_profile_id is not None:
@@ -525,7 +553,7 @@ class BuyingPlans:
                     updated_at = excluded.updated_at""",
                 (
                     prospect.internal_id,
-                    json.dumps(dict(inputs.assumptions)),
+                    json.dumps(dict(inputs.assumptions) | {"expected_for": _condition(prospect)}),
                     inputs.fee_profile_id,
                     inputs.target_profit_cents,
                     inputs.target_roi_bps,

@@ -32,7 +32,8 @@ def buying_advice(plan: BuyingPlan) -> BuyingAdvice:
         )
         if is_over:
             return BuyingAdvice("No limit was worked out", f"It still needed {needs}.")
-        return BuyingAdvice("No limit yet", f"It still needs {needs}.")
+        outdated = f" {plan.outdated_expectation}." if plan.outdated_expectation else ""
+        return BuyingAdvice("No limit yet", f"It still needs {needs}.{outdated}")
     if limit.price_cents is None:
         if has_target:
             return BuyingAdvice("No price reaches your target", limit.impossible, is_met=False)

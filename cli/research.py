@@ -237,6 +237,8 @@ def _print_limit(plan: BuyingPlan) -> None:
     if limit.missing:
         print(f"{label}: {UNKNOWN}")
         print_unknown(limit.missing)
+        if plan.outdated_expectation:
+            print_wrapped(f"Does not count: {plan.outdated_expectation}")
     elif limit.price_cents is None:
         print(f"{label}: no price is low enough {goal}")
     else:

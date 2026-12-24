@@ -15,6 +15,7 @@ from marketplace.pricing import ItemPricing
 from research.buying_plan import BuyingPlans
 from research.evidence import Comparables
 from research.prospects import Prospects
+from tests.page_forms import read_form
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
@@ -193,6 +194,28 @@ def test_saved_assumptions_say_what_to_pay_at_most(browser, store):
     assert "You would receive USD 655.56 Profit USD 29.56" in text
     assert "A return of 4.7% on what it would cost you." in text
     assert "An estimate, not a result." in text
+
+
+def test_a_new_condition_takes_the_limit_back_until_the_price_is_confirmed(browser, store):
+    page = _watch(browser)
+    _press(browser, f"{page}/plan", **PLAN)
+    _press(browser, f"{page}/edit", **(SSD | {"condition": "for_parts"}))
+
+    changed = browser.get(page)
+    text = _text(changed)
+    assert (
+        "No limit yet It still needs the expected selling price. USD 790.00 was for a tested one."
+    ) in text
+    assert "Pay at most" not in text
+    assert "USD 790.00 was for a tested one. Save it again if you still expect it." in text
+    typed = read_form(changed, f"{page}/plan")
+    assert typed["expected_resale"] == "790.00"
+    listed = "Unknown It still needs the expected selling price. USD 790.00 was for a tested one."
+    assert listed in _text(browser.get("/deals"))
+
+    saved = _follow(browser, _press(browser, f"{page}/plan", **typed))
+    assert "Assumptions saved. Pay at most USD 569.56." in _text(saved)
+    assert "for a tested one" not in _text(saved)
 
 
 def test_another_price_can_be_tried_without_saving_anything(browser, store):
