@@ -175,6 +175,12 @@ def test_an_event_rolls_back_with_the_change_it_describes(store):
     assert kinds(store) == ["added"]
 
 
+# SQLite deletes the old row for this one without asking the trigger that refuses a deletion.
+_REPLACE_EVENT = """INSERT OR REPLACE INTO item_events
+    (event_id, inventory_internal_id, occurred_at, kind, summary)
+    VALUES (1, 1, '2026-01-01T00:00:00Z', 'added', 'Something else')"""
+
+
 def test_history_is_append_only_and_scoped_to_its_item(store):
     add(store)
     add(store, title="Example RTX 4080")
@@ -182,13 +188,42 @@ def test_history_is_append_only_and_scoped_to_its_item(store):
     second = history.list("Q0002")[0]
 
     with sqlite3.connect(store.path) as connection:
-        for statement in ("UPDATE item_events SET summary = 'x'", "DELETE FROM item_events"):
+        for statement in (
+            "UPDATE item_events SET summary = 'x'",
+            "DELETE FROM item_events",
+            _REPLACE_EVENT,
+        ):
             with pytest.raises(sqlite3.IntegrityError, match="append-only"):
                 connection.execute(statement)
     with pytest.raises(ItemEventNotFoundError):
         history.get("Q0001", second.event_id)
     assert history.get("Q0002", second.event_id) == second
     assert [event.inventory_id for event in history.recent(limit=1)] == ["Q0002"]
+
+
+@pytest.mark.parametrize("version", [16, 26])
+def test_an_older_history_is_kept_protected_and_continued(tmp_path, monkeypatch, version):
+    path = database_at_version(tmp_path / "inventory.db", version, monkeypatch)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO inventory_items (
+                inventory_id, title, source, acquired_at, acquisition_cost_cents, quantity, status
+            ) VALUES ('Q0001', 'Older item', 'Estate sale', '2026-08-01', 1234, 1, 'acquired')"""
+        )
+        connection.execute("UPDATE inventory_id_sequence SET last_value = 1")
+        connection.execute(_REPLACE_EVENT.replace("Something else", "Added in August"))
+
+    store = InventoryStore(path)
+    store.transition_status("Q0001", "listed")
+
+    with sqlite3.connect(path) as connection:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            connection.execute(_REPLACE_EVENT)
+    assert [(event.event_id, event.summary) for event in ItemHistory(store).list("Q0001")][-1] == (
+        1,
+        "Added in August",
+    )
+    assert kinds(store) == ["added", "status"]
 
 
 def test_long_summaries_are_shortened_instead_of_failing_the_change(store):

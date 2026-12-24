@@ -519,6 +519,22 @@ def _condition_of_a_value(connection: sqlite3.Connection) -> None:
     )
 
 
+def _no_replaced_entries(connection: sqlite3.Connection) -> None:
+    """v27: the tables that only grow also refuse ``INSERT OR REPLACE`` of a row that they have.
+
+    SQLite deletes the old row for it without running the trigger that refuses a deletion.
+    """
+    for table, key, message in (
+        ("item_events", "event_id", "item history is append-only"),
+        ("market_values", "internal_id", "recorded values are append-only"),
+    ):
+        connection.execute(
+            f"""CREATE TRIGGER {table}_immutable_insert BEFORE INSERT ON {table}
+            WHEN EXISTS (SELECT 1 FROM {table} WHERE {key} = NEW.{key})
+            BEGIN SELECT RAISE(ABORT, '{message}'); END"""
+        )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -531,6 +547,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (24, _costs_before_a_return),
     (25, _sent_back_to_the_seller),
     (26, _condition_of_a_value),
+    (27, _no_replaced_entries),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

@@ -1111,7 +1111,17 @@ def test_the_current_value_of_every_item_is_read_at_once(store, values):
 
 
 @pytest.mark.parametrize(
-    "statement", ["UPDATE market_values SET value_cents = 1", "DELETE FROM market_values"]
+    "statement",
+    [
+        "UPDATE market_values SET value_cents = 1",
+        "DELETE FROM market_values",
+        """INSERT OR REPLACE INTO market_values
+            (internal_id, inventory_internal_id, value_cents, basis, confidence, evidence_json,
+             valued_on, created_at)
+            VALUES (1, 1, 1, 'own_judgement', 'none', '{}', '2026-01-01', '2026-01-01T00:00:00Z')
+        """,
+    ],
+    ids=["update", "delete", "replace"],
 )
 def test_the_database_refuses_to_rewrite_a_recorded_value(store, values, statement):
     add_item(store)

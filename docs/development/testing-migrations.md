@@ -64,13 +64,14 @@ item, owned through an explicit foreign key. It changes no existing table or row
 are exact integer cents where `NULL` means unknown, and checks keep the minimum offer at or below
 the asking price. Drafts never feed valuation or accounting.
 
-Versions 16 to 23 only add tables. Versions 24 and 26 add a column to one of those, and version 25
-writes another one anew, with all of its rows. None of them changes what was recorded before, and
-they invent nothing for older records: what was never entered stays unknown.
+Versions 16 to 23 only add tables. Versions 24 and 26 add a column to one of those, version 25
+writes another one anew, with all of its rows, and version 27 adds a trigger to two of them. None of
+them changes what was recorded before, and they invent nothing for older records: what was never
+entered stays unknown.
 
 | Version | Tables | What they hold |
 | --- | --- | --- |
-| 16 | `item_events` | The history of an item. The database itself refuses to change or delete a line. The history of an older item starts with the upgrade |
+| 16 | `item_events` | The history of an item. The database itself refuses to change or delete a line, and since version 27 to replace one. The history of an older item starts with the upgrade |
 | 17 | `purchase_costs`, `item_expenses` | Purchase tax and shipping apart from the price, and repairs or credits later on. Without a row, the older price is still the whole cost. An expense is voided, never deleted |
 | 18 | `manual_sales`, `sale_voids`, `sale_returns`, `item_archives` | Sales entered by hand, reversible corrections and returns, and why an item was archived |
 | 19 | `item_details`, `item_serials` | Category, attributes, condition, accessories, and warranty. Serial numbers have a table of their own, because pages, histories, and exports leave them out unless the owner asks |
@@ -81,6 +82,7 @@ they invent nothing for older records: what was never entered stays unknown.
 | 24 | `sale_returns` | Which costs a sale had when its item came back. If the return is cancelled, only a kind of cost that is still the same counts as confirmed again |
 | 25 | `item_archives` | Allows one more reason: the item was sent back to the seller. SQLite cannot change the check of a table, so the table is rebuilt |
 | 26 | `market_values` | Which condition an item was in when it was valued. A value counts only for that one. A value from before does not say it, and counts unless the item is for parts |
+| 27 | `item_events`, `market_values` | A trigger each. `INSERT OR REPLACE` deletes the old row without asking the trigger that refuses a deletion, so this one refuses the insert |
 
 Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
 Q-numbers, so their numbers are never used twice.
