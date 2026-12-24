@@ -609,3 +609,36 @@ def test_cli_export_failure_leaves_existing_file_untouched(ledger, tmp_path, mon
     assert "database is locked" in capsys.readouterr().err
     assert output.read_bytes() == b"previous export"
     assert list(tmp_path.glob(".sales.csv.*")) == []
+
+
+def test_cli_export_into_a_folder_asks_for_a_file(ledger, tmp_path, capsys):
+    database, _store = ledger
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    export = ["reports", "--database", str(database), "export", "sales"]
+    assert main.main([*export, "--output", str(folder)]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {folder} is a folder; name a file in it, such as {folder / 'sales.csv'}\n"
+    )
+    assert list(tmp_path.glob(".exports.*")) == []
+
+
+def test_cli_export_names_a_file_that_another_program_has_open(
+    ledger, tmp_path, monkeypatch, capsys
+):
+    database, _store = ledger
+    output = tmp_path / "sales.csv"
+    output.write_bytes(b"previous export")
+
+    def refused(source, target):  # what Windows says while a spreadsheet shows the file
+        raise PermissionError(13, "Access is denied", source, 5, target)
+
+    monkeypatch.setattr("cli.reports.os.replace", refused)
+    export = ["reports", "--database", str(database), "export", "sales"]
+    assert main.main([*export, "--output", str(output)]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {output} cannot be replaced; close it if another program has it open, such as a "
+        "spreadsheet, or name another file\n"
+    )
+    assert output.read_bytes() == b"previous export"
+    assert list(tmp_path.glob(".sales.csv.*")) == []

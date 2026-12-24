@@ -538,6 +538,11 @@ def _check(store: InventoryStore, args: argparse.Namespace) -> int:
 
 
 def _export(store: InventoryStore, args: argparse.Namespace) -> None:
+    if args.output is not None and args.output.is_dir():
+        file = args.output / f"{args.dataset}.csv"
+        raise InventoryValidationError(
+            f"{args.output} is a folder; name a file in it, such as {file}"
+        )
     content = EXPORTS[args.dataset](store)
     if args.output is None:
         sys.stdout.buffer.write(content)
@@ -554,7 +559,13 @@ def _replace(path: Path, content: bytes) -> None:
     try:
         with os.fdopen(handle, "wb") as file:
             file.write(content)
-        os.replace(temporary, path)
+        try:
+            os.replace(temporary, path)
+        except PermissionError as exc:
+            raise InventoryValidationError(
+                f"{path} cannot be replaced; close it if another program has it open, such as a "
+                "spreadsheet, or name another file"
+            ) from exc
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
