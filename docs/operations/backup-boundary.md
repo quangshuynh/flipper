@@ -115,7 +115,9 @@ The command resolves storage the same way as every other command (`--database`,
 2. Opens the source **read-only** and takes a consistent snapshot through SQLite's online backup API
    in a single step. The snapshot is exactly one committed state. Concurrent readers are unaffected.
    A concurrent writer waits briefly for the read lock, and an uncommitted write is not captured.
-   The source is never migrated or modified, and its rollback-journal mode is left alone.
+   The source is never migrated or modified, and its rollback-journal mode is left alone. Only
+   after a crash in the middle of a change does SQLite first take that unfinished change back, as it
+   does whenever Flipper opens the database.
 3. Reads the attachment list **from the snapshot** and stream-copies exactly those files, hashing
    them as it goes. Flipper writes an attachment file before committing its metadata and moves a
    file away before deleting its metadata. A referenced file that is missing therefore usually means

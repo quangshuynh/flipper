@@ -27,6 +27,7 @@ from inventory.attachments import AttachmentService
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
 from reports.csv_export import escape_text, export_inventory_csv, export_sales_csv
+from tests.crash import crash_while_writing
 from tests.schema_helpers import database_at_version
 
 NOW = datetime(2026, 9, 20, 12, 0, tzinfo=timezone.utc)
@@ -755,6 +756,13 @@ def test_a_change_that_is_not_committed_is_not_exported(database, tmp_path):
         writer.execute("ROLLBACK")
 
     assert _tables(members)["inventory_items"][0]["title"] == TITLE
+
+
+def test_an_export_works_right_after_a_crash(database, tmp_path):
+    before = portable_bytes(database, now=NOW)
+    journal = crash_while_writing(database)
+    assert portable_bytes(database, now=NOW) == before
+    assert not journal.exists()
 
 
 def test_a_database_from_an_older_flipper_is_exported_but_not_upgraded(tmp_path, monkeypatch):

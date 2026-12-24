@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +30,7 @@ from backup.service import (
 from inventory.attachments import AttachmentService
 from inventory.profile import mark_as_demo
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
+from tests.crash import crash_while_writing
 from tests.schema_helpers import database_at_version
 
 NOW = datetime(2026, 9, 20, 12, 0, tzinfo=timezone.utc)
@@ -326,6 +328,8 @@ def test_backup_excludes_uncommitted_concurrent_write(source, tmp_path):
     writer.execute("BEGIN IMMEDIATE")
     writer.execute("UPDATE inventory_id_sequence SET last_value = 99")
     writer.execute("UPDATE inventory_items SET notes = 'uncommitted' WHERE inventory_id = 'Q0001'")
+    # This journal belongs to a program that is still running, so it is left alone.
+    assert source.database.with_name(f"{source.database.name}-journal").exists()
     try:
         result = create_backup(source.database, tmp_path / "out", name="during")
     finally:
@@ -383,6 +387,34 @@ def test_backup_during_continuous_writes_is_one_consistent_state(source, tmp_pat
         # The allocator and the rows it allocated were captured from the same commit.
         assert last == highest
         assert result.manifest["table_row_counts"]["inventory_items"] == count
+
+
+def test_a_backup_works_right_after_a_crash(source, tmp_path):
+    before = database_state(source.database)
+    journal = crash_while_writing(source.database)
+
+    result = create_backup(source.database, tmp_path / "out")
+
+    assert verify_backup(result.path).ok
+    assert result.manifest["logical_fingerprint"]["sha256"] == before.fingerprint
+    # The records themselves are as they were before the change that was never finished.
+    assert not journal.exists()
+    assert database_state(source.database) == before
+
+
+def test_the_check_of_restored_records_works_right_after_a_crash(made, tmp_path):
+    restored = restore_backup(made, tmp_path / "restored").destination
+    journal = crash_while_writing(restored / "flipper_inventory.db")
+    assert verify_restored(made, restored).ok
+    assert not journal.exists()
+
+
+def test_several_programs_can_ask_right_after_a_crash(source):
+    before = database_state(source.database)
+    crash_while_writing(source.database)
+    with ThreadPoolExecutor(4) as programs:
+        states = list(programs.map(database_state, [source.database] * 4))
+    assert states == [before] * 4
 
 
 def test_existing_backup_destination_is_never_overwritten(made, source, tmp_path):
@@ -605,6 +637,12 @@ def test_only_a_demo_keeps_backups_in_its_own_folder(source, demo, tmp_path):
     assert service.demo_backup_dir(source.database) is None
     with pytest.raises(BackupError, match="must be outside"):
         create_backup(source.database, source.data_dir / "backups")
+
+
+def test_a_demo_is_recognized_right_after_a_crash(demo):
+    """Otherwise its backup would go among the owner's own."""
+    crash_while_writing(demo)
+    assert service.demo_backup_dir(demo) == demo.parent / "backups"
 
 
 def test_asking_whether_a_database_is_a_demo_changes_nothing(tmp_path, monkeypatch):

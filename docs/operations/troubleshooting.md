@@ -24,7 +24,9 @@ lies beside the database and is named after the old version of the database, for
 `flipper_inventory.before-upgrade-v15.db`:
 
 1. Stop Flipper, and install the older version again.
-2. Rename `flipper_inventory.db`, for example to `flipper_inventory.newer.db`.
+2. Rename `flipper_inventory.db`, for example to `flipper_inventory.newer.db`. If a crash left a
+   `flipper_inventory.db-journal` beside it, rename that to `flipper_inventory.newer.db-journal`,
+   because it belongs to this file only.
 3. Copy the file from before the upgrade, and name the new copy `flipper_inventory.db`.
 
 Everything that you recorded after the upgrade is missing in it. Without such a copy, [restore a

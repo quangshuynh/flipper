@@ -47,6 +47,7 @@ from research.evidence import Comparables
 from research.prospects import Prospects
 from research.values import FROM_COMPARABLES, OWN_JUDGEMENT, ItemValues
 from sales.corrections import SaleCorrections
+from tests.crash import crash_while_writing
 from tests.test_item_pages import _text
 from tests.web_client import local_client
 from web.app import app
@@ -605,6 +606,18 @@ def test_an_existing_demo_is_replaced_only_on_request(tmp_path, quick):
     assert len(InventoryStore(demo.database).list()) == 2
     assert len(list(demo.attachments.iterdir())) == 1
     assert {path.name for path in tmp_path.iterdir()} == {"demo", "mine.png"}
+
+
+def test_a_demo_can_be_opened_and_replaced_right_after_a_crash(tmp_path, quick):
+    demo = create_demo(tmp_path / "demo", today=TODAY)
+    before = database_state(demo.database)
+    crash_while_writing(demo.database)
+    assert open_demo(demo.folder, today=TODAY) == demo
+    assert database_state(demo.database) == before
+
+    crash_while_writing(demo.database)
+    create_demo(demo.folder, today=TODAY, replace=True)
+    assert {path.name for path in demo.folder.iterdir()} == {"inventory.db", "attachments"}
 
 
 def test_the_backups_of_a_demo_are_deleted_together_with_it(tmp_path, quick):

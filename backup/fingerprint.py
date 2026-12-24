@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +43,9 @@ class DatabaseState:
 def open_read_only(path: str | Path, *, immutable: bool = False) -> sqlite3.Connection:
     """Open an existing database without the ability to create or modify it.
 
+    After a crash in the middle of a change, SQLite first takes that change back, as it does
+    whenever the database is opened.
+
     ``immutable`` additionally tells SQLite the file cannot change, so no lock or journal files
     are touched. Use it only for closed artifacts such as a finished backup, never for a live
     database another process may write.
@@ -49,11 +53,25 @@ def open_read_only(path: str | Path, *, immutable: bool = False) -> sqlite3.Conn
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError("database file does not exist")
-    uri = path.resolve().as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
+    path = path.resolve()
+    if not immutable:
+        _take_back_unfinished_change(path)
+    uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if immutable else "")
     connection = sqlite3.connect(uri, uri=True, timeout=30, isolation_level=None)
     # Compare stored text byte-for-byte rather than through Python string decoding.
     connection.text_factory = bytes
     return connection
+
+
+def _take_back_unfinished_change(path: Path) -> None:
+    """Let SQLite use the journal of a program that crashed, which a reader is not allowed to.
+
+    A journal also lies there while another program makes a change. SQLite can tell them apart, and
+    leaves that one alone.
+    """
+    if path.with_name(f"{path.name}-journal").exists():
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=30)) as writer:
+            writer.execute("SELECT 1 FROM sqlite_master").fetchone()
 
 
 def _quote(identifier: str) -> str:
