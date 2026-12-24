@@ -99,7 +99,8 @@ profit depends on. Until then the page says what is missing.
 It is for comparing finds with each other, and it is no advice to buy. Full marks need a return of
 300%, so a purchase that you may well want to make can score 4 or 5. Whether the price is low enough
 is what **Pay at most** says. The score therefore stands there as a number with its confidence, and
-each part says what it does to the score, such as **Lowers the score**.
+each part says what it does to the score, such as **Lowers the score**. It is never surer than the
+estimate from the same prices.
 
 What the seller asks counts with the shipping to you, because the prices you found count with
 theirs. The score takes them from **What similar ones sold for**, so your adjustments count as well.

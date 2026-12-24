@@ -30,7 +30,7 @@ from deals.analysis import (
 )
 from deals.comparables import ComparableCondition
 from deals.models import CostComponent, Money, SourceIdentity, TimeToSale
-from deals.scoring import DealScore
+from deals.scoring import DealScore, DealScoreConfidence
 from deals.travel import TripEstimate
 from inventory.amounts import format_money, format_percent, parse_percent, parse_usd
 from inventory.errors import InventoryValidationError
@@ -61,7 +61,7 @@ from sales.profitability import (
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
-    from research.estimate import PriceSummary
+    from research.estimate import MarketEstimate, PriceSummary
 
 # What each assumption is called wherever it is missing or refused.
 EXPECTED_PRICE = "expected selling price"
@@ -72,7 +72,7 @@ SHIPPING_TO_YOU = "shipping to you"
 AMOUNT_NAMES = {
     "expected_resale": EXPECTED_PRICE,
     "selling_fees": "selling fees",
-    "outbound_shipping": "your shipping cost",
+    "outbound_shipping": "shipping you pay",
     "other_selling_cost": "other selling costs",
     "tax": PURCHASE_TAX,
     "travel_cost": TRIP_COST,
@@ -332,11 +332,14 @@ class BuyingPlan:
         """Score what the seller asks against the prices found for it, and against this plan.
 
         The prices found are what buyers paid in all. What the seller asks therefore counts with
-        the shipping to the owner, and the explanation names both amounts.
+        the shipping to the owner, and the explanation names both amounts. The estimate from the
+        same prices stands beside the score, so the score is never surer than that.
         """
         source = self.prospect.opportunity()
         evaluation, _ = analyze_deal(source.opportunity, source.inbound_shipping, self.deal_values)
-        estimate = estimate_from(records, condition=None, today=as_of, currency=self.currency)
+        estimate = estimate_from(
+            records, condition=_condition(self.prospect), today=as_of, currency=self.currency
+        )
         # While the shipping is unknown, the costs are incomplete and there is no score to distort.
         in_all = self.asking_cents + (self.shipping_cents or 0)
         asked = replace(source.opportunity, base_price=Money.of(_plain(in_all), self.currency))
@@ -345,7 +348,8 @@ class BuyingPlan:
             return score
         price, *others = score.components
         compared = self._price_compared(in_all, estimate.sold)
-        return replace(score, components=(replace(price, explanation=compared), *others))
+        score = replace(score, components=(replace(price, explanation=compared), *others))
+        return _no_surer_than(estimate, score)
 
     def _price_compared(self, in_all_cents: int, sold: PriceSummary) -> str:
         """Name the two amounts that the score compares, as sentences."""
@@ -359,6 +363,14 @@ class BuyingPlan:
             else f"The median of {sold.count} sold prices is"
         )
         return f"{asks}. {found} {median}, with shipping and your adjustments."
+
+
+def _no_surer_than(estimate: MarketEstimate, score: DealScore) -> DealScore:
+    from_low_to_high = tuple(DealScoreConfidence)
+    limit = DealScoreConfidence(estimate.confidence.value.capitalize())
+    if from_low_to_high.index(score.confidence) <= from_low_to_high.index(limit):
+        return score
+    return replace(score, confidence=limit, confidence_reasons=estimate.reasons)
 
 
 def _condition(prospect: ProspectRecord) -> str | None:

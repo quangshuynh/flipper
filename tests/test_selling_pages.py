@@ -369,13 +369,14 @@ def test_a_profit_needs_the_shipping_that_a_listing_does_not_say(browser, store,
     offer = browser.get(f"/inventory/{item}/offers/O000001")
     for page in (listing, offer):
         assert "Shipping the buyer pays Unknown" in _text(page)
-        assert "Profit Unknown Still needed for the profit: shipping charged to the" in _text(page)
+        needed = "Profit Unknown Still needed for the profit: shipping the buyer pays."
+        assert needed in _text(page)
         assert link in page.text and "Open pricing" not in page.text
     # The field for it is not hidden behind a click.
     assert '<details class="panel put-away" id="edit" open>' in listing.text
     assert (
-        "USD 480.00 on eBay What it would leave is not known yet. Still needed: shipping charged "
-        "to the buyer."
+        "USD 480.00 on eBay What it would leave is not known yet. Still needed: shipping the buyer "
+        "pays."
     ) in _text(browser.get(f"/inventory/{item}/selling"))
 
     noted = {"buyer_shipping": "0", "listed_on": "2026-06-01"}
@@ -478,7 +479,7 @@ def test_what_is_missing_for_an_estimate_is_one_click_away(browser, store):
     page = browser.get(f"/inventory/{item}/offers/O000001")
 
     assert (
-        "Still needed for the profit: selling fees, your shipping cost, what you paid. Add fees "
+        "Still needed for the profit: selling fees, shipping you pay, what you paid. Add fees "
         "and enter what you paid"
     ) in _text(page)
     assert f'href="/inventory/{item}/costs">enter what you paid</a>' in page.text

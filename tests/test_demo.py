@@ -189,7 +189,7 @@ def test_two_price_plans_are_complete_and_one_lacks_something(store, items):
         for item in items
         if pricing.inputs(item.inventory_id).asking_price_cents is not None
     ]
-    assert sorted(plan.missing for plan in planned) == [(), (), ("your shipping cost",)]
+    assert sorted(plan.missing for plan in planned) == [(), (), ("shipping you pay",)]
     assert all(plan.asking.profit_cents > 0 for plan in planned if not plan.missing)
 
 

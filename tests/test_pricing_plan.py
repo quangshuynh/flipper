@@ -47,9 +47,9 @@ def test_an_item_nobody_has_priced_has_no_result_and_says_what_it_needs(pricing)
 
     assert plan.inputs == PricingInputs()
     assert (plan.asking, plan.lowest_offer) == (None, None)
-    assert plan.missing == ("selling fees", "your shipping cost")
+    assert plan.missing == ("selling fees", "shipping you pay")
     assert plan.break_even.price_cents is None
-    assert plan.break_even.missing == ("selling fees", "your shipping cost")
+    assert plan.break_even.missing == ("selling fees", "shipping you pay")
     assert (plan.for_target_profit, plan.for_target_return) == (None, None)
     # The two zeros it starts with have to be visible in the form.
     fields = pricing_fields(plan.inputs)
@@ -239,7 +239,7 @@ def test_the_history_says_what_every_price_was_before(store, pricing):
     assert first.kind == changed.kind == "pricing_edited"
     assert first.summary == (
         "Pricing: asking price USD 119.99, lowest offer USD 100.00, fee rate 13.25%, "
-        "fixed fee USD 0.30, your shipping cost USD 12.00"
+        "fixed fee USD 0.30, shipping you pay USD 12.00"
     )
     assert changed.summary == (
         "Pricing: asking price USD 109.99 (was USD 119.99), lowest offer cleared "
@@ -261,7 +261,7 @@ def test_the_history_says_what_every_price_was_before(store, pricing):
 def test_the_history_tells_no_costs_from_unknown_ones(store, pricing):
     pricing.save("Q0001", PricingInputs(buyer_shipping_cents=None, seller_shipping_cents=0))
     assert ItemHistory(store).list("Q0001")[0].summary == (
-        "Pricing: shipping charged to the buyer cleared (was USD 0.00), your shipping cost USD 0.00"
+        "Pricing: shipping the buyer pays cleared (was USD 0.00), shipping you pay USD 0.00"
     )
 
 
@@ -298,7 +298,7 @@ def test_a_form_that_is_sent_back_unchanged_changes_nothing(inputs):
     [
         ({"asking_price": "about 200"}, "^asking price must be a dollar amount"),
         ({"asking_price": "200", "minimum_offer": "200.01"}, "^lowest offer cannot be more"),
-        ({"shipping_cost": "-3"}, "^your shipping cost must be a dollar amount"),
+        ({"shipping_cost": "-3"}, "^shipping you pay must be a dollar amount"),
         ({"fee_rate_percent": "13.25"}, "^enter both the fee rate and the fixed fee"),
         ({"fixed_fee": "0.30"}, "^enter both the fee rate and the fixed fee"),
         ({"fee_rate_percent": "101", "fixed_fee": "0"}, "^fee rate must be at most 100%"),

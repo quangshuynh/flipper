@@ -103,7 +103,7 @@ def test_what_is_unknown_is_named_and_never_counted_as_zero(browser, store):
     assert _row(page, "Deal Score") == ["Unknown Needs sold prices", "Unknown Needs evaluation"]
     assert _row(page, "Similar ones sold for") == ["Unknown None found yet"] * 2
     assert _row(page, "Still unknown")[1] == (
-        "Expected selling price, selling fees, your shipping cost, tax on the purchase, "
+        "Expected selling price, selling fees, shipping you pay, tax on the purchase, "
         "shipping to you"
     )
     assert "do not differ in anything that is known about both" in _text(page)

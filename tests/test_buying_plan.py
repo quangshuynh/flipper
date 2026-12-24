@@ -15,8 +15,10 @@ from inventory.intake import NewItem, add_item
 from inventory.migrations import CURRENT_SCHEMA_VERSION
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
+from deals.scoring import DealScoreConfidence
 from marketplace.pricing import ItemPricing
 from research.buying_plan import BuyingPlans, buying_fields, parse_buying
+from research.estimate import Confidence
 from research.evidence import Comparables, parse_comparable
 from research.prospects import ProspectNotFoundError, Prospects
 from sales.profitability import PurchaseLimit
@@ -242,7 +244,7 @@ def test_without_a_target_only_the_break_even_price_is_known(store):
     [
         ("expected_resale", "expected selling price"),
         ("selling_fees", "selling fees"),
-        ("outbound_shipping", "your shipping cost"),
+        ("outbound_shipping", "shipping you pay"),
         ("other_selling_cost", "other selling costs"),
         ("tax", "tax on the purchase"),
         ("travel_cost", "cost of the trip"),
@@ -322,6 +324,28 @@ def test_the_deal_score_judges_by_the_median_that_the_page_shows(store):
     assert only.endswith("The one sold price is USD 700.01, with shipping and your adjustments.")
 
 
+def test_the_deal_score_is_never_surer_than_the_estimate_beside_it(store):
+    """Both judge the same prices on the same page, so one cannot be sure while the other is not."""
+    five = [(price, "0", "") for price in ("780", "785", "790", "795", "800")]
+    _saved(store, {"condition": "for_parts"})
+    found = _found(store, "P0001", *five)
+    plan = BuyingPlans(store).get("P0001")
+    estimate = Comparables(store).estimate("P0001", condition="for_parts", today=TODAY)
+    assert estimate.confidence is Confidence.LOW
+    score = plan.deal_score(found, as_of=TODAY)
+    assert score.confidence is DealScoreConfidence.LOW
+    assert score.confidence_reasons == estimate.reasons
+
+    # The other way around, the score knows more reasons for doubt and keeps its own.
+    _saved(store, {"condition": "unknown"})
+    found = _found(store, "P0002", *five)
+    estimate = Comparables(store).estimate("P0002", condition=None, today=TODAY)
+    assert estimate.confidence is Confidence.HIGH
+    score = BuyingPlans(store).get("P0002").deal_score(found, as_of=TODAY)
+    assert score.confidence is DealScoreConfidence.MEDIUM
+    assert "the condition is unknown" in score.confidence_reasons
+
+
 def test_there_is_no_deal_score_while_the_shipping_is_unknown(store):
     plan = _saved(store, prospect={"inbound_shipping": ""})
     found = _found(store, "P0001", ("780", "0", ""))
@@ -360,7 +384,7 @@ def test_a_new_plan_starts_with_visible_zeros_and_names_the_rest(store):
     assert plan.missing == (
         "expected selling price",
         "selling fees",
-        "your shipping cost",
+        "shipping you pay",
         "tax on the purchase",
     )
 

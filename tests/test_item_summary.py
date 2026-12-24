@@ -311,7 +311,7 @@ def test_an_item_is_judged_by_the_shipping_that_is_noted_with_its_listing(store)
 
     listings.edit("L000001", url="", buyer_shipping="", note="", listed_on="2026-12-21")
     earn = _figure(store, "You would earn")
-    assert (earn.missing, earn.note) == ("Not known yet", "Needs shipping charged to the buyer")
+    assert (earn.missing, earn.note) == ("Not known yet", "Needs shipping the buyer pays")
     assert earn.path == "/inventory/Q0001/listings/L000001"
 
 

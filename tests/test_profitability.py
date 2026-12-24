@@ -145,8 +145,8 @@ def test_nothing_known_names_every_input_and_reports_no_amounts():
 
     assert estimate.missing == (
         "selling fees",
-        "shipping charged to the buyer",
-        "your shipping cost",
+        "shipping the buyer pays",
+        "shipping you pay",
         "other selling costs",
     )
     assert estimate.marketplace_fee_cents is None
@@ -160,9 +160,9 @@ def test_nothing_known_names_every_input_and_reports_no_amounts():
     ("field", "name"),
     [
         ("fees", "selling fees"),
-        ("buyer_shipping_cents", "shipping charged to the buyer"),
+        ("buyer_shipping_cents", "shipping the buyer pays"),
         ("buyer_tax_bps", "buyer's sales tax rate"),
-        ("seller_shipping_cents", "your shipping cost"),
+        ("seller_shipping_cents", "shipping you pay"),
         ("other_costs_cents", "other selling costs"),
     ],
 )
@@ -672,7 +672,7 @@ def test_unknown_inputs_leave_the_purchase_limit_unknown_and_are_named():
     assert limit.price_cents is None
     assert limit.missing == (
         "expected selling price",
-        "your shipping cost",
+        "shipping you pay",
         "sales tax rate on the purchase",
         "other buying costs",
     )

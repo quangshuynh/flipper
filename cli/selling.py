@@ -53,12 +53,13 @@ from research.values import ItemValues
 from sales.bounds import share_with_limit
 
 _FEES = "selling fees"
+_BUYER_PAYS_SHIPPING = "shipping the buyer pays"
 # How to enter what an estimate still needs. The names come from sales/profitability.py.
 _ENTERED_WITH = {
     _FEES: "--fee-profile, or --fee-rate and --fixed-fee",
-    "shipping charged to the buyer": "--buyer-shipping",
+    _BUYER_PAYS_SHIPPING: "--buyer-shipping",
     "buyer's sales tax rate": "fees update --buyer-tax",
-    "your shipping cost": "--shipping-cost",
+    "shipping you pay": "--shipping-cost",
     "other selling costs": "--other-costs",
 }
 
@@ -279,7 +280,7 @@ def _add_listing(store: InventoryStore, args: argparse.Namespace) -> None:
     )
     print(f"Recorded {listing_line(listing)}")
     if listing.buyer_shipping_cents is None:
-        print_unknown(["shipping the buyer pays"])
+        print_unknown([_BUYER_PAYS_SHIPPING])
 
 
 def _list_listings(store: InventoryStore, args: argparse.Namespace) -> None:
@@ -457,7 +458,7 @@ def _add_offer(store: InventoryStore, args: argparse.Namespace) -> None:
 def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "") -> list[str]:
     """Print what an offer would leave, with the fees and the shipping of where it came from.
 
-    Return the names of what is still unknown.
+    Return the names of what else is still unknown.
     """
     plan = ItemPricing(store).plan(offer.inventory_id)
     check = check_offer(
@@ -472,7 +473,9 @@ def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "")
     together = f"For all {units} units together" if units != 1 else ""
     sentences = filter(None, (estimate, *check.remarks, check.fees, shipping, together))
     print_wrapped(f"{'. '.join(sentences)}.", indent=indent)
-    missing = check.outcome.estimate.missing
+    # That the shipping is not noted was just said, together with the way to enter it.
+    said = {_BUYER_PAYS_SHIPPING} if shipping else set()
+    missing = [name for name in check.outcome.estimate.missing if name not in said]
     return [
         *(f"{name} on {offer.label}" if name == _FEES else name for name in missing),
         *plan.unknown_costs,

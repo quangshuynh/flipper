@@ -72,7 +72,7 @@ def test_what_is_missing_reads_like_a_sentence(store):
     heading, text = _advice(store, selling_fees="", outbound_shipping="", tax="")
     assert heading == "No limit yet"
     assert text == (
-        "It still needs the selling fees, your shipping cost and the tax on the purchase."
+        "It still needs the selling fees, the shipping you pay and the tax on the purchase."
     )
 
 

@@ -133,7 +133,7 @@ def view(
 
 
 def _named(names: Sequence[str]) -> str:
-    return listed([name if name.startswith("your ") else f"the {name}" for name in names])
+    return listed([f"the {name}" for name in names])
 
 
 def _needs_for_score(

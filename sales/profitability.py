@@ -85,8 +85,8 @@ class SellingAssumptions:
 
     def __post_init__(self) -> None:
         for name, value in (
-            ("shipping charged to the buyer", self.buyer_shipping_cents),
-            ("your shipping cost", self.seller_shipping_cents),
+            ("shipping the buyer pays", self.buyer_shipping_cents),
+            ("shipping you pay", self.seller_shipping_cents),
             ("other selling costs", self.other_costs_cents),
         ):
             if value is not None:
@@ -134,9 +134,9 @@ def _missing_inputs(assumptions: SellingAssumptions) -> tuple[str, ...]:
     needs_tax_rate = fees is not None and fees.depends_on_sales_tax
     unknown = (
         ("selling fees", fees is None),
-        ("shipping charged to the buyer", assumptions.buyer_shipping_cents is None),
+        ("shipping the buyer pays", assumptions.buyer_shipping_cents is None),
         ("buyer's sales tax rate", needs_tax_rate and assumptions.buyer_tax_bps is None),
-        ("your shipping cost", assumptions.seller_shipping_cents is None),
+        ("shipping you pay", assumptions.seller_shipping_cents is None),
         ("other selling costs", assumptions.other_costs_cents is None),
     )
     return tuple(name for name, is_unknown in unknown if is_unknown)

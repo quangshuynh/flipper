@@ -114,7 +114,7 @@ def test_unknown_assumptions_are_named_and_never_treated_as_zero(browser, store)
     page = _follow(browser, _press(browser, PRICING, asking_price="150", buyer_shipping="0"))
 
     text = _text(page)
-    assert "It still needs selling fees, your shipping cost, other selling costs" in text
+    assert "It still needs selling fees, shipping you pay, other selling costs" in text
     assert _ladder(page) == {"Your asking price": ["USD 150.00", "Unknown", "Unknown", "Unknown"]}
     assert "Marketplace fee Unknown Shipping you pay Unknown" in _receipt(page)
     assert "Profit Unknown" in _receipt(page)
@@ -312,8 +312,7 @@ def test_prices_through_a_listing_count_the_shipping_that_is_noted_with_it(brows
     receipt = _receipt(browser.get(PRICING))
     assert receipt.startswith(" 140.00 You ask on Mercari.")
     assert (
-        "Still needed for the profit: shipping charged to the buyer. Note the shipping with the "
-        "listing"
+        "Still needed for the profit: shipping the buyer pays. Note the shipping with the listing"
     ) in receipt
 
 

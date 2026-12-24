@@ -45,8 +45,8 @@ _AMOUNTS = {
     "asking_price": ("asking price", "asking_price_cents"),
     "minimum_offer": ("lowest offer", "minimum_offer_cents"),
     "fixed_fee": ("fixed fee", "own_fixed_cents"),
-    "buyer_shipping": ("shipping charged to the buyer", "buyer_shipping_cents"),
-    "shipping_cost": ("your shipping cost", "seller_shipping_cents"),
+    "buyer_shipping": ("shipping the buyer pays", "buyer_shipping_cents"),
+    "shipping_cost": ("shipping you pay", "seller_shipping_cents"),
     "other_costs": ("other selling costs", "other_costs_cents"),
     "target_profit": ("target profit", "target_profit_cents"),
 }

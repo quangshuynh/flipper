@@ -27,9 +27,7 @@ def buying_advice(plan: BuyingPlan) -> BuyingAdvice:
     has_target = plan.limit is not None
     limit = plan.limit if has_target else plan.break_even
     if limit.missing:
-        needs = listed(
-            [name if name.startswith("your ") else f"the {name}" for name in limit.missing]
-        )
+        needs = listed([f"the {name}" for name in limit.missing])
         if is_over:
             return BuyingAdvice("No limit was worked out", f"It still needed {needs}.")
         outdated = f" {plan.outdated_expectation}." if plan.outdated_expectation else ""

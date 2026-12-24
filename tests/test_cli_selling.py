@@ -111,7 +111,7 @@ def test_a_plan_names_what_it_still_needs_and_the_option_that_answers_it(item):
         "  Your asking price: USD 249.00\n"
         "    what it would leave you is not known yet\n"
         "Still unknown: selling fees (--fee-profile, or --fee-rate and --fixed-fee)\n"
-        "Still unknown: your shipping cost (--shipping-cost)\n"
+        "Still unknown: shipping you pay (--shipping-cost)\n"
     )
 
 
@@ -122,9 +122,9 @@ def test_every_input_that_is_missing_comes_with_the_option_that_answers_it(item)
         "--other-costs unknown"
     )
     assert output.endswith(
-        "Still unknown: shipping charged to the buyer (--buyer-shipping)\n"
+        "Still unknown: shipping the buyer pays (--buyer-shipping)\n"
         "Still unknown: buyer's sales tax rate (fees update --buyer-tax)\n"
-        "Still unknown: your shipping cost (--shipping-cost)\n"
+        "Still unknown: shipping you pay (--shipping-cost)\n"
         "Still unknown: other selling costs (--other-costs)\n"
     )
 
@@ -251,7 +251,7 @@ def test_the_shipping_noted_with_a_listing_counts_for_its_offers_too(listed):
     unknown = listed("offers add Q0001 --amount 210 --listing L000002")
     assert "At USD 210.00: what it would leave you is not known yet." in " ".join(unknown.split())
     assert how in " ".join(unknown.split())
-    assert unknown.endswith("Still unknown: shipping charged to the buyer\n")
+    assert "Still unknown" not in unknown  # it was just said, with the way to enter it
     assert how in " ".join(listed("offers list").split())
     plan = listed("inventory price Q0001")
     assert (
@@ -428,7 +428,7 @@ def test_an_offer_is_countered_and_accepted_and_is_still_no_sale(item):
         f"Recorded {received} | open\n"
         "At USD 200.00: what it would leave you is not known yet. 80% of the USD 249.00\n"
         "  you ask there. No fees are set up for eBay.\n"
-        "Still unknown: selling fees on eBay, your shipping cost\n"
+        "Still unknown: selling fees on eBay, shipping you pay\n"
     )
     assert item("offers list") == (
         f"{received} | open | first\n"

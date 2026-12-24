@@ -172,7 +172,9 @@ Confidence is separate: Low, Medium, or High from sold-comparable count, sold-pr
 `(maximum - minimum) / median`, and whether source condition is recorded. A condition that says
 "unknown" does not count as recorded. One comp can support a score but cannot establish dispersion,
 so a high score with Low confidence is possible. Condition completeness affects confidence only;
-Flipper does not interpret the text.
+Flipper does not interpret the text. For a possible purchase the confidence is never higher than
+that of the [estimate](comparable-evidence.md) from the same prices, which also looks at the age of
+the sales and at the condition they were in.
 
 The page of a deal shows the score for what is recorded today. A [saved
 snapshot](../guides/research-history.md) freezes the score, the confidence, the explanations, and
