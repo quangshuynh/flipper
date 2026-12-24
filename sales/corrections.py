@@ -147,13 +147,10 @@ class SaleCorrections:
                 "INSERT INTO sale_voids (sale_internal_id, voided_at, reason) VALUES (?, ?, ?)",
                 (sale.internal_id, at, text),
             )
-            status = item["status"]
-            if status == "sold":
-                status = "listed" if item["listed_at"] else "acquired"
-                connection.execute(
-                    "UPDATE inventory_items SET status = ?, sold_at = NULL WHERE internal_id = ?",
-                    (status, item["internal_id"]),
-                )
+            from marketplace.listings import reopen_for_voided_sale
+
+            reopen_for_voided_sale(connection, sale.internal_id, at=at)
+            status = self._without_this_sale(connection, item, never_sold=True)
             record_event(
                 connection,
                 item["internal_id"],
@@ -163,9 +160,6 @@ class SaleCorrections:
                 summary=f"Sale {sale.sale_id} voided{f': {text}' if text else ''}",
                 changes=_status_change(item["status"], status),
             )
-            from marketplace.listings import reopen_for_voided_sale
-
-            reopen_for_voided_sale(connection, sale.internal_id, at=at)
         return store.get_sale(sale_id)
 
     def restore(self, sale_id: str) -> SaleRecord:
@@ -246,11 +240,7 @@ class SaleCorrections:
                     at,
                 ),
             )
-            status = item["status"]
-            if status == "sold":
-                # Older versions let an item go back on sale while its sale stayed attached. Such
-                # an item is already in stock, so only a sold one moves.
-                status = store.return_to_stock(connection, item)
+            status = self._without_this_sale(connection, item)
             refund = (
                 f"refund {format_money(facts.refund_cents)}"
                 if facts.refund_cents is not None
@@ -359,11 +349,42 @@ class SaleCorrections:
             ).fetchall()
         return [_return_record(row) for row in rows]
 
+    def stays_sold_as(self, sale: SaleRecord) -> str | None:
+        """Another sale of the same item that counts, so this one coming back frees nothing."""
+        others = [
+            other.sale_id
+            for other in self._store.list_sales()
+            if other.is_open
+            and other.inventory_internal_id == sale.inventory_internal_id
+            and other.sale_id != sale.sale_id
+        ]
+        return others[-1] if others else None
+
     @staticmethod
     def _item(connection: sqlite3.Connection, sale: SaleRecord) -> sqlite3.Row:
         return connection.execute(
             "SELECT * FROM inventory_items WHERE internal_id = ?", (sale.inventory_internal_id,)
         ).fetchone()
+
+    def _without_this_sale(
+        self, connection: sqlite3.Connection, item: sqlite3.Row, *, never_sold: bool = False
+    ) -> str:
+        """Put the item of a sale that has just stopped counting in stock, and say its status.
+
+        Versions before returns let a sold item go back on sale while its sale stayed attached.
+        Such an item is in stock already, or it was sold a second time. Then the other sale still
+        counts, and the item stays sold.
+        """
+        if item["status"] != "sold":
+            return item["status"]
+        other = self._store.open_sale_in(connection, item["internal_id"])
+        if other is None:
+            return self._store.return_to_stock(connection, item, never_sold=never_sold)
+        connection.execute(
+            "UPDATE inventory_items SET sold_at = ? WHERE internal_id = ?",
+            (other.sold_at, item["internal_id"]),
+        )
+        return "sold"
 
     def _require_in_stock(
         self, connection: sqlite3.Connection, item: sqlite3.Row, action: str
@@ -372,8 +393,8 @@ class SaleCorrections:
         current = self._store.open_sale_in(connection, item["internal_id"])
         if current is not None:
             raise InventoryValidationError(
-                f"{item['inventory_id']} has since been sold as {current.sale_id}; void that sale "
-                f"before {action}"
+                f"{item['inventory_id']} has since been sold as {current.sale_id}; void it or "
+                f"record its return before {action}"
             )
         if item["status"] not in {"acquired", "listed"}:
             raise InventoryValidationError(

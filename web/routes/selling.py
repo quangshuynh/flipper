@@ -78,7 +78,8 @@ def _show(
     plan = ItemPricing(store).plan(record.inventory_id)
     profiles = FeeProfiles(store).list()
     sales = _sales_of(store, record)
-    sale = next((one for one in sales if one.is_open), None)
+    # Versions before returns could leave two sales that count. The last one holds the item.
+    sale = next((one for one in reversed(sales) if one.is_open), None)
     in_stock = record.status in IN_STOCK
     selling = entered.get("sale") or _sale_fields(active, offers)
     checks = [
@@ -102,7 +103,7 @@ def _show(
         sale=sale,
         row=load_sale_row(store, sale) if sale is not None else None,
         receipt=_receipt(store, sale) if sale is not None else None,
-        earlier_sales=[one for one in reversed(sales) if not one.is_open],
+        earlier_sales=[one for one in reversed(sales) if one != sale],
         places=[
             *(
                 (one.listing_id, f"{one.label}, listed for {format_money(one.asking_price_cents)}")

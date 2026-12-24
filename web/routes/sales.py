@@ -115,6 +115,19 @@ def sales_page(request: Request, state: str = ""):
 # One sale
 
 
+def _stays(store: InventoryStore, sale: SaleRecord) -> str:
+    """What the item stays if this sale does not count any more, or nothing if it is in stock."""
+    if store.get(sale.inventory_id).status == "archived":
+        return "archived"
+    other = SaleCorrections(store).stays_sold_as(sale)
+    return f"sold, because {other} still counts" if other else ""
+
+
+def _where_it_is(store: InventoryStore, sale: SaleRecord) -> str:
+    stays = _stays(store, sale)
+    return f"{sale.inventory_id} {f'stays {stays}' if stays else 'is in stock again'}."
+
+
 def _sale_page(request: Request, store: InventoryStore, sale: SaleRecord, name: str, **context):
     item = store.get(sale.inventory_id)
     query = request.query_params
@@ -125,6 +138,7 @@ def _sale_page(request: Request, store: InventoryStore, sale: SaleRecord, name: 
         title=f"{sale.sale_id} {item.title}",
         sale=sale,
         item=item,
+        stays=_stays(store, sale) if sale.is_open else "",
         **{
             "message": query.get("message", ""),
             "error_message": query.get("error_message", ""),
@@ -382,7 +396,7 @@ async def record_return(request: Request, sale_id: str):
         fields.get("form_token", ""),
         redirect(
             f"/sales/{sale.sale_id}",
-            message=f"Return {record.return_id} recorded. {sale.inventory_id} is in stock again.",
+            message=f"Return {record.return_id} recorded. {_where_it_is(store, sale)}",
         ),
     )
 
@@ -439,7 +453,7 @@ async def void_sale(request: Request, sale_id: str):
         SaleCorrections(store).void(sale.sale_id, reason=fields.get("reason", ""))
     except _CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
-    return redirect(page, message=f"{sale.sale_id} voided. {sale.inventory_id} is in stock again.")
+    return redirect(page, message=f"{sale.sale_id} voided. {_where_it_is(store, sale)}")
 
 
 @router.post("/sales/{sale_id}/restore")

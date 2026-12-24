@@ -103,6 +103,10 @@ that kind of cost has to be confirmed again.
 **The sale never happened.** **Void this sale** takes it out of every total and puts the item back
 in stock. It stays readable under the list of sales, and **Restore this sale** brings it back.
 
+**An item has two sales that count.** Versions of Flipper without returns let you put a sold item
+back on sale and sell it again. The page of the item then names both sales. Record a return for the
+earlier one. The item stays sold, because the later sale still counts.
+
 ## Look back
 
 **Estimate vs actual** compares what the buyer paid with what you expected before the sale: the

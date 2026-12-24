@@ -344,6 +344,18 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     assert not SaleCorrections(item.store).get_return("R000001").active
 
 
+def test_the_item_of_two_sales_stays_sold_while_one_of_them_counts(item):
+    """Versions without returns let an item be sold again while its first sale stayed attached."""
+    item(f"sales record Q0001 {SOLD} --date 2026-12-05")
+    item("sales return S000001 --date 2026-12-08")
+    item(f"sales record Q0001 {SOLD} --date 2026-12-10")
+    with item.store.transaction() as connection:
+        connection.execute("DELETE FROM sale_returns")
+    output = item("sales return S000001 --date 2026-12-08 --refund 200")
+    assert output.endswith("Q0001 stays sold, because S000002 still counts\n")
+    assert item("sales void S000002").endswith("Q0001 is now acquired\n")
+
+
 def test_a_cancelled_return_names_the_costs_that_are_open_again(item):
     item(f"sales record Q0001 {SOLD} --fees 27 --shipping-cost 9 --nothing-else")
     item("sales return S000001 --refund 200 --fee-credit 0 --return-shipping 0")

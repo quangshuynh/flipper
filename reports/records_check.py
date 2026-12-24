@@ -93,14 +93,16 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
         """SELECT item.inventory_id AS subject, item.status, sales.sale_id
         FROM sales JOIN inventory_items AS item ON item.internal_id = sales.inventory_internal_id
         WHERE item.status <> 'sold' AND {open_sale}""",
-        "is {status}, but sale {sale_id} still counts. Void that sale, or record a return.",
+        "is {status}, but sale {sale_id} still counts. Record a return if the item came back, or "
+        "void the sale if it never happened.",
     ),
     (
         Severity.PROBLEM,
         """SELECT item.inventory_id AS subject, count(*) AS total
         FROM sales JOIN inventory_items AS item ON item.internal_id = sales.inventory_internal_id
         WHERE {open_sale} GROUP BY item.internal_id HAVING count(*) > 1""",
-        "has {total} sales that count, but it can only be sold once at a time.",
+        "has {total} sales that count, but it can only be sold once at a time. Record a return "
+        "for the earlier one if the item came back, or void the one that never happened.",
     ),
     (
         Severity.PROBLEM,

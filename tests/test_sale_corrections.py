@@ -8,6 +8,7 @@ from inventory.costs import CostLedger, PurchaseCosts
 from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
 from inventory.store import InventoryStore, SaleCostValidationError, SaleImportError
+from marketplace.listings import MarketplaceListings
 from reports.csv_export import export_sales_csv
 from reports.records_check import check_records
 from reports.service import (
@@ -253,6 +254,31 @@ def test_a_listed_item_is_listed_again_after_a_void(store):
     assert store.get("Q0001").status == "listed"
 
 
+def test_a_void_lists_an_item_that_is_online_since_its_return(store):
+    """The return that brought the item back was cancelled, but its new listing is still there."""
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    returned = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28"))
+    MarketplaceListings(store).start(
+        "Q0001", platform="ebay", asking_price="400", listed_on="2026-11-29"
+    )
+    corrections.cancel_return(returned.return_id)
+    corrections.void(sale.sale_id)
+    item = store.get("Q0001")
+    assert (item.status, item.listed_at) == ("listed", "2026-11-29T12:00:00Z")
+    assert check_records(store).ok
+
+
+def test_a_void_does_not_list_an_item_that_was_taken_offline(store):
+    """It was listed on one marketplace and sold elsewhere, and the listing ended after that."""
+    listings = MarketplaceListings(store)
+    listing = listings.start("Q0001", platform="ebay", asking_price="430", listed_on="2026-11-10")
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    listings.end(listing.listing_id, reason="removed", ended_on="2026-11-21")
+    SaleCorrections(store).void(sale.sale_id)
+    assert (store.get("Q0001").status, store.get("Q0001").listed_at) == ("acquired", None)
+
+
 # Returns
 
 
@@ -492,6 +518,66 @@ def test_an_item_relisted_by_an_older_version_can_be_put_right(store):
     SaleCorrections(store).cancel_return(record.return_id)
     SaleCorrections(store).void(sale.sale_id)
     assert store.list_sales() == []
+
+
+def sell_twice(store):
+    """What versions without returns left behind: sold, came back, listed, and sold again."""
+    first = ManualSales(store).record("Q0001", LOCAL, SellingCosts(0, 0, True))
+    SaleCorrections(store).record_return(first.sale_id, ReturnFacts("2026-11-25", 0, 0, 0))
+    again = SaleFacts("Facebook Marketplace", "2026-12-01", 39000, 0)
+    second = ManualSales(store).record("Q0001", again, SellingCosts(0, 0, True))
+    with store.transaction() as connection:
+        connection.execute("DELETE FROM sale_returns")
+    assert [found.text for found in check_records(store).problems] == [
+        "has 2 sales that count, but it can only be sold once at a time. Record a return for the "
+        "earlier one if the item came back, or void the one that never happened."
+    ]
+    return first, second
+
+
+def test_a_return_leaves_an_item_sold_while_another_sale_counts(store):
+    first, second = sell_twice(store)
+    SaleCorrections(store).record_return(first.sale_id, ReturnFacts("2026-11-25", 42000, 0, 0))
+
+    item = store.get("Q0001")
+    assert (item.status, item.sold_at) == ("sold", second.sold_at)
+    assert ItemHistory(store).list("Q0001")[0].changes == {}
+    assert check_records(store).findings == ()
+    # The second sale can come back like any other, and only then is the item in stock.
+    SaleCorrections(store).record_return(second.sale_id, ReturnFacts("2026-12-05", 39000, 0, 0))
+    assert store.get("Q0001").status == "acquired"
+
+
+def test_a_void_leaves_an_item_sold_while_another_sale_counts(store):
+    first, second = sell_twice(store)
+    corrections = SaleCorrections(store)
+    corrections.void(second.sale_id)
+    item = store.get("Q0001")
+    assert (item.status, item.sold_at) == ("sold", first.sold_at)
+    assert check_records(store).findings == ()
+    corrections.void(first.sale_id)
+    assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("acquired", None)
+
+
+def test_an_item_that_is_marked_as_sold_again_keeps_the_day_of_its_sale(store):
+    """Versions without returns let it go back on sale while its sale stayed attached."""
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    with store.transaction() as connection:
+        connection.execute("UPDATE inventory_items SET status = 'listed', sold_at = NULL")
+    store.transition_status("Q0001", "sold")
+    assert store.get("Q0001").sold_at == sale.sold_at
+
+
+def test_the_return_of_the_wrong_one_of_two_sales_can_be_moved_to_the_other(store):
+    first, second = sell_twice(store)
+    corrections = SaleCorrections(store)
+    wrong = corrections.record_return(first.sale_id, ReturnFacts("2026-12-05", 42000, 0, 0))
+    with pytest.raises(InventoryValidationError, match="void it or record its return before"):
+        corrections.cancel_return(wrong.return_id)
+    corrections.record_return(second.sale_id, ReturnFacts("2026-12-05", 39000, 0, 0))
+    corrections.cancel_return(wrong.return_id)
+    assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("sold", first.sold_at)
+    assert check_records(store).findings == ()
 
 
 # Archiving

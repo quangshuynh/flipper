@@ -285,7 +285,8 @@ def _added(record: InventoryRecord) -> str:
 def overview(request: Request, inventory_id: str, edit_notes: bool = False):
     store = open_store()
     record = find_item(store, inventory_id)
-    row = inventory_report([record], store.list_sales(), today=today()).rows[0]
+    sales = store.list_sales()
+    row = inventory_report([record], sales, today=today()).rows[0]
     sale_row = None
     if row.linked_sale_id:
         sale_row = load_sale_row(store, store.get_sale(row.linked_sale_id))
@@ -312,6 +313,11 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
             has_listing_text=bool(ListingTexts(store).by_platform(record.inventory_id)),
             sale=sale_row,
             today=today(),
+            open_sales=[
+                sale.sale_id
+                for sale in sales
+                if sale.is_open and sale.inventory_internal_id == record.internal_id
+            ],
         ),
         figures=item_figures(
             record,

@@ -19,6 +19,7 @@ from marketplace.offers import OfferRecord
 from marketplace.pricing import PricingPlan
 from reports.service import ProfitState, SaleReportRow
 from research.values import ValueRecord
+from web.buying_advice import listed
 
 
 @dataclass(frozen=True)
@@ -40,8 +41,12 @@ def next_step(
     has_listing_text: bool,
     sale: SaleReportRow | None,
     today: date,
+    open_sales: Sequence[str] = (),
 ) -> NextStep:
-    """Work out the next step from what is recorded, without guessing at anything else."""
+    """Work out the next step from what is recorded, without guessing at anything else.
+
+    ``open_sales`` are the S-numbers of the sales of this item that count.
+    """
     page = f"/inventory/{record.inventory_id}"
     active = [listing for listing in listings if listing.active]
     if active and record.status in ("sold", "archived"):
@@ -51,6 +56,8 @@ def next_step(
             "there, before somebody buys it.",
             (("End the listing" if len(active) == 1 else "End the listings", f"{page}/selling"),),
         )
+    if len(open_sales) > 1 or (open_sales and record.status != "sold"):
+        return _contradicting_sales(record, open_sales)
     if record.status == "sold":
         return _after_sale(record, sale)
     if record.status == "archived":
@@ -118,7 +125,7 @@ def _before_listing(
     has_listing_text: bool,
 ) -> NextStep:
     prepare = ("Prepare listing", f"{page}/listing")
-    listed = ("It is listed already", f"{page}/selling#listings")
+    already = ("It is listed already", f"{page}/selling#listings")
     if details is None or details.condition is None:
         return NextStep(
             "Say what it is and what condition it is in. Research, the listing text, and the "
@@ -139,11 +146,11 @@ def _before_listing(
         return NextStep(
             f"Your asking price is {format_money(plan.inputs.asking_price_cents)}. "
             "Next comes the text for the listing.",
-            (prepare, listed),
+            (prepare, already),
         )
     return NextStep(
         "Ready to sell. Copy the text to a marketplace, then note where it is listed.",
-        (prepare, listed),
+        (prepare, already),
     )
 
 
@@ -154,6 +161,23 @@ def _where_listed(active: Sequence[ListingRecord], today: date) -> str:
     days = max(listing.days_listed(today) for listing in active)
     since = "since today" if days == 0 else f"for {days} {'day' if days == 1 else 'days'}"
     return f"Listed {' and '.join(places)}, {since}."
+
+
+def _contradicting_sales(record: InventoryRecord, open_sales: Sequence[str]) -> NextStep:
+    """Versions before returns let a sold item go back on sale while its sale stayed attached."""
+    actions = tuple((f"Open {sale_id}", f"/sales/{sale_id}") for sale_id in open_sales)
+    if len(open_sales) > 1:
+        return NextStep(
+            f"This item has {len(open_sales)} sales that count, {listed(open_sales)}, but it can "
+            "only be sold once at a time. Record a return for the earlier one if the item came "
+            "back, or void the one that never happened.",
+            actions,
+        )
+    return NextStep(
+        f"This item is {record.status}, but sale {open_sales[0]} still counts. Record a return "
+        "if the item came back, or void the sale if it never happened.",
+        actions,
+    )
 
 
 def _after_sale(record: InventoryRecord, sale: SaleReportRow | None) -> NextStep:

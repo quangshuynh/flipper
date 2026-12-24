@@ -413,12 +413,18 @@ def _confirm(store: InventoryStore, args: argparse.Namespace) -> None:
 def _void_sale(store: InventoryStore, args: argparse.Namespace) -> None:
     sale = SaleCorrections(store).void(args.sale_id, reason=args.reason)
     print(f"Voided {_sale_line(sale)}")
-    _print_back_in_stock(store, sale.inventory_id)
+    _print_item_status(store, sale)
 
 
-def _print_back_in_stock(store: InventoryStore, inventory_id: str) -> None:
-    print(f"{inventory_id} is now {store.get(inventory_id).status}")
-    for listing in MarketplaceListings(store).list(inventory_id, active_only=True):
+def _print_item_status(store: InventoryStore, sale: SaleRecord) -> None:
+    """Say where the item is now that ``sale`` does not hold it any more."""
+    status = store.get(sale.inventory_id).status
+    if status == "sold":
+        other = SaleCorrections(store).stays_sold_as(sale)
+        print(f"{sale.inventory_id} stays sold, because {other} still counts")
+    else:
+        print(f"{sale.inventory_id} is now {status}")
+    for listing in MarketplaceListings(store).list(sale.inventory_id, active_only=True):
         print(f"Active listing: {listing_line(listing)}")
 
 
@@ -444,7 +450,7 @@ def _return_sale(store: InventoryStore, args: argparse.Namespace) -> None:
     sale = store.get_sale(record.sale_id)
     print(f"Refund: {money(facts.refund_cents, sale.currency)}")
     _print_result(load_sale_row(store, sale))
-    _print_back_in_stock(store, record.inventory_id)
+    _print_item_status(store, sale)
 
 
 def _cancel_return(store: InventoryStore, args: argparse.Namespace) -> None:

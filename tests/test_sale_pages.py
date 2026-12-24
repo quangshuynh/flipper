@@ -656,6 +656,7 @@ def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
     page = _text(_follow(browser, first))
     assert "Return R000001 recorded. Q0001 is in stock again." in page
     assert "The buyer sent it back on 2026-05-28: Did not fit the case." in page
+    assert "What the sale cost you stays in your books, and Q0001 came back to you." in page
     assert "Realized loss USD 5.87" in page
     assert "The item came back, so what it cost you is not counted here." in page
     assert "If something went wrong" not in page
@@ -735,6 +736,64 @@ def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):
     assert page.status_code == 400
     assert 'value="999"' in page.text and 'value="Broken"' in page.text
     assert store.get_sale("S000001").is_open
+
+
+def _sell_twice(store):
+    """What versions without returns left behind: two sales of one item, and both count."""
+    first = _sell(store, costs=ALL_KNOWN)
+    SaleCorrections(store).record_return(
+        first.sale_id, parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    again = {"marketplace": "local", "sold_on": "2026-06-20", "price": "190", "buyer_shipping": "0"}
+    ManualSales(store).record("Q0001", parse_sale_facts(again))
+    with store.transaction() as connection:
+        connection.execute("DELETE FROM sale_returns")
+
+
+def test_an_item_with_two_sales_says_how_to_put_them_right(browser, store):
+    _sell_twice(store)
+    overview = _text(browser.get("/inventory/Q0001"))
+    assert (
+        "This item has 2 sales that count, S000001 and S000002, but it can only be sold once at a "
+        "time. Record a return for the earlier one if the item came back, or void the one that "
+        "never happened. Open S000001 Open S000002" in overview
+    )
+    selling = _text(browser.get("/inventory/Q0001/selling"))
+    assert "Open sale S000002" in selling
+    assert "Earlier sales S000001 USD 205.00 on eBay Sold 2026-05-20, still counts" in selling
+    form = _text(browser.get("/sales/S000001/return"))
+    assert "Q0001 stays sold, because S000002 still counts." in form
+    assert "goes back into stock" not in form
+
+    returned = _press(
+        browser, "/sales/S000001/return", returned_on="2026-05-28", refund="205", fee_credit="0"
+    )
+
+    page = _text(_follow(browser, returned))
+    assert "Return R000002 recorded. Q0001 stays sold, because S000002 still counts." in page
+    assert "What the sale cost you stays in your books, and Q0001 came back to you." in page
+    assert "2 sales that count" not in _text(browser.get("/inventory/Q0001"))
+
+
+def test_voiding_one_of_two_sales_does_not_claim_that_the_item_is_in_stock(browser, store):
+    _sell_twice(store)
+    page = _text(browser.get("/sales/S000002"))
+    assert "Voiding takes it out of every total. Q0001 stays sold, because S000001 still" in page
+    voided = _press(browser, "/sales/S000002/void")
+    page = _text(_follow(browser, voided))
+    assert "S000002 voided. Q0001 stays sold, because S000001 still counts." in page
+
+
+def test_an_item_that_went_back_on_sale_with_its_sale_says_how_to_put_it_right(browser, store):
+    """Versions before returns allowed that, and then no other sale can be recorded."""
+    _sell(store, costs=ALL_KNOWN)
+    with store.transaction() as connection:
+        connection.execute("UPDATE inventory_items SET status = 'listed', sold_at = NULL")
+    overview = _text(browser.get("/inventory/Q0001"))
+    assert (
+        "This item is listed, but sale S000001 still counts. Record a return if the item came "
+        "back, or void the sale if it never happened. Open S000001" in overview
+    )
 
 
 def test_a_return_of_another_sale_cannot_be_cancelled_from_here(browser, store):

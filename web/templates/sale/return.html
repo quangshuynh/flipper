@@ -6,7 +6,7 @@
 {% block sale %}
 <form class="panel form narrow" method="post" action="{{ page }}/return" aria-labelledby="return-title">{{ f.token() }}
 <h2 id="return-title">The buyer sent it back</h2>
-<p class="muted">{{ sale.inventory_id }} goes back into stock at its full cost. What this sale cost you stays in your books as a loss. You can cancel the return later.</p>
+<p class="muted">{{ sale.inventory_id }} {% if stays %}stays {{ stays }}{% else %}goes back into stock at its full cost{% endif %}. What this sale cost you stays in your books as a loss. You can cancel the return later.</p>
 <div class="field-row">{{ f.field('return', 'returned_on', 'Returned on', fields.get('returned_on', ''), kind='date', required=true) }}
 {{ f.money('return', 'refund', 'Refunded to the buyer', fields.get('refund', ''), hint='The buyer paid ' ~ sale.gross_amount|money(sale.currency) ~ ' in total.' ~ (' ' ~ (0 - refunds.amount)|money(sale.currency) ~ ' is refunded already.' if refunds.amount else '')) }}</div>
 <div class="field-row">{{ f.money('return', 'fee_credit', 'Fees you got back', fields.get('fee_credit', ''), hint=((0 - fees.amount)|money(sale.currency) ~ ' of fees are recorded.') if fees.amount else 'No fees are recorded yet, so record them first if you got some back.') }}

@@ -235,6 +235,15 @@ def _first_active_listing(connection: sqlite3.Connection, internal_id: int) -> s
     ).fetchone()
 
 
+def _was_ever_listed(connection: sqlite3.Connection, internal_id: int) -> bool:
+    """Whether a listing says where an item was for sale, or it was only marked as listed."""
+    found = connection.execute(
+        "SELECT 1 FROM marketplace_listings WHERE inventory_internal_id = ? LIMIT 1",
+        (internal_id,),
+    ).fetchone()
+    return found is not None
+
+
 def _usd(cents: int | None) -> Decimal | None:
     return None if cents is None else Decimal(cents) / 100
 
@@ -1702,7 +1711,9 @@ class InventoryStore:
             listed_at = f"{listing['listed_on']}T12:00:00Z"
             sold_at = None
         elif current == "listed" and status == "sold":
-            sold_at = event_timestamp or now
+            # A sale can be attached already, if an older version let the item go back on sale.
+            sale = self.open_sale_in(connection, row["internal_id"])
+            sold_at = event_timestamp or (now if sale is None else sale.sold_at)
         elif status == "acquired":
             listed_at = None
             sold_at = None
@@ -1728,21 +1739,27 @@ class InventoryStore:
                 changes={"status": (current, status)},
             )
 
-    def return_to_stock(self, connection: sqlite3.Connection, item: sqlite3.Row) -> str:
+    def return_to_stock(
+        self, connection: sqlite3.Connection, item: sqlite3.Row, *, never_sold: bool = False
+    ) -> str:
         """Put a sold item back in stock and return its status, without writing a history event.
 
-        It is listed as long as one of its other listings is still active, and acquired otherwise.
+        It is listed as long as one of its listings is still active, and acquired otherwise. An
+        item can also be marked as listed without a listing that says where. If the sale never
+        happened, it gets that mark back.
         """
         listing = _first_active_listing(connection, item["internal_id"])
-        status = "acquired" if listing is None else "listed"
+        if listing is not None:
+            listed_at = f"{listing['listed_on']}T12:00:00Z"
+        elif never_sold and not _was_ever_listed(connection, item["internal_id"]):
+            listed_at = item["listed_at"]
+        else:
+            listed_at = None
+        status = "acquired" if listed_at is None else "listed"
         connection.execute(
             "UPDATE inventory_items SET status = ?, listed_at = ?, sold_at = NULL "
             "WHERE internal_id = ?",
-            (
-                status,
-                None if listing is None else f"{listing['listed_on']}T12:00:00Z",
-                item["internal_id"],
-            ),
+            (status, listed_at, item["internal_id"]),
         )
         return status
 
