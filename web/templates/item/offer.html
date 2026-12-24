@@ -21,7 +21,7 @@
 <dl class="detail-list">
 <div><dt>Received on</dt><dd>{{ offer.received_on }}</dd></div>
 {% if offer.counter_cents is not none %}<div><dt>You asked in return</dt><dd>{{ offer.counter_cents|cents }}{% if offer.status == 'countered' %}<small>On {{ offer.decided_on }}</small>{% endif %}</dd></div>{% endif %}
-<div><dt>Answer</dt><dd>{% if offer.undecided %}{{ 'Waiting for the buyer' if offer.status == 'countered' else 'Not answered yet' }}{% else %}{{ statuses[offer.status] }}<small>On {{ offer.decided_on }}</small>{% endif %}</dd></div>
+<div><dt>Answer</dt><dd>{% if offer.undecided and not in_stock %}None noted{% elif offer.undecided %}{{ 'Waiting for the buyer' if offer.status == 'countered' else 'Not answered yet' }}{% else %}{{ statuses[offer.status] }}<small>On {{ offer.decided_on }}</small>{% endif %}</dd></div>
 {% if offer.listing_id %}<div><dt>Listing</dt><dd><a href="/inventory/{{ record.inventory_id }}/listings/{{ offer.listing_id }}">{{ offer.listing_id }}</a></dd></div>{% endif %}
 <div><dt>Offer number</dt><dd>{{ offer.offer_id }}</dd></div>
 </dl>

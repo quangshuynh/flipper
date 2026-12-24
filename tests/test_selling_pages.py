@@ -765,6 +765,22 @@ def test_a_confirmation_is_where_the_browser_lands(browser, store, item):
 # Forms of a page that was opened before something else happened to the item
 
 
+def test_a_counter_offer_that_was_never_answered_says_what_you_asked(browser, store, item):
+    _list(store, item)
+    _offer(store, item, amount="450")
+    Offers(store).counter("O000001", amount="480", decided_on="2026-06-11")
+    offer = f"/inventory/{item}/offers/O000001"
+    assert "Answer Waiting for the buyer" in _text(browser.get(offer))
+
+    ManualSales(store).record(item, parse_sale_facts(_sale()))
+
+    text = _text(browser.get(f"/inventory/{item}/selling"))
+    assert "USD 450.00 on Facebook Marketplace You asked USD 480.00, no answer noted," in text
+    assert "Not answered" not in text
+    text = _text(browser.get(offer))
+    assert "You asked in return USD 480.00 On 2026-06-11 Answer None noted" in text
+
+
 @pytest.fixture
 def two_listings_and_offers(store, item):
     """L000001 has ended and O000001 is declined. L000002 and O000002 are still open."""
