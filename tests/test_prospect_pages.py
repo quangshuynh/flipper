@@ -168,7 +168,7 @@ def test_nothing_is_made_up_before_anything_is_known(browser, store):
     assert "No limit yet" in text
     assert (
         "It still needs the expected selling price, the selling fees, the shipping you pay, "
-        "the tax on the purchase and the shipping to you." in text
+        "the tax on the purchase, and the shipping to you." in text
     )
     assert "It would cost you Unknown" in text
     assert "Profit Unknown" in text

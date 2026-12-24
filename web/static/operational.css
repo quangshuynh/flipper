@@ -220,6 +220,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .score-value strong{font:900 1.5rem/1.2 var(--font-display)}
 .put-away>summary{font-weight:700}
 .put-away .form{margin-top:.8rem}
+.put-away>.ledger:last-child{margin-bottom:0}
 
 /* Receipts show how an amount came together, line by line */
 .with-receipt{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,340px);gap:1rem;align-items:start;margin-bottom:1rem}
@@ -254,6 +255,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .selling>.panel{margin:0}
 .stack>.panel>details:not(:first-child){margin-top:.6rem;padding-top:.7rem;border-top:1px solid var(--line-soft)}
 .stack>.panel>details>.form{margin-top:.8rem}
+.form fieldset>details>.form{margin-top:.6rem}
 .found-price summary{font-weight:500}
 .found-price summary small{display:block;margin:.1rem 0 0 1.15rem;color:var(--muted);font-weight:500;overflow-wrap:anywhere}
 .ledger .card-actions{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
@@ -334,7 +336,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .ledger li>div:first-child,.serials li>div:first-child{min-width:0;overflow-wrap:anywhere}
 @media(min-width:701px){.ledger li:has(>.card-actions){flex-wrap:wrap}.ledger li:has(>.card-actions)>div:first-child{flex:1 1 14rem}}
 .ledger small{display:block;color:var(--muted)}
-.ledger.is-void strong,.ledger.is-void .nowrap{text-decoration:line-through;color:var(--muted)}
+.ledger.is-void strong,.ledger.is-void div>.nowrap{text-decoration:line-through;color:var(--muted)}
 .serials code{font-size:.95rem}
 .serials .card-actions,.prices .card-actions{flex-direction:row;flex-wrap:nowrap}
 

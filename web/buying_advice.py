@@ -71,6 +71,8 @@ def _compared(plan: BuyingPlan, limit_cents: int, is_over: bool) -> str:
 
 
 def listed(names: Sequence[str]) -> str:
-    """Join names the way a sentence does, for example ``fees, shipping and tax``."""
+    """Join names the way a sentence does, for example ``fees, shipping, and tax``."""
     *most, last = names
-    return f"{', '.join(most)} and {last}" if most else last
+    if not most:
+        return last
+    return f"{', '.join(most)}{',' if len(most) > 1 else ''} and {last}"

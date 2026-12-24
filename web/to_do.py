@@ -174,9 +174,9 @@ NEEDS = {
 GAPS = {
     gap.key: gap
     for gap in (
-        Need("costs", "Enter the costs", "/costs", _has_unknown_costs, "Part of the cost"),
-        Need("date", "Enter the date", "/edit", _has_no_date, "Purchase date"),
-        Need("condition", "Describe it", "/details", _has_no_condition, "Condition"),
+        Need("costs", "Open its costs", "/costs", _has_unknown_costs, "Cost incomplete"),
+        Need("date", "Enter the date", "/edit", _has_no_date, "No purchase date"),
+        Need("condition", "Describe it", "/details", _has_no_condition, "No condition"),
     )
 }
 

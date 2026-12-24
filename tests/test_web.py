@@ -1223,7 +1223,7 @@ def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, t
         follow_redirects=False,
     )
     assert (missing.status_code, acquired.status_code) == (400, 303)
-    assert "Enter what you paid, when you bought it and where you bought it." in missing.text
+    assert "Enter what you paid, when you bought it, and where you bought it." in missing.text
     assert acquired.headers["location"].startswith("/inventory/Q0001")
     record = store.get("Q0001")
     assert record.acquisition_cost == Decimal("47.25")

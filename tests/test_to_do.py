@@ -516,16 +516,18 @@ def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, s
     store.update(undated, acquired_at=None)
     assert _tasks(browser) == {}
 
-    for gap, found, place, action in (
-        ("costs", [without_tax, without_fuel], "/costs", "Enter the costs"),
-        ("date", [undated], "/edit", "Enter the date"),
-        ("condition", [undescribed], "/details", "Describe it"),
+    for gap, fact, found, place, action in (
+        ("costs", "Cost incomplete", [without_tax, without_fuel], "/costs", "Open its costs"),
+        ("date", "No purchase date", [undated], "/edit", "Enter the date"),
+        ("condition", "No condition", [undescribed], "/details", "Describe it"),
     ):
         assert sorted(_rows(browser, f"/inventory?needs={gap}")) == found
         page = browser.get(f"/inventory?needs={gap}").text
         assert f'href="/inventory/{found[0]}{place}">{action}</a>' in page
         assert browser.get(f"/inventory/{found[0]}{place}").status_code == 200
-        assert re.search(rf'<optgroup label="Not known">.*<option value="{gap}" selected>', page)
+        # Closed, the field shows only the chosen option, so its words have to do without the group.
+        chosen = rf'<option value="{gap}" selected>{fact}</option>'
+        assert re.search(rf'<optgroup label="Gaps in your records">.*{chosen}', page)
 
 
 def test_the_cost_of_the_stock_leads_to_the_items_whose_cost_is_not_complete(browser, store):

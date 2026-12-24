@@ -26,10 +26,10 @@ The first two stand out in color, because somebody else is affected: a buyer is 
 still buy something that you no longer have. The **To do** filter of the inventory list uses the same
 checks as the dashboard, so a number and its list always agree.
 
-Under **Not known**, that filter also finds what nothing on the dashboard asks for: items in stock
-whose cost is not fully known, items in stock without a condition, and every item without a purchase
-date. A cost that you will never know is part of this too. In the list of sales, **Costs still to
-enter** leaves it out, and **Some cost is unknown** includes it.
+Under **Gaps in your records**, that filter also finds what nothing on the dashboard asks for: items
+in stock whose cost is not fully known, items in stock without a condition, and every item without a
+purchase date. A cost that you will never know is part of this too. In the list of sales, **Costs
+still to enter** leaves it out, and **Some cost is unknown** includes it.
 
 ## Where your money is
 

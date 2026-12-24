@@ -169,7 +169,7 @@ def test_each_pair_says_what_either_one_is_better_at(browser, store):
     _planned(browser, CPU_PLAN | {"minimum_sale_days": "14", "maximum_sale_days": "60"}, **CPU)
     text = _text(_compare(browser, "P0001", "P0002"))
     assert "Samsung 9100 PRO 4TB should sell sooner and leaves you more a day." in text
-    assert "Ryzen 9 9950X leaves you more, has the higher return and ties up less money." in text
+    assert "Ryzen 9 9950X leaves you more, has the higher return, and ties up less money." in text
     assert "Flipper does not choose for you." in text
     for jargon in ("pareto", "non-inferior", "dominated", "winner", "best"):
         assert jargon not in text.lower().replace("at best", "")
@@ -179,7 +179,7 @@ def test_one_that_is_better_at_nothing_is_said_so(browser, store):
     _planned(browser)
     _planned(browser, CPU_PLAN, **CPU)
     text = _text(_compare(browser, "P0001", "P0002"))
-    assert "Ryzen 9 9950X leaves you more, has the higher return and ties up less money." in text
+    assert "Ryzen 9 9950X leaves you more, has the higher return, and ties up less money." in text
     assert "Samsung 9100 PRO 4TB is not better at anything that is known about both." in text
 
 
@@ -193,13 +193,15 @@ def test_of_two_losses_the_smaller_one_leaves_you_nothing_either(browser, store)
     plan("Loses ten", "490", "10")
     plan("Loses twenty", "480", "40")
     text = _text(_compare(browser, "P0001", "P0002"))
-    assert "Loses ten loses less, loses a smaller share of its cost and should sell sooner." in text
+    assert (
+        "Loses ten loses less, loses a smaller share of its cost, and should sell sooner." in text
+    )
     assert "Loses twenty is not better at anything that is known about both." in text
 
     # Twenty of 1,000.00 is a smaller share than ten of 430.00.
     plan("A dear one", "1050", "40", price="1000")
     text = _text(_compare(browser, "P0001", "P0003"))
-    assert "Loses ten loses less, ties up less money and should sell sooner." in text
+    assert "Loses ten loses less, ties up less money, and should sell sooner." in text
     assert "A dear one loses a smaller share of its cost." in text
 
     # Neither one that breaks even nor one that earns something is told as a loss.
