@@ -43,8 +43,8 @@
 </dl>
 </section>
 
-<section class="panel" aria-labelledby="notes-title"><div class="panel-head"><h2 id="notes-title">Notes</h2>{% if not edit_notes %}<a class="button secondary small" href="{{ page }}?edit_notes=true#notes-title">{{ 'Edit' if record.notes else 'Add note' }}</a>{% endif %}</div>
-{% if edit_notes %}<form class="stacked-form" method="post" action="{{ page }}/notes"><label>Notes for yourself. They never appear in a listing.<textarea name="notes" maxlength="5000" rows="5">{{ record.notes }}</textarea></label><div class="form-actions"><button type="submit">Save notes</button><a class="button secondary" href="{{ page }}">Cancel</a></div></form>
+<section class="panel" id="notes" aria-labelledby="notes-title"><div class="panel-head"><h2 id="notes-title">Notes</h2>{% if not edit_notes %}<a class="button secondary small" href="{{ page }}?edit_notes=true#notes-title">{{ 'Edit' if record.notes else 'Add note' }}</a>{% endif %}</div>
+{% if edit_notes %}{{ f.problem('notes') }}<form class="stacked-form" method="post" action="{{ page }}/notes#notes">{{ f.opened('notes') }}<label>Notes for yourself. They never appear in a listing.<textarea name="notes" maxlength="5000" rows="5"{{ f.describe('notes', 'notes') }}>{{ notes }}</textarea></label>{{ f.newer('notes', 'notes', long=true) }}<div class="form-actions"><button type="submit">Save notes</button><a class="button secondary" href="{{ page }}">Cancel</a></div></form>
 {% elif record.notes %}<p class="preserve note-content">{{ record.notes }}</p>{% else %}<p class="muted">No notes</p>{% endif %}</section>
 
 <section class="panel" aria-labelledby="recent-title"><div class="panel-head"><h2 id="recent-title">Latest changes</h2><a class="button secondary small" href="{{ page }}/history">{{ 'All ' ~ event_count ~ ' entries' if event_count > recent|length else 'Open history' }}</a></div>

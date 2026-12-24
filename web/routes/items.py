@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from hardware.catalog import CATEGORIES, UnknownCategoryError, category, describe
 from inventory.archive import ARCHIVE_REASONS, archive_item, archive_reason_label, bring_back
@@ -51,6 +51,7 @@ from web.context import (
     submitted_forms,
     today,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, RecordKey, explain, find_item, item_page
 from web.item_summary import item_figures
 from web.next_step import next_step
@@ -284,7 +285,24 @@ def _added(record: InventoryRecord) -> str:
 @router.get("/inventory/{inventory_id}", response_class=HTMLResponse)
 def overview(request: Request, inventory_id: str, edit_notes: bool = False):
     store = open_store()
-    record = find_item(store, inventory_id)
+    return _overview(request, store, find_item(store, inventory_id), edit_notes=edit_notes)
+
+
+def _notes_form(record: InventoryRecord, sent: dict[str, str] | None = None) -> EditForm:
+    return EditForm("notes", {"notes": record.notes}, sent)
+
+
+def _overview(
+    request: Request,
+    store: InventoryStore,
+    record: InventoryRecord,
+    *,
+    edit_notes: bool = False,
+    notes: dict[str, str] | None = None,
+    **context,
+) -> Response:
+    """Render the page. ``notes`` is their form when it came back."""
+    form = _notes_form(record, notes)
     sales = store.list_sales()
     row = inventory_report([record], sales, today=today()).rows[0]
     sale_row = None
@@ -336,7 +354,9 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
         grades=COSMETIC_GRADES,
         archive_reason=archive_reason_label(record.archive_reason),
         archive_reasons=ARCHIVE_REASONS,
-        edit_notes=edit_notes,
+        edit_notes=edit_notes or notes is not None,
+        notes=form.values["notes"],
+        edits={form.scope: form},
         attachments=open_attachments(store).list(record.inventory_id),
         recent=history[:4],
         event_count=len(history),
@@ -351,6 +371,7 @@ def overview(request: Request, inventory_id: str, edit_notes: bool = False):
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         came_from=Prospects(store).bought_as(record.internal_id),
+        **context,
     )
 
 
@@ -372,25 +393,37 @@ def _kind_label(details) -> str:
         return details.category
 
 
-@router.get("/inventory/{inventory_id}/edit", response_class=HTMLResponse)
-def edit_item_form(request: Request, inventory_id: str):
-    record = find_item(open_store(), inventory_id)
+def _facts_form(record: InventoryRecord, sent: dict[str, str] | None = None) -> EditForm:
+    stored = {
+        "title": record.title,
+        "source": record.source or "",
+        "acquired_at": record.acquired_at or "",
+        "notes": record.notes,
+        "marketplace": record.marketplace or "",
+        "marketplace_item_id": record.marketplace_item_id or "",
+        "marketplace_sku": record.marketplace_sku or "",
+    }
+    if record.quantity != 1:  # the only case in which the form asks for it
+        stored["quantity"] = str(record.quantity)
+    return EditForm("edit", stored, sent)
+
+
+def _edit_page(request: Request, record: InventoryRecord, form: EditForm, **context) -> Response:
     return item_page(
         request,
         record,
         "overview",
         "edit",
-        values={
-            "title": record.title,
-            "source": record.source or "",
-            "acquired_at": record.acquired_at or "",
-            "quantity": str(record.quantity),
-            "notes": record.notes,
-            "marketplace": record.marketplace or "",
-            "marketplace_item_id": record.marketplace_item_id or "",
-            "marketplace_sku": record.marketplace_sku or "",
-        },
+        values=form.values,
+        edits={form.scope: form},
+        **context,
     )
+
+
+@router.get("/inventory/{inventory_id}/edit", response_class=HTMLResponse)
+def edit_item_form(request: Request, inventory_id: str):
+    record = find_item(open_store(), inventory_id)
+    return _edit_page(request, record, _facts_form(record))
 
 
 @router.post("/inventory/{inventory_id}/edit")
@@ -398,18 +431,12 @@ async def edit_item(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
+    form = _facts_form(record, fields)
     try:
+        form.check()
         store.update(record.inventory_id, **parse_item_changes(fields, record, now=store.now()))
     except CORRECTABLE as exc:
-        return item_page(
-            request,
-            record,
-            "overview",
-            "edit",
-            values=fields,
-            error_message=explain(exc),
-            status_code=400,
-        )
+        return _edit_page(request, record, form, error_message=explain(exc), status_code=400)
     return redirect(f"/inventory/{record.inventory_id}", message="Changes saved.")
 
 
@@ -418,12 +445,14 @@ async def inventory_notes_update(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    notes = {"notes": fields.get("notes", "")}
     try:
+        _notes_form(record, fields).check()
+        notes = {"notes": fields.get("notes", "")}
         store.update(record.inventory_id, **parse_item_changes(notes, record))
     except CORRECTABLE as exc:
-        return redirect(f"/inventory/{record.inventory_id}", error_message=explain(exc))
-    return redirect(f"/inventory/{record.inventory_id}", message="Notes saved.")
+        problems = {"notes": explain(exc)}
+        return _overview(request, store, record, notes=fields, problems=problems, status_code=400)
+    return redirect(f"/inventory/{record.inventory_id}#content", message="Notes saved.")
 
 
 @router.post("/inventory/{inventory_id}/archive")

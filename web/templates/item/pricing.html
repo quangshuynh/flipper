@@ -28,14 +28,14 @@
 </section>{% endif %}
 
 {% if in_stock %}
-<form class="panel form" method="post" action="{{ page }}/pricing" aria-labelledby="plan-title">
+<form class="panel form" method="post" action="{{ page }}/pricing" aria-labelledby="plan-title">{{ f.opened('plan') }}
 <h2 id="plan-title">Prices and assumptions</h2>
 <div class="field-row">{{ f.money('plan', 'asking_price', 'Asking price', fields.get('asking_price', '')) }}{{ f.money('plan', 'minimum_offer', 'Lowest offer you accept', fields.get('minimum_offer', ''), hint='Only you see this.') }}</div>
 <fieldset><legend>Fees</legend>
 {{ f.choice('plan', 'fee_profile', 'Where you sell it', fee_choices, fields.get('fee_profile', ''), 'Use the fees below') }}
 {% if plan.profile %}<p class="field-hint">{{ plan.fee_summary }}. <a href="/settings/fees/{{ plan.profile.internal_id }}">Change these fees</a></p>{% endif %}
 {% set own_fees %}<div class="field-row">{{ f.field('plan', 'fee_rate_percent', 'Your own fee rate (%)', fields.get('fee_rate_percent', ''), kind='decimal', hint='Only used when no fees are chosen above.') }}{{ f.money('plan', 'fixed_fee', 'Your own fixed fee', fields.get('fixed_fee', '')) }}</div>{% endset %}
-{% if fields.get('fee_profile') %}<details><summary>Use a rate of your own instead</summary><div class="form">{{ own_fees }}</div></details>{% else %}{{ own_fees }}{% endif %}
+{% if fields.get('fee_profile') %}<details{{ f.unfold('plan', ('fee_rate_percent', 'fixed_fee'), fields.get('fee_rate_percent') or fields.get('fixed_fee')) }}><summary>Use a rate of your own instead</summary><div class="form">{{ own_fees }}</div></details>{% else %}{{ own_fees }}{% endif %}
 </fieldset>
 <fieldset><legend>Shipping and other costs</legend>
 <div class="field-row">{{ f.money('plan', 'buyer_shipping', 'Shipping the buyer pays', fields.get('buyer_shipping', ''), hint='0 for free shipping or pickup.') }}{{ f.money('plan', 'shipping_cost', 'Shipping you pay', fields.get('shipping_cost', ''), hint='Label, box, and packing.') }}{{ f.money('plan', 'other_costs', 'Other selling costs', fields.get('other_costs', '')) }}</div>

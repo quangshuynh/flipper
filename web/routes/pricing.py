@@ -11,13 +11,18 @@ from marketplace.fee_profiles import FeeProfiles
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.price_ladder import price_ladder
-from marketplace.pricing import ItemPricing, parse_pricing, pricing_fields
+from marketplace.pricing import ItemPricing, PricingPlan, parse_pricing, pricing_fields
 from research.values import ItemValues
 from web.context import open_store, post_fields, redirect
+from web.edits import EditForm
 from web.fee_choices import fee_choices, own_fees
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
 
 router = APIRouter()
+
+
+def _form(plan: PricingPlan, sent: dict[str, str] | None) -> EditForm:
+    return EditForm("plan", pricing_fields(plan.inputs), sent)
 
 
 def _show(
@@ -38,6 +43,7 @@ def _show(
         tried_cents = None
         context |= {"error_message": explain(exc), "status_code": 400}
     in_stock = record.status in IN_STOCK
+    form = _form(plan, fields)
     return item_page(
         request,
         record,
@@ -54,7 +60,8 @@ def _show(
             profiles=profiles.list(),
         ),
         fee_choices=fee_choices(profiles),
-        fields=fields or pricing_fields(plan.inputs),
+        fields=form.values,
+        edits={form.scope: form},
         tried=tried,
         **context,
     )
@@ -71,11 +78,13 @@ async def save_pricing(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
+    pricing = ItemPricing(store)
     try:
+        _form(pricing.plan(record.inventory_id), fields).check()
         form, copied = own_fees(
             FeeProfiles(store), fields, parse_pricing, can_change=record.status in IN_STOCK
         )
-        ItemPricing(store).save(record.inventory_id, parse_pricing(form))
+        pricing.save(record.inventory_id, parse_pricing(form))
     except CORRECTABLE as exc:
         return _show(
             request, store, record, fields=fields, error_message=explain(exc), status_code=400

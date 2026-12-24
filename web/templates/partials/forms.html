@@ -4,31 +4,51 @@
 
 {% macro token() %}<input type="hidden" name="form_token" value="{{ form_token() }}">{% endmacro %}
 
-{% macro _describe(scope, name, hint) %}{% if hint %} aria-describedby="{{ scope }}-{{ name }}-hint"{% endif %}{% endmacro %}
+{# Why a form was refused, beside the form. #}
+{% macro problem(form) %}{% if problems and problems[form] %}<p class="notice error" role="alert">{{ problems[form] }}</p>{% endif %}{% endmacro %}
+
+{# A form that changes something stored. ``edits`` holds its EditForm under the scope of its fields,
+   and the fields say what was stored after the page was opened. #}
+{% macro opened(scope) %}<input type="hidden" name="opened_with" value="{{ edits[scope].opened_with }}">{% endmacro %}
+
+{% macro _id(scope, name) %}{{ scope }}-{{ name|replace(' ', '-')|replace(':', '-') }}{% endmacro %}
+
+{% macro _has_newer(scope, name) %}{% if edits and scope in edits and name in edits[scope].newer %}yes{% endif %}{% endmacro %}
+
+{% macro _stored(value, options) %}{% set found = namespace(text=value or 'blank') %}{% for option in options %}{% if option is not string and option[0] == value and value %}{% set found.text = option[1] %}{% endif %}{% endfor %}{{ found.text }}{% endmacro %}
+
+{% macro newer(scope, name, options=(), long=false) %}{% if _has_newer(scope, name) %}{% set form = edits[scope] %}{% if not form.is_typed(name) %}<p class="field-newer" id="{{ _id(scope, name) }}-newer">Changed after you opened this page.</p>
+{% elif long %}<details class="field-newer" id="{{ _id(scope, name) }}-newer"><summary>Show what is stored now. Saving replaces it.</summary><p class="preserve">{{ _stored(form.stored.get(name, ''), options) }}</p></details>
+{% else %}<p class="field-newer" id="{{ _id(scope, name) }}-newer">Stored now: {{ _stored(form.stored.get(name, ''), options) }}. Saving replaces it.</p>{% endif %}{% endif %}{% endmacro %}
+
+{# Whether a part that can be folded away starts open: when there is something in it to see. #}
+{% macro unfold(scope, names, already=false) %}{% if already or (edits and scope in edits and edits[scope].newer.intersection(names)) %} open{% endif %}{% endmacro %}
+
+{% macro describe(scope, name, hint='') %}{% set newer = _has_newer(scope, name) %}{% if hint or newer %} aria-describedby="{% if hint %}{{ scope }}-{{ name }}-hint{% endif %}{% if hint and newer %} {% endif %}{% if newer %}{{ _id(scope, name) }}-newer{% endif %}"{% endif %}{% endmacro %}
 
 {% macro _hint(scope, name, hint) %}{% if hint %}<p class="field-hint" id="{{ scope }}-{{ name }}-hint">{{ hint }}</p>{% endif %}{% endmacro %}
 
 {% macro field(scope, name, label, value='', hint='', kind='text', maxlength=none, required=false, placeholder='', suggestions=(), optional=false) %}
 <div class="field"><label for="{{ scope }}-{{ name }}">{{ label }}{% if optional %} <span class="optional">(optional)</span>{% endif %}</label>
-<input id="{{ scope }}-{{ name }}" name="{{ name }}" value="{{ value }}"{% if kind in ('date', 'url') %} type="{{ kind }}"{% elif kind in ('decimal', 'numeric') %} inputmode="{{ kind }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if required %} required{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if suggestions %} list="{{ scope }}-{{ name }}-list"{% endif %} autocomplete="off"{{ _describe(scope, name, hint) }}>
+<input id="{{ scope }}-{{ name }}" name="{{ name }}" value="{{ value }}"{% if kind in ('date', 'url') %} type="{{ kind }}"{% elif kind in ('decimal', 'numeric') %} inputmode="{{ kind }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if required %} required{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if suggestions %} list="{{ scope }}-{{ name }}-list"{% endif %} autocomplete="off"{{ describe(scope, name, hint) }}>
 {% if suggestions %}<datalist id="{{ scope }}-{{ name }}-list">{% for text in suggestions %}<option value="{{ text }}"></option>{% endfor %}</datalist>{% endif %}
-{{ _hint(scope, name, hint) }}</div>
+{{ newer(scope, name) }}{{ _hint(scope, name, hint) }}</div>
 {% endmacro %}
 
 {% macro money(scope, name, label, value='', hint='', required=false, optional=false) %}{{ field(scope, name, label ~ ' (USD)', value, hint, 'decimal', required=required, optional=optional) }}{% endmacro %}
 
 {% macro choice(scope, name, label, options, value='', blank='', hint='', required=false) %}
 <div class="field"><label for="{{ scope }}-{{ name }}">{{ label }}</label>
-<select id="{{ scope }}-{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{{ _describe(scope, name, hint) }}>{% if blank %}<option value="">{{ blank }}</option>{% endif %}{% for option in options %}{% set key, text = (option, option) if option is string else option %}<option value="{{ key }}"{% if key == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
-{{ _hint(scope, name, hint) }}</div>
+<select id="{{ scope }}-{{ name }}" name="{{ name }}"{% if required %} required{% endif %}{{ describe(scope, name, hint) }}>{% if blank %}<option value="">{{ blank }}</option>{% endif %}{% for option in options %}{% set key, text = (option, option) if option is string else option %}<option value="{{ key }}"{% if key == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+{{ newer(scope, name, options) }}{{ _hint(scope, name, hint) }}</div>
 {% endmacro %}
 
 {% macro area(scope, name, label, value='', hint='', maxlength=none, rows=4, placeholder='', optional=false) %}
 <div class="field"><label for="{{ scope }}-{{ name }}">{{ label }}{% if optional %} <span class="optional">(optional)</span>{% endif %}</label>
-<textarea id="{{ scope }}-{{ name }}" name="{{ name }}" rows="{{ rows }}"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{{ _describe(scope, name, hint) }}>{{ value }}</textarea>
-{{ _hint(scope, name, hint) }}</div>
+<textarea id="{{ scope }}-{{ name }}" name="{{ name }}" rows="{{ rows }}"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{{ describe(scope, name, hint) }}>{{ value }}</textarea>
+{{ newer(scope, name, long=true) }}{{ _hint(scope, name, hint) }}</div>
 {% endmacro %}
 
 {% macro check(scope, name, label, checked=false, value='yes', hint='') %}
-<div class="field-check"><input type="checkbox" id="{{ scope }}-{{ name|replace(' ', '-')|replace(':', '-') }}" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}{% if hint %} aria-describedby="{{ scope }}-{{ name }}-hint"{% endif %}><div><label for="{{ scope }}-{{ name|replace(' ', '-')|replace(':', '-') }}">{{ label }}</label>{{ _hint(scope, name, hint) }}</div></div>
+<div class="field-check"><input type="checkbox" id="{{ scope }}-{{ name|replace(' ', '-')|replace(':', '-') }}" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}{{ describe(scope, name, hint) }}><div><label for="{{ scope }}-{{ name|replace(' ', '-')|replace(':', '-') }}">{{ label }}</label>{{ newer(scope, name) }}{{ _hint(scope, name, hint) }}</div></div>
 {% endmacro %}

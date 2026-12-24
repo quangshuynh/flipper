@@ -2,7 +2,7 @@
 {% import "partials/forms.html" as f with context %}
 {% set page = '/sales/' ~ sale.sale_id %}
 {% block sale %}
-<form class="panel form narrow" method="post" action="{{ page }}/edit" aria-labelledby="edit-title">
+<form class="panel form narrow" method="post" action="{{ page }}/edit" aria-labelledby="edit-title">{{ f.opened('sale') }}
 <h2 id="edit-title">Correct this sale</h2>
 <p class="muted">The history of {{ sale.inventory_id }} keeps the old values. Fees, shipping you paid, and refunds are changed on the sale itself.</p>
 <div class="field-row">{{ f.field('sale', 'marketplace', 'Where it sold', fields.get('marketplace', ''), maxlength=60, required=true, suggestions=channels) }}{{ f.field('sale', 'sold_on', 'Date', fields.get('sold_on', ''), kind='date', required=true) }}</div>

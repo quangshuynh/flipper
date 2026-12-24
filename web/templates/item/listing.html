@@ -17,12 +17,12 @@
 <nav class="choices" aria-label="Marketplace">{% for entry in platforms %}<a href="{{ page }}/listing?for={{ entry.key }}"{% if entry.key == platform.key %} aria-current="true"{% endif %}>{{ entry.label }}</a>{% endfor %}</nav>
 <div class="posting">
 <section class="panel" aria-labelledby="text-heading">
-<form class="form" method="post" action="{{ page }}/listing">
+<form class="form" method="post" action="{{ page }}/listing">{{ f.opened('text') }}
 <input type="hidden" name="platform" value="{{ platform.key }}">
 <div><h2 id="text-heading">{{ platform.label if platform.key == 'plain' else 'Text for ' ~ platform.label }}</h2>
 <p class="muted">{% if not in_stock %}This item is {{ record.status }}, so its text is read-only.{% elif saved and is_unsaved %}Not saved. Your version from {{ saved.saved_at|moment }} is kept until you save this one.{% elif is_unsaved %}Not saved yet.{% elif saved %}Your own version, saved {{ saved.saved_at|moment }}.{% else %}Written from the records of {{ record.inventory_id }}, and it follows them until you save your own version.{% endif %}</p></div>
-<div class="field"><label for="listing-title">Title</label><textarea id="listing-title" name="title" rows="2" maxlength="300" autocomplete="off" data-name="Title"{% if not in_stock %} readonly{% endif %}>{{ listing_title }}</textarea><div class="copy-line">{{ count('listing-title', listing_title, platform.title_limit) }}{{ copy_button('listing-title', 'Copy title') }}</div></div>
-<div class="field"><label for="listing-body">Description</label><textarea id="listing-body" name="description" rows="18" maxlength="10000" data-name="Description"{% if not in_stock %} readonly{% endif %}>{{ body }}</textarea><div class="copy-line">{{ count('listing-body', body, platform.body_limit) }}{{ copy_button('listing-body', 'Copy description') }}</div></div>
+<div class="field"><label for="listing-title">Title</label><textarea id="listing-title" name="title" rows="2" maxlength="300" autocomplete="off" data-name="Title"{% if not in_stock %} readonly{% endif %}>{{ listing_title }}</textarea>{{ f.newer('text', 'title') }}<div class="copy-line">{{ count('listing-title', listing_title, platform.title_limit) }}{{ copy_button('listing-title', 'Copy title') }}</div></div>
+<div class="field"><label for="listing-body">Description</label><textarea id="listing-body" name="description" rows="18" maxlength="10000" data-name="Description"{% if not in_stock %} readonly{% endif %}>{{ body }}</textarea>{{ f.newer('text', 'description', long=true) }}<div class="copy-line">{{ count('listing-body', body, platform.body_limit) }}{{ copy_button('listing-body', 'Copy description') }}</div></div>
 <p class="field-hint" id="copy-status" role="status"></p>
 {% if in_stock %}<div class="form-actions"><button type="submit" name="action" value="save">Save text</button><button class="button secondary" type="submit" name="action" value="rewrite">Start over from the records</button></div>{% endif %}
 <p class="muted">Flipper does not publish to eBay or any other marketplace. Copy the text and post it yourself.{% if in_stock %} Then <a href="{{ page }}/selling#listings">note where it is listed</a>.{% endif %}</p>
@@ -44,7 +44,7 @@
 </div>
 
 <div class="stack posting-rest">
-{% if in_stock %}<form class="panel form" id="flaws" method="post" action="{{ page }}/listing/flaws"><h2>Flaws to disclose</h2>
+{% if in_stock %}<form class="panel form" id="flaws" method="post" action="{{ page }}/listing/flaws">{{ f.opened('flaws') }}<h2>Flaws to disclose</h2>
 <input type="hidden" name="platform" value="{{ platform.key }}">
 {{ f.area('flaws', 'flaws', 'Known flaws', flaws, 'One per line. Enter None if you looked and found none. The text for every marketplace names them.', maxlength=2000, rows=3) }}
 <div class="form-actions"><button class="button secondary" type="submit">Save flaws</button></div>

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
 from inventory.store import InventoryRecord, InventoryStore
-from marketplace.assistant import ListingFacts, compose, photo_checklist
+from marketplace.assistant import ListingFacts, PlatformDraft, compose, photo_checklist
 from marketplace.listing_texts import (
     ListingTexts,
     SavedText,
@@ -24,6 +24,7 @@ from web.context import (
     post_fields,
     redirect,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, explain, find_item, item_page
 
 router = APIRouter()
@@ -46,6 +47,7 @@ async def save_listing_text(request: Request, inventory_id: str):
     texts = ListingTexts(store)
     typed = (fields.get("title", ""), fields.get("description", ""))
     written = compose(_facts(store, record, chosen), chosen)
+    saved = texts.by_platform(record.inventory_id).get(chosen.key)
     if fields.get("action") == "rewrite":
         return _show(
             request,
@@ -57,6 +59,7 @@ async def save_listing_text(request: Request, inventory_id: str):
             "Save the text to keep it.",
         )
     try:
+        _text_form(saved, written, fields).check()
         if text_lines(*typed) == text_lines(written.title, written.body):
             texts.remove(record.inventory_id, chosen.key)
             message = "This is the text from the records, so it keeps following them."
@@ -69,7 +72,7 @@ async def save_listing_text(request: Request, inventory_id: str):
             store,
             record,
             chosen,
-            typed=typed,
+            sent=fields,
             error_message=explain(exc),
             status_code=400,
         )
@@ -82,20 +85,32 @@ async def save_flaws(request: Request, inventory_id: str):
     store = open_store()
     record = find_item(store, inventory_id)
     chosen = _platform(fields.get("platform", ""))
-    flaws = fields.get("flaws", "")
     try:
-        ListingTexts(store).save_flaws(record.inventory_id, flaws)
+        _flaws_form(_facts(store, record, chosen), fields).check()
+        ListingTexts(store).save_flaws(record.inventory_id, fields.get("flaws", ""))
     except CORRECTABLE as exc:
         return _show(
             request,
             store,
             record,
             chosen,
-            typed_flaws=flaws,
+            sent_flaws=fields,
             error_message=explain(exc),
             status_code=400,
         )
     return _back(record, chosen, message="Flaws saved.")
+
+
+def _text_form(
+    saved: SavedText | None, written: PlatformDraft, sent: dict[str, str] | None = None
+) -> EditForm:
+    """The form holds the owner's own version, or the text that is written from the records."""
+    title, body = (saved.title, saved.body) if saved else (written.title, written.body)
+    return EditForm("text", {"title": title, "description": body}, sent)
+
+
+def _flaws_form(facts: ListingFacts, sent: dict[str, str] | None = None) -> EditForm:
+    return EditForm("flaws", {"flaws": facts.defects}, sent)
 
 
 def _show(
@@ -105,13 +120,16 @@ def _show(
     chosen: Platform,
     *,
     typed: tuple[str, str] | None = None,
-    typed_flaws: str | None = None,
+    sent: dict[str, str] | None = None,
+    sent_flaws: dict[str, str] | None = None,
     **context,
 ) -> Response:
+    """Render the page. ``typed`` is a text to look at first, and what was sent came back."""
     facts = _facts(store, record, chosen)
     written = compose(facts, chosen)
     saved = ListingTexts(store).by_platform(record.inventory_id).get(chosen.key)
-    title, body = typed or ((saved.title, saved.body) if saved else (written.title, written.body))
+    text, flaws = _text_form(saved, written, sent), _flaws_form(facts, sent_flaws)
+    title, body = typed or (text.values.get("title", ""), text.values.get("description", ""))
     found = text_checks(facts, chosen, written, title, body)
     return item_page(
         request,
@@ -123,10 +141,11 @@ def _show(
         listing_title=title,
         body=body,
         saved=saved,
-        is_unsaved=typed is not None,
+        is_unsaved=typed is not None or sent is not None,
+        edits={text.scope: text, flaws.scope: flaws},
         draft=written,
         facts=facts,
-        flaws=facts.defects if typed_flaws is None else typed_flaws,
+        flaws=flaws.values.get("flaws", ""),
         required=[check for check in found if check.severity == "required"],
         advice=[check for check in found if check.severity != "required" and check.field != "test"],
         tests=[check for check in found if check.field == "test"],

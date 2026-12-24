@@ -91,6 +91,10 @@ networks** only. Flipper never changes firewall, router, or network settings its
 3. Sign in with your owner password.
 4. Use **Sign out** in the menu when you are done on a shared device.
 
+You can leave a page open on the phone and carry on at the computer. When you save that page later
+and something on it has changed since, Flipper saves nothing yet. It fills in what is new, keeps
+what you typed, and marks both, so that you decide what stays.
+
 ### 4. Stop the server
 
 Press **Ctrl+C** in the terminal. The phone then cannot reach Flipper until you start it again.

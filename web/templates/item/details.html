@@ -8,9 +8,9 @@
 {% else %}{{ f.field('details', name, label, value, attribute.hint, {'integer': 'numeric', 'decimal': 'decimal'}.get(attribute.kind, 'text'), suggestions=attribute.suggestions) }}{% endif %}{% endmacro %}
 {% block item %}
 <div class="stack narrow">
-<form class="panel category-form" method="get" action="{{ page }}/details"><div class="field"><label for="kind">Category</label><select id="kind" name="category" aria-describedby="kind-hint">{% for entry in categories %}<option value="{{ entry.key }}"{% if entry.key == spec.key %} selected{% endif %}>{{ entry.label }}</option>{% endfor %}</select><p class="field-hint" id="kind-hint">Another category asks different questions. Nothing changes until you save.</p></div><button class="button secondary" type="submit">Show its questions</button></form>
+<form class="panel category-form" method="get" action="{{ page }}/details"><div class="field"><label for="kind">Category</label><select id="kind" name="category" aria-describedby="kind-hint">{% for entry in categories %}<option value="{{ entry.key }}"{% if entry.key == spec.key %} selected{% endif %}>{{ entry.label }}</option>{% endfor %}</select>{{ f.newer('details', 'category', category_names) }}<p class="field-hint" id="kind-hint">Another category asks different questions. Nothing changes until you save.</p></div><button class="button secondary" type="submit">Show its questions</button></form>
 
-<form class="panel form" method="post" action="{{ page }}/details">
+<form class="panel form" method="post" action="{{ page }}/details">{{ f.opened('details') }}
 <input type="hidden" name="category" value="{{ spec.key }}">
 <fieldset><legend>{{ spec.label }}</legend>
 <div class="field-row">{{ f.field('details', 'brand', 'Brand', values.get('brand', ''), maxlength=60) }}{{ f.field('details', 'model', 'Model', values.get('model', ''), maxlength=120) }}{{ f.field('details', 'part_number', 'Part number', values.get('part_number', ''), maxlength=60) }}</div>

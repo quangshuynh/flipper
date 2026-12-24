@@ -175,6 +175,9 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .field-check input{flex:0 0 auto;min-height:0;margin:.2rem 0 0}
 .field-check label{font-weight:650}
 .field-hint{margin:0;max-width:68ch}
+.field-newer{margin:0;max-width:68ch;color:var(--warning-ink);font-size:.8rem;font-weight:700}
+.field-newer>summary{color:inherit;font-weight:inherit}
+.field-newer>p{margin:.35rem 0 0;padding:.5rem .65rem;border:1px solid var(--warning-edge);border-radius:var(--radius-xs);background:var(--warning-soft);color:var(--ink);font-weight:500}
 .check-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:.55rem 1rem}
 .checklist{display:grid;gap:.3rem;margin:.5rem 0 0;padding-left:1.2rem;max-width:72ch}
 .checklist+.detail-list{margin-top:.9rem}

@@ -56,6 +56,7 @@ from web.context import (
     render,
     submitted_forms,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, explain
 
 router = APIRouter()
@@ -300,13 +301,28 @@ async def remove_selling_cost(request: Request, sale_id: str, cost_id: str):
 # Corrections
 
 
-def _edit_page(request: Request, store: InventoryStore, sale: SaleRecord, fields, **context):
+def _facts_form(sale: SaleRecord, sent: dict[str, str] | None = None) -> EditForm:
+    facts = facts_of(sale)
+    stored = {
+        "marketplace": facts.marketplace,
+        "sold_on": facts.sold_on,
+        "price": cents_input(facts.price_cents),
+        "buyer_shipping": cents_input(facts.buyer_shipping_cents),
+        "note": facts.note,
+    }
+    return EditForm("sale", stored, sent)
+
+
+def _edit_page(
+    request: Request, store: InventoryStore, sale: SaleRecord, form: EditForm, **context
+) -> Response:
     return _sale_page(
         request,
         store,
         sale,
         "edit",
-        fields=fields,
+        fields=form.values,
+        edits={form.scope: form},
         channels=CHANNELS.values(),
         note_max=SALE_NOTE_MAX,
         **context,
@@ -327,19 +343,7 @@ def edit_sale_form(request: Request, sale_id: str):
                 f"{sale.marketplace}. Only its costs can be changed here."
             ),
         )
-    facts = facts_of(sale)
-    return _edit_page(
-        request,
-        store,
-        sale,
-        {
-            "marketplace": facts.marketplace,
-            "sold_on": facts.sold_on,
-            "price": cents_input(facts.price_cents),
-            "buyer_shipping": cents_input(facts.buyer_shipping_cents),
-            "note": facts.note,
-        },
-    )
+    return _edit_page(request, store, sale, _facts_form(sale))
 
 
 @router.post("/sales/{sale_id}/edit")
@@ -347,10 +351,12 @@ async def edit_sale(request: Request, sale_id: str):
     fields = await post_fields(request)
     store = open_store()
     sale = _find(store, sale_id)
+    form = _facts_form(sale, fields)
     try:
+        form.check()
         ManualSales(store).edit(sale.sale_id, parse_sale_facts(fields, now=store.now()))
     except _CORRECTABLE as exc:
-        return _edit_page(request, store, sale, fields, error_message=explain(exc), status_code=400)
+        return _edit_page(request, store, sale, form, error_message=explain(exc), status_code=400)
     return redirect(f"/sales/{sale.sale_id}", message=f"{sale.sale_id} corrected.")
 
 

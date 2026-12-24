@@ -108,6 +108,9 @@ they work without a script:
 - A form that creates something carries a one-time `form_token()`. Sending the same values twice
   creates one record. Other values are a new entry, because browsers bring back a page with its form
   filled in.
+- A form that changes something stored says what it was opened with (`f.opened()`, `web/edits.py`).
+  When another page has changed the record since, it is refused and shows both versions: a page may
+  stay open for days, and saving it must not put old values back unnoticed.
 
 ## Accessibility and responsiveness
 

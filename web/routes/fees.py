@@ -9,6 +9,7 @@ from inventory.errors import RecordNotFoundError
 from marketplace.channels import CHANNELS
 from marketplace.fee_profiles import FeeProfile, FeeProfiles, parse_profile, profile_fields
 from web.context import open_store, post_fields, redirect, render, submitted_forms
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, explain
 
 router = APIRouter()
@@ -86,14 +87,19 @@ async def copy_published(request: Request, preset_key: str):
     return redirect("/settings/fees", message=f"{profile.name} added.")
 
 
-def _show_profile(request: Request, profile: FeeProfile, fields, **context) -> Response:
+def _profile_form(profile: FeeProfile, sent: dict[str, str] | None = None) -> EditForm:
+    return EditForm("edit", profile_fields(profile.facts), sent)
+
+
+def _show_profile(request: Request, profile: FeeProfile, form: EditForm, **context) -> Response:
     return render(
         request,
         "fee_profile.html",
         section="settings",
         title=profile.name,
         profile=profile,
-        fields=fields,
+        fields=form.values,
+        edits={form.scope: form},
         platforms=tuple(CHANNELS.items()),
         **context,
     )
@@ -102,7 +108,7 @@ def _show_profile(request: Request, profile: FeeProfile, fields, **context) -> R
 @router.get("/settings/fees/{profile_id}", response_class=HTMLResponse)
 def profile_page(request: Request, profile_id: str):
     profile = _find(FeeProfiles(open_store()), profile_id)
-    return _show_profile(request, profile, profile_fields(profile.facts))
+    return _show_profile(request, profile, _profile_form(profile))
 
 
 @router.post("/settings/fees/{profile_id}")
@@ -111,10 +117,12 @@ async def save_profile(request: Request, profile_id: str):
     store = open_store()
     profiles = FeeProfiles(store)
     profile = _find(profiles, profile_id)
+    form = _profile_form(profile, fields)
     try:
+        form.check()
         profile = profiles.update(profile.internal_id, parse_profile(fields, now=store.now()))
     except CORRECTABLE as exc:
-        return _show_profile(request, profile, fields, error_message=explain(exc), status_code=400)
+        return _show_profile(request, profile, form, error_message=explain(exc), status_code=400)
     return redirect("/settings/fees", message=f"{profile.name} saved.")
 
 

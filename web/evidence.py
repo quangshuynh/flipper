@@ -6,7 +6,7 @@ them, so a route passes a :class:`Subject` and a function that shows its page ag
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from fastapi import HTTPException, Request
@@ -30,6 +30,7 @@ from research.evidence import (
     USD,
     ComparableRecord,
     Comparables,
+    comparable_fields,
     estimate_from,
     parse_comparable,
 )
@@ -41,6 +42,7 @@ from web.context import (
     submitted_forms,
     today,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, explain
 from web.price_chart import Mark, price_chart
 
@@ -255,18 +257,23 @@ async def import_prices(
     return redirect(subject.page, message=message)
 
 
+def price_form(price: ComparableRecord, sent: Mapping[str, str] | None = None) -> EditForm:
+    return EditForm("price", comparable_fields(price), sent)
+
+
 async def save_price(
     request: Request, store: InventoryStore, subject: Subject, comparable_id: str, show: Show
 ) -> Response:
-    fields = await post_fields(request)
     before = own_price(store, subject, comparable_id)
+    # The labels name the currency of this price, which saving the form never changes.
+    fields = {"currency": before.currency} | await post_fields(request)
+    form = price_form(before, fields)
     try:
-        # The labels name the currency of this price, which saving the form never changes.
-        fields = {"currency": before.currency, **fields}
+        form.check()
         entered = parse_comparable(fields, today=local_today())
         record = Comparables(store).update(before.comparable_id, entered)
     except CORRECTABLE as exc:
-        return show(price=fields, error_message=explain(exc), status_code=400)
+        return show(form, error_message=explain(exc), status_code=400)
     return redirect(subject.page, message=f"{_name(record)} saved.")
 
 

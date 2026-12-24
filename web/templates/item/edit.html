@@ -1,12 +1,12 @@
 {% extends "item/frame.html" %}
 {% import "partials/forms.html" as f with context %}
 {% block item %}
-<form class="panel form" method="post" action="/inventory/{{ record.inventory_id }}/edit">
+<form class="panel form" method="post" action="/inventory/{{ record.inventory_id }}/edit">{{ f.opened('edit') }}
 <h2>Edit {{ record.inventory_id }}</h2>
 {{ f.field('edit', 'title', 'Title', values.get('title', ''), maxlength=300, required=true) }}
 <div class="field-row">{{ f.field('edit', 'source', 'Bought from', values.get('source', ''), maxlength=200) }}{{ f.field('edit', 'acquired_at', 'Bought on', values.get('acquired_at', ''), kind='date') }}{% if record.quantity != 1 %}{{ f.field('edit', 'quantity', 'Quantity', values.get('quantity', '1'), kind='numeric', maxlength=4) }}{% endif %}</div>
 {{ f.area('edit', 'notes', 'Notes', values.get('notes', ''), 'For yourself. Notes never appear in a listing.', maxlength=5000, rows=4) }}
-<details{% if values.get('marketplace_sku') or values.get('marketplace_item_id') %} open{% endif %}><summary>Link to an eBay listing</summary><p class="muted">Importing from eBay fills these in. The SKU is what ties an eBay sale to this item.</p>
+<details{{ f.unfold('edit', ('marketplace', 'marketplace_item_id', 'marketplace_sku'), values.get('marketplace_sku') or values.get('marketplace_item_id')) }}><summary>Link to an eBay listing</summary><p class="muted">Importing from eBay fills these in. The SKU is what ties an eBay sale to this item.</p>
 <div class="field-row">{{ f.field('edit', 'marketplace', 'Marketplace', values.get('marketplace', ''), maxlength=100) }}{{ f.field('edit', 'marketplace_item_id', 'Listing ID', values.get('marketplace_item_id', ''), maxlength=200) }}{{ f.field('edit', 'marketplace_sku', 'SKU', values.get('marketplace_sku', ''), maxlength=200) }}</div></details>
 <p class="muted">What you paid is on the <a href="/inventory/{{ record.inventory_id }}/costs">Costs</a> tab. Condition and specifications are under <a href="/inventory/{{ record.inventory_id }}/details">Details</a>.</p>
 <div class="form-actions"><button type="submit">Save changes</button><a class="button secondary" href="/inventory/{{ record.inventory_id }}">Cancel</a></div>

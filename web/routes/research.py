@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
@@ -15,10 +16,11 @@ from marketplace.listings import MarketplaceListings
 from marketplace.pricing import ItemPricing
 from reports.portfolio import STALE_VALUE_DAYS
 from research.comparable_import import template_csv
-from research.evidence import Comparables, comparable_fields
+from research.evidence import Comparables
 from research.values import FROM_COMPARABLES, ItemValues
 from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
 from web.price_chart import Mark
 
@@ -137,7 +139,7 @@ async def import_prices(request: Request, inventory_id: str):
 
 
 def _show_price(
-    request: Request, record: InventoryRecord, comparable_id: str, price, **context
+    request: Request, record: InventoryRecord, comparable_id: str, form: EditForm, **context
 ) -> Response:
     return item_page(
         request,
@@ -146,7 +148,8 @@ def _show_price(
         "comparable",
         prices_page=f"/inventory/{record.inventory_id}/research",
         comparable_id=comparable_id,
-        price=price,
+        price=form.values,
+        edits={form.scope: form},
         **evidence.choices(),
         **context,
     )
@@ -159,7 +162,7 @@ def price_page(request: Request, inventory_id: str, comparable_id: str):
     store = open_store()
     record = find_item(store, inventory_id)
     found = evidence.own_price(store, _subject(store, record), comparable_id)
-    return _show_price(request, record, found.comparable_id, comparable_fields(found))
+    return _show_price(request, record, found.comparable_id, evidence.price_form(found))
 
 
 @router.post("/inventory/{inventory_id}/research/comparables/{comparable_id}/edit")
@@ -171,7 +174,7 @@ async def save_price(request: Request, inventory_id: str, comparable_id: str):
         store,
         _subject(store, record),
         comparable_id,
-        lambda **context: _show_price(request, record, comparable_id, **context),
+        partial(_show_price, request, record, comparable_id),
     )
 
 

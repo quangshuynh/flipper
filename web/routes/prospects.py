@@ -27,11 +27,7 @@ from research.buying_plan import (
     buying_fields,
     parse_buying,
 )
-from research.evidence import (
-    ComparableRecord,
-    Comparables,
-    comparable_fields,
-)
+from research.evidence import ComparableRecord, Comparables
 from research.prospects import (
     BOUGHT,
     PASSED,
@@ -57,6 +53,7 @@ from web.context import (
     submitted_forms,
     today,
 )
+from web.edits import EditForm
 from web.fee_choices import fee_choices, own_fees
 from web.item_page import CORRECTABLE, explain
 from web.price_chart import Mark
@@ -145,6 +142,10 @@ def _needs_for_score(plan: BuyingPlan, records: Sequence[ComparableRecord]) -> l
     return [*needs, "all of your assumptions"] if plan.missing else needs
 
 
+def _plan_form(plan: BuyingPlan, sent: _Fields | None) -> EditForm:
+    return EditForm("plan", buying_fields(plan.inputs), sent)
+
+
 def _show(
     request: Request,
     store: InventoryStore,
@@ -176,7 +177,7 @@ def _show(
             context["error_message"] = context.pop(name)
     outcome = plan.at_asking if tried_cents is None else plan.at(tried_cents)
     estimate = found["estimate"].value_cents
-    form = fields if fields is not None else buying_fields(plan.inputs)
+    form = _plan_form(plan, fields)
     return _page(
         request,
         prospect,
@@ -189,7 +190,8 @@ def _show(
         is_tried=tried_cents is not None,
         per_day=plan.daily_profit(outcome),
         trip=plan.trip,
-        has_trip_parts=any(form.get(name) for name in _TRIP_PARTS),
+        trip_parts=_TRIP_PARTS,
+        has_trip_parts=any(form.values.get(name) for name in _TRIP_PARTS),
         can_expect=estimate is not None and estimate != plan.expected_cents,
         score=plan.deal_score(records, as_of=today()),
         needs_for_score=_needs_for_score(plan, records),
@@ -197,7 +199,8 @@ def _show(
         condition=_CONDITIONS[prospect.fields["condition"]],
         in_dollars=plan.currency == USD,  # as are fee profiles and pasted spreadsheets
         fee_choices=fee_choices(FeeProfiles(store)),
-        fields=form,
+        fields=form.values,
+        edits={form.scope: form},
         saved_copy=store.latest_research_snapshots_by_opportunity((prospect.research_key,)).get(
             prospect.research_key
         ),
@@ -272,6 +275,14 @@ def prospect_page(
     return _show(request, store, _find(store, prospect_id), query=q, added=added, tried=tried)
 
 
+def _facts_form(prospect: ProspectRecord, sent: _Fields | None = None) -> EditForm:
+    return EditForm("deal", prospect.fields, sent)
+
+
+def _edit_page(request: Request, prospect: ProspectRecord, form: EditForm, **context) -> Response:
+    return _form(request, form.values, prospect, edits={form.scope: form}, **context)
+
+
 @router.get("/deals/opportunities/{prospect_id}/edit", response_class=HTMLResponse)
 def edit_prospect_form(request: Request, prospect_id: str):
     prospect = _find(open_store(), prospect_id)
@@ -280,7 +291,7 @@ def edit_prospect_form(request: Request, prospect_id: str):
             prospect,
             error_message=f"{prospect.prospect_id} was already bought, so it stays as it was.",
         )
-    return _form(request, prospect.fields, prospect)
+    return _edit_page(request, prospect, _facts_form(prospect))
 
 
 @router.post("/deals/opportunities/{prospect_id}/edit")
@@ -288,10 +299,12 @@ async def edit_prospect(request: Request, prospect_id: str):
     fields = await post_fields(request)
     store = open_store()
     prospect = _find(store, prospect_id)
+    form = _facts_form(prospect, fields)
     try:
+        form.check()
         Prospects(store).update(prospect.prospect_id, fields)
     except CORRECTABLE as exc:
-        return _form(request, fields, prospect, error_message=explain(exc), status_code=400)
+        return _edit_page(request, prospect, form, error_message=explain(exc), status_code=400)
     return _top(prospect, message="Changes saved.")
 
 
@@ -304,11 +317,13 @@ async def save_plan(request: Request, prospect_id: str):
     store = open_store()
     prospect = _find(store, prospect_id)
     read = partial(parse_buying, currency=prospect.fields["currency"])
+    plans = BuyingPlans(store)
     try:
+        _plan_form(plans.get(prospect.prospect_id), fields).check()
         form, copied = own_fees(
             FeeProfiles(store), fields, read, can_change=prospect.status != BOUGHT
         )
-        plan = BuyingPlans(store).save(prospect.prospect_id, read(form))
+        plan = plans.save(prospect.prospect_id, read(form))
     except CORRECTABLE as exc:
         return _show(
             request, store, prospect, fields=fields, plan_problem=explain(exc), status_code=400
@@ -430,7 +445,7 @@ async def import_prices(request: Request, prospect_id: str):
 
 
 def _show_price(
-    request: Request, prospect: ProspectRecord, comparable_id: str, price, **context
+    request: Request, prospect: ProspectRecord, comparable_id: str, form: EditForm, **context
 ) -> Response:
     return _page(
         request,
@@ -438,7 +453,8 @@ def _show_price(
         "comparable",
         prices_page=_address(prospect),
         comparable_id=comparable_id,
-        price=price,
+        price=form.values,
+        edits={form.scope: form},
         **evidence.choices(),
         **context,
     )
@@ -451,7 +467,7 @@ def price_page(request: Request, prospect_id: str, comparable_id: str):
     store = open_store()
     prospect = _find(store, prospect_id)
     found = evidence.own_price(store, _subject(prospect), comparable_id)
-    return _show_price(request, prospect, found.comparable_id, comparable_fields(found))
+    return _show_price(request, prospect, found.comparable_id, evidence.price_form(found))
 
 
 @router.post("/deals/opportunities/{prospect_id}/comparables/{comparable_id}/edit")

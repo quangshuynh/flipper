@@ -46,6 +46,7 @@ from web.context import (
     submitted_forms,
     today,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
 
 router = APIRouter()
@@ -302,6 +303,16 @@ def _find_listing(store: InventoryStore, record: InventoryRecord, listing_id: st
     return listing
 
 
+def _listing_form(listing: ListingRecord, sent: _Fields | None = None) -> EditForm:
+    stored = {
+        "url": listing.url or "",
+        "buyer_shipping": cents_input(listing.buyer_shipping_cents),
+        "listed_on": listing.listed_on,
+        "note": listing.note,
+    }
+    return EditForm("edit", stored, sent)
+
+
 def _show_listing(
     request: Request,
     store: InventoryStore,
@@ -316,6 +327,7 @@ def _show_listing(
     plan = ItemPricing(store).plan(record.inventory_id)
     there = plan.on_marketplace(listing.platform, FeeProfiles(store).list())
     day = local_today().isoformat()
+    form = _listing_form(listing, entered.get("edit"))
     sale = next(
         (one for one in _sales_of(store, record) if one.internal_id == listing.sale_internal_id),
         None,
@@ -335,13 +347,8 @@ def _show_listing(
         end_reasons=END_REASONS,
         price_fields=entered.get("price") or {"effective_on": day},
         end_fields=entered.get("end") or {"ended_on": day},
-        fields=entered.get("edit")
-        or {
-            "url": listing.url or "",
-            "buyer_shipping": cents_input(listing.buyer_shipping_cents),
-            "listed_on": listing.listed_on,
-            "note": listing.note,
-        },
+        fields=form.values,
+        edits={form.scope: form},
         note_max=LISTING_NOTE_MAX,
         **refusals(problems, price=listing.active, end=listing.active, edit=True),
         today=today(),
@@ -383,6 +390,7 @@ async def _change_listing(request: Request, inventory_id: str, listing_id: str, 
 @router.post("/inventory/{inventory_id}/listings/{listing_id}")
 async def edit_listing(request: Request, inventory_id: str, listing_id: str):
     def change(listings: MarketplaceListings, listing: ListingRecord, fields: _Fields) -> str:
+        _listing_form(listing, fields).check()
         listings.edit(
             listing.listing_id,
             url=fields.get("url", ""),
@@ -471,6 +479,15 @@ def _find_offer(store: InventoryStore, record: InventoryRecord, offer_id: str) -
     return offer
 
 
+def _offer_form(offer: OfferRecord, sent: _Fields | None = None) -> EditForm:
+    stored = {
+        "amount": cents_input(offer.amount_cents),
+        "received_on": offer.received_on,
+        "note": offer.note,
+    }
+    return EditForm("edit", stored, sent)
+
+
 def _show_offer(
     request: Request,
     store: InventoryStore,
@@ -483,6 +500,7 @@ def _show_offer(
 ) -> Response:
     entered = entered or {}
     day = local_today().isoformat()
+    form = _offer_form(offer, entered.get("edit"))
     plan = ItemPricing(store).plan(record.inventory_id)
     profiles = FeeProfiles(store).list()
     return item_page(
@@ -501,12 +519,8 @@ def _show_offer(
         statuses=OFFER_STATUSES,
         answer_fields=entered.get("answer") or {"decided_on": day},
         counter_fields=entered.get("counter") or {"decided_on": day},
-        fields=entered.get("edit")
-        or {
-            "amount": cents_input(offer.amount_cents),
-            "received_on": offer.received_on,
-            "note": offer.note,
-        },
+        fields=form.values,
+        edits={form.scope: form},
         note_max=OFFER_NOTE_MAX,
         **refusals(
             problems,
@@ -555,6 +569,7 @@ async def _change_offer(request: Request, inventory_id: str, offer_id: str, form
 @router.post("/inventory/{inventory_id}/offers/{offer_id}")
 async def edit_offer(request: Request, inventory_id: str, offer_id: str):
     def change(offers: Offers, offer: OfferRecord, fields: _Fields):
+        _offer_form(offer, fields).check()
         edited = offers.edit(
             offer.offer_id,
             amount=fields.get("amount", ""),

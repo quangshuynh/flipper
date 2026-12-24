@@ -4,7 +4,6 @@
 {% import "partials/selling.html" as s %}
 {% set tab_page = '/inventory/' ~ record.inventory_id ~ '/selling' %}
 {% set page = '/inventory/' ~ record.inventory_id ~ '/listings/' ~ listing.listing_id %}
-{% macro problem(form) %}{% if problems[form] %}<p class="notice error" role="alert">{{ problems[form] }}</p>{% endif %}{% endmacro %}
 {% block actions %}<a class="button secondary" href="{{ tab_page }}">Back to selling</a>{% endblock %}
 {% block item %}
 <div class="{{ 'with-receipt' if outcome else 'narrow' }}">
@@ -31,15 +30,15 @@
 {% if listing.active %}
 <section class="panel" id="price" aria-labelledby="price-title"><h2 id="price-title">Change the price</h2>
 <p class="muted">Change it on {{ listing.label }} first. Flipper only keeps your notes about it.</p>
-{{ problem('price') }}<form class="inline-form" method="post" action="{{ page }}/price#price">{{ f.money('price', 'price', 'New price', price_fields.get('price', ''), required=true) }}{{ f.field('price', 'effective_on', 'From', price_fields.get('effective_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">Save price</button></form></section>
+{{ f.problem('price') }}<form class="inline-form" method="post" action="{{ page }}/price#price">{{ f.money('price', 'price', 'New price', price_fields.get('price', ''), required=true) }}{{ f.field('price', 'effective_on', 'From', price_fields.get('effective_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">Save price</button></form></section>
 
 <section class="panel" id="end" aria-labelledby="end-title"><h2 id="end-title">End the listing</h2>
 {% if in_stock %}<p class="muted">Did it sell? <a href="{{ tab_page }}#record-sale">Record the sale</a> instead, which ends this listing too.</p>{% endif %}
-{{ problem('end') }}<form class="inline-form" method="post" action="{{ page }}/end#end">{{ f.choice('end', 'reason', 'What happened', reasons, end_fields.get('reason', ''), required=true) }}{{ f.field('end', 'ended_on', 'On', end_fields.get('ended_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">End listing</button></form></section>
+{{ f.problem('end') }}<form class="inline-form" method="post" action="{{ page }}/end#end">{{ f.choice('end', 'reason', 'What happened', reasons, end_fields.get('reason', ''), required=true) }}{{ f.field('end', 'ended_on', 'On', end_fields.get('ended_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">End listing</button></form></section>
 {% elif in_stock %}<section class="panel" aria-labelledby="reopen-title"><h2 id="reopen-title">Ended by mistake?</h2><p class="muted">If it is still online, make it active here again. For a new listing, add a new one under Selling.</p><form method="post" action="{{ page }}/reopen"><button class="button secondary" type="submit">Make it active again</button></form></section>{% endif %}
 
 <details class="panel put-away" id="edit"{% if problems.edit %} open{% endif %}><summary>Correct what you noted</summary>
-{{ problem('edit') }}<form class="form" method="post" action="{{ page }}#edit">
+{{ f.problem('edit') }}<form class="form" method="post" action="{{ page }}#edit">{{ f.opened('edit') }}
 <div class="field-row">{{ f.money('edit', 'buyer_shipping', 'Shipping the buyer pays', fields.get('buyer_shipping', ''), hint='0 for free shipping or pickup.') }}{{ f.field('edit', 'listed_on', 'Listed on', fields.get('listed_on', ''), kind='date', required=true) }}</div>
 {{ f.field('edit', 'url', 'Link', fields.get('url', ''), kind='url', placeholder='https://', optional=true) }}
 {{ f.field('edit', 'note', 'Note', fields.get('note', ''), maxlength=note_max, optional=true) }}

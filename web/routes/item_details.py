@@ -25,6 +25,7 @@ from web.context import (
     redirect,
     submitted_forms,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, RecordKey, explain, find_item, item_page
 
 router = APIRouter()
@@ -37,21 +38,35 @@ def _spec(key: str) -> CategorySpec:
         return category("general")
 
 
+def _form(details: ItemDetails, sent: dict[str, str] | None) -> EditForm:
+    return EditForm("details", form_fields(details), sent)
+
+
 def _render(
     request: Request,
     store: InventoryStore,
     record: InventoryRecord,
-    values: dict[str, str],
+    *,
+    sent: dict[str, str] | None = None,
+    asked: str = "",
     **context,
 ):
+    """Render the form. ``sent`` came back, and ``asked`` is another category to preview."""
+    details = ItemDetailsRepository(store).get(record.inventory_id) or ItemDetails()
+    form = _form(details, sent)
+    values = form.values
+    if asked and asked != details.category:
+        values = form_fields(replace(details, category=_spec(asked).key))
     return item_page(
         request,
         record,
         "details",
         "details",
         values=values,
+        edits={form.scope: form},
         spec=_spec(values.get("category", "")),
         categories=CATEGORIES,
+        category_names=[(entry.key, entry.label) for entry in CATEGORIES],
         conditions=CONDITIONS,
         grades=COSMETIC_GRADES,
         warranties=WARRANTY_STATUSES,
@@ -64,11 +79,7 @@ def _render(
 def details_form(request: Request, inventory_id: str, category: str = ""):
     """Show the form. ``category`` previews another category's questions without saving it."""
     store = open_store()
-    record = find_item(store, inventory_id)
-    details = ItemDetailsRepository(store).get(record.inventory_id) or ItemDetails()
-    if category and category != details.category:
-        details = replace(details, category=_spec(category).key)
-    return _render(request, store, record, form_fields(details))
+    return _render(request, store, find_item(store, inventory_id), asked=category)
 
 
 @router.post("/inventory/{inventory_id}/details")
@@ -76,10 +87,14 @@ async def save_details(request: Request, inventory_id: str):
     fields = await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
+    repository = ItemDetailsRepository(store)
     try:
-        changed = ItemDetailsRepository(store).save(record.inventory_id, parse_details(fields))
+        _form(repository.get(record.inventory_id) or ItemDetails(), fields).check()
+        changed = repository.save(record.inventory_id, parse_details(fields))
     except CORRECTABLE as exc:
-        return _render(request, store, record, fields, error_message=explain(exc), status_code=400)
+        return _render(
+            request, store, record, sent=fields, error_message=explain(exc), status_code=400
+        )
     return redirect(
         f"/inventory/{record.inventory_id}",
         message="Details saved." if changed else "Nothing was changed.",
@@ -113,20 +128,11 @@ async def show_serial(request: Request, inventory_id: str, serial_key: RecordKey
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)
-    repository = ItemDetailsRepository(store)
     try:
-        number = repository.reveal_serial(record.inventory_id, serial_key)
+        number = ItemDetailsRepository(store).reveal_serial(record.inventory_id, serial_key)
     except SerialNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Serial number not found") from exc
-    details = repository.get(record.inventory_id) or ItemDetails()
-    return _render(
-        request,
-        store,
-        record,
-        form_fields(details),
-        shown_key=serial_key,
-        shown_number=number,
-    )
+    return _render(request, store, record, shown_key=serial_key, shown_number=number)
 
 
 @router.post("/inventory/{inventory_id}/serials/{serial_key}/remove")

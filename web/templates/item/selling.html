@@ -3,7 +3,6 @@
 {% import "partials/forms.html" as f with context %}
 {% import "partials/sale_receipt.html" as r %}
 {% set page = '/inventory/' ~ record.inventory_id %}
-{% macro problem(form) %}{% if problems[form] %}<p class="notice error" role="alert">{{ problems[form] }}</p>{% endif %}{% endmacro %}
 {% macro days(count) %}{{ 'today' if count == 0 else count ~ (' day' if count == 1 else ' days') }}{% endmacro %}
 {% macro shipping(cents) %}{% if cents is none %}shipping not noted{% elif cents == 0 %}free shipping or pickup{% else %}plus {{ cents|cents }} shipping{% endif %}{% endmacro %}
 
@@ -25,7 +24,7 @@
 {% elif record.status == 'listed' %}<p class="caution">Marked as listed, but it is not recorded where{% if record.ebay_listing_id %}. The eBay import linked it to item {{ record.ebay_listing_id }}{% endif %}. Add the listing below to follow its price and its offers.</p><form method="post" action="{{ page }}/not-listed"><button class="button secondary small" type="submit">It is not listed any more</button></form>
 {% elif in_stock %}<p class="muted">Not listed anywhere yet. Flipper does not publish anything: post it on the marketplace yourself, then note it here. <a href="{{ page }}/listing">Open the listing text</a></p>{% endif %}
 {% if in_stock %}<details{% if not listings or problems.listing %} open{% endif %}><summary>Add a listing</summary>
-{{ problem('listing') }}<form class="form" method="post" action="{{ page }}/listings#listings">{{ f.token() }}
+{{ f.problem('listing') }}<form class="form" method="post" action="{{ page }}/listings#listings">{{ f.token() }}
 <div class="field-row">{{ f.field('listing', 'marketplace', 'Marketplace', listing_fields.get('marketplace', ''), maxlength=60, required=true, suggestions=channels) }}{{ f.money('listing', 'asking_price', 'Asking price', listing_fields.get('asking_price', ''), required=true) }}{{ f.money('listing', 'buyer_shipping', 'Shipping the buyer pays', listing_fields.get('buyer_shipping', ''), hint='0 for free shipping or pickup.') }}</div>
 <div class="field-row">{{ f.field('listing', 'listed_on', 'Listed on', listing_fields.get('listed_on', ''), kind='date', required=true) }}{{ f.field('listing', 'url', 'Link', listing_fields.get('url', ''), kind='url', placeholder='https://', optional=true) }}</div>
 {{ f.field('listing', 'note', 'Note', listing_fields.get('note', ''), maxlength=limits.listing, optional=true) }}
@@ -38,7 +37,7 @@
 {% if checks %}<ul class="ledger">{% for check in checks %}{% set offer = check.offer %}{% set profit = check.outcome.profit_cents %}<li><div><a href="{{ page }}/offers/{{ offer.offer_id }}"><strong>{{ offer.amount_cents|cents }}</strong></a> on {{ offer.label }}{% if offer.counter_cents is not none %}, you asked {{ offer.counter_cents|cents }}{% endif %}<small>{% if profit is none %}What it would leave is not known yet.{% else %}{{ 'It would lose you' if profit < 0 else 'It would earn you' }}{% if plan.unknown_costs and profit %} at {{ 'least' if profit < 0 else 'most' }}{% endif %} {{ profit|abs|cents }}{% if offer.counter_cents is not none %} at your price{% endif %}.{% endif %}{% for remark in check.remarks %} {{ remark }}.{% endfor %} Received {{ offer.received_on }}.</small></div><a class="button secondary small" href="{{ page }}/offers/{{ offer.offer_id }}" aria-label="Answer the offer of {{ offer.amount_cents|cents }}">Answer</a></li>{% endfor %}</ul>
 {% elif in_stock %}<p class="muted">No offer is waiting. Note one here to see what it would leave you before you answer.</p>{% endif %}
 {% if in_stock %}<details{% if problems.offer %} open{% endif %}><summary>Add an offer</summary>
-{{ problem('offer') }}<form class="form" method="post" action="{{ page }}/offers#offers">{{ f.token() }}
+{{ f.problem('offer') }}<form class="form" method="post" action="{{ page }}/offers#offers">{{ f.token() }}
 <div class="field-row">{{ f.money('offer', 'amount', 'Offer', offer_fields.get('amount', ''), required=true) }}{% if listings %}{{ f.choice('offer', 'listing', 'For', places, offer_fields.get('listing', ''), '' if offer_fields.get('listing') else 'Choose', required=true) }}{% endif %}{{ f.field('offer', 'marketplace', 'Where, if somewhere else' if listings else 'Where', offer_fields.get('marketplace', ''), maxlength=60, required=not listings, suggestions=channels if listings else every_channel) }}{{ f.field('offer', 'received_on', 'Received on', offer_fields.get('received_on', ''), kind='date', required=true) }}</div>
 {{ f.field('offer', 'note', 'Note', offer_fields.get('note', ''), hint='Do not store names or contact details of buyers.', maxlength=limits.offer, optional=true) }}
 <div class="form-actions"><button class="button secondary" type="submit">Add offer</button></div></form></details>{% endif %}
@@ -52,7 +51,7 @@
 {% if can_sell %}{% if record.quantity != 1 %}<section class="panel" id="record-sale" aria-labelledby="sale-title"><h2 id="sale-title">Record the sale</h2><p>{{ record.inventory_id }} stands for {{ record.quantity }} units, and a sale is recorded for one item. <a href="{{ page }}/edit">Set the quantity to 1</a>, and add the others as items of their own.</p></section>
 {% else %}<form class="panel form" id="record-sale" method="post" action="{{ page }}/sale#record-sale" aria-labelledby="sale-title">{{ f.token() }}
 <h2 id="sale-title">Record the sale</h2>
-{{ problem('sale') }}
+{{ f.problem('sale') }}
 {% if listings %}{{ f.choice('sale', 'listing', 'Where it sold', places, sale_fields.get('listing', ''), '' if sale_fields.get('listing') else 'Choose', required=true) }}{% endif %}
 {{ f.field('sale', 'marketplace', 'Where, if somewhere else' if listings else 'Where it sold', sale_fields.get('marketplace', ''), maxlength=60, required=not listings, suggestions=channels if listings else every_channel) }}
 <div class="field-row is-tight">{{ f.money('sale', 'price', 'Price', sale_fields.get('price', ''), required=true) }}{{ f.money('sale', 'buyer_shipping', 'Shipping the buyer paid', sale_fields.get('buyer_shipping', ''), required=true) }}</div>

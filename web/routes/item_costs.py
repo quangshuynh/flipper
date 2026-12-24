@@ -29,13 +29,14 @@ from web.context import (
     redirect,
     submitted_forms,
 )
+from web.edits import EditForm
 from web.item_page import CORRECTABLE, explain, find_item, item_page
 
 router = APIRouter()
 
 
-def _purchase_values(record: InventoryRecord) -> dict[str, str]:
-    return {
+def _purchase_form(record: InventoryRecord, sent: dict[str, str] | None = None) -> EditForm:
+    stored = {
         "price": cents_input(record.acquisition_cost_cents),
         # An item without a price has no scope yet, so nothing is claimed about tax and shipping.
         "all_in": (
@@ -46,11 +47,12 @@ def _purchase_values(record: InventoryRecord) -> dict[str, str]:
         "tax": cents_input(record.purchase_tax_cents),
         "shipping": cents_input(record.inbound_shipping_cents),
     }
+    return EditForm("purchase", stored, sent)
 
 
-def _trip_values(travel: SourcingTravelRecord | None) -> dict[str, object]:
+def _trip_form(travel: SourcingTravelRecord | None, sent: dict[str, str] | None = None) -> EditForm:
     if travel is None:
-        return {}
+        return EditForm("travel", {}, sent)
     known = {
         "round_trip_miles": travel.round_trip_miles,
         "travel_minutes": travel.travel_minutes,
@@ -58,7 +60,8 @@ def _trip_values(travel: SourcingTravelRecord | None) -> dict[str, object]:
         "additional_expense": amount_input(travel.additional_expense),
         "note": travel.note,
     }
-    return {name: value for name, value in known.items() if value is not None}
+    stored = {name: str(value) for name, value in known.items() if value is not None}
+    return EditForm("travel", stored, sent)
 
 
 def _render(
@@ -73,20 +76,22 @@ def _render(
 ):
     expenses = CostLedger(store).list_expenses(record.inventory_id)
     travel = store.get_sourcing_travel(record.inventory_id)
+    paid, fetched = _purchase_form(record, purchase), _trip_form(travel, trip)
     return item_page(
         request,
         record,
         "costs",
         "costs",
         basis=record.cost_basis,
-        purchase=purchase or _purchase_values(record),
+        edits={paid.scope: paid, fetched.scope: fetched},
+        purchase=paid.values,
         expense=expense or {"incurred_on": local_today().isoformat()},
         categories=[(key, label) for key, (label, _) in EXPENSE_CATEGORIES.items()],
         credits=[label for label, effect in EXPENSE_CATEGORIES.values() if effect == CREDIT],
         expenses=[row for row in expenses if row.voided_at is None],
         voided=[row for row in expenses if row.voided_at is not None],
         travel=travel,
-        trip=trip or _trip_values(travel),
+        trip=fetched.values,
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
         **context,
     )
@@ -104,6 +109,7 @@ async def save_purchase_costs(request: Request, inventory_id: str):
     store = open_store()
     record = find_item(store, inventory_id)
     try:
+        _purchase_form(record, fields).check()
         costs = parse_purchase_costs(
             price=fields.get("price"),
             all_in=fields.get("all_in") == "yes",
@@ -188,6 +194,7 @@ async def save_sourcing_travel(request: Request, inventory_id: str):
     store = open_store()
     record = find_item(store, inventory_id)
     try:
+        _trip_form(store.get_sourcing_travel(record.inventory_id), fields).check()
         store.set_sourcing_travel(
             record.inventory_id,
             round_trip_miles=fields.get("round_trip_miles"),
