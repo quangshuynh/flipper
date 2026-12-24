@@ -18,7 +18,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Protocol
 
-from inventory.archive import WRITE_OFF_REASONS
+from inventory.archive import ARCHIVE_REASONS, WRITE_OFF_REASONS
+from inventory.costs import CostBasis
 from inventory.store import InventoryRecord, InventoryStore
 from reports.service import (
     ACTIVE_INVENTORY_STATUSES,
@@ -132,14 +133,31 @@ class MonthResult:
 
 
 @dataclass(frozen=True)
+class SetAside:
+    """Items that left the stock for one reason, without a sale and without a loss.
+
+    What they cost is in no result and not in the stock anymore, so it has to be named. An item
+    that was entered by mistake never existed and is not among them.
+    """
+
+    reason: str | None  # an older version did not record it
+    item_count: int
+    cost_usd: Decimal
+    with_unknown_costs: int
+    without_price: int
+
+
+@dataclass(frozen=True)
 class Portfolio:
     as_of: date
     stock: StockValue
     months: tuple[MonthResult, ...]  # oldest first, without gaps
     total: MonthResult  # every month ever, not only the ones listed
+    years: tuple[MonthResult, ...]  # oldest first, and only when there is more than one
     average_days_to_sell: Decimal | None
     median_days_to_sell: Decimal | None
     timed_sales: int  # how many sales those two figures rest on
+    set_aside: tuple[SetAside, ...]
 
 
 def _month(day: date) -> str:
@@ -256,6 +274,46 @@ def month_results(
     }
 
 
+def period_result(
+    sales: Iterable[SaleReportRow],
+    inventory: Iterable[InventoryRecord],
+    *,
+    start: date | None = None,
+    end: date | None = None,
+) -> MonthResult:
+    """Add up ``sales`` and whatever was written off between two days, like one long month."""
+    gone = [
+        item
+        for item in inventory
+        if item.archived_at is not None
+        and (start is None or start <= utc_date(item.archived_at))
+        and (end is None or utc_date(item.archived_at) <= end)
+    ]
+    return _add_up("all", month_results(sales, gone).values())
+
+
+def left_without_result(inventory: Iterable[InventoryRecord]) -> tuple[SetAside, ...]:
+    """What the items had cost that left the stock without a sale or a loss, by reason."""
+    costs: dict[str | None, list[CostBasis]] = {}
+    for item in inventory:
+        reason = item.archive_reason
+        if item.status == "archived" and reason not in {*WRITE_OFF_REASONS, "entered_in_error"}:
+            costs.setdefault(reason, []).append(item.cost_basis)
+    return tuple(
+        SetAside(
+            reason=reason,
+            item_count=len(costs[reason]),
+            cost_usd=sum((basis.recorded or Decimal(0) for basis in costs[reason]), Decimal(0)),
+            with_unknown_costs=sum(
+                basis.recorded is not None and not basis.complete for basis in costs[reason]
+            ),
+            without_price=sum(basis.recorded is None for basis in costs[reason]),
+        )
+        for reason in (*ARCHIVE_REASONS, None)
+        if reason in costs
+    )
+
+
 def _add_up(label: str, months: Iterable[MonthResult]) -> MonthResult:
     listed = list(months)
     amounts = [entry for entry in fields(MonthResult) if entry.name != "month"]
@@ -265,6 +323,17 @@ def _add_up(label: str, months: Iterable[MonthResult]) -> MonthResult:
             entry.name: sum((getattr(month, entry.name) for month in listed), entry.default)
             for entry in amounts
         },
+    )
+
+
+def _years(results: Mapping[str, MonthResult]) -> tuple[MonthResult, ...]:
+    """Every calendar year in which something happened. One year alone would repeat the total."""
+    labels = sorted({month[:4] for month in results})
+    if len(labels) < 2:
+        return ()
+    return tuple(
+        _add_up(label, (result for month, result in results.items() if month[:4] == label))
+        for label in labels
     )
 
 
@@ -290,9 +359,11 @@ def build_portfolio(
         stock=stock_value(inventory, values, today=today),
         months=tuple(listed),
         total=_add_up("all", results.values()),
+        years=_years(results),
         average_days_to_sell=sales.average_days_held,
         median_days_to_sell=sales.median_days_held,
         timed_sales=sum(row.days_held is not None for row in sales.rows),
+        set_aside=left_without_result(inventory),
     )
 
 

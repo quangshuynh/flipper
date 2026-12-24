@@ -229,3 +229,19 @@ def test_only_recent_months_are_listed_but_the_total_covers_everything(store):
     assert (every.months[0].month, every.months[-1].month) == ("2024-02", "2026-12")
     assert len(every.months) == 11 + 12 + 12
     assert every.total == result.total
+
+
+def test_each_year_adds_up_its_months_once_there_is_more_than_one(store):
+    sell(store, add(store, "A", "10.00", acquired="2026-01-01"), "2026-01-31", 3000)
+    lost = add(store, "B", "4.00")
+    archive_item(store, lost, reason="lost", left_on="2026-12-01")
+    assert load_portfolio(store, {}, today=TODAY).years == ()
+
+    sell(store, add(store, "C", "10.00", acquired="2024-01-01"), "2024-02-10", 1200)
+    result = load_portfolio(store, {}, today=TODAY, months=3)
+    # Nothing happened in 2025. The years cover every month, not only the ones that are listed.
+    assert [(year.month, year.sold_count, year.result_usd) for year in result.years] == [
+        ("2024", 1, Decimal("2")),
+        ("2026", 1, Decimal("16")),
+    ]
+    assert result.total.result_usd == Decimal("18")

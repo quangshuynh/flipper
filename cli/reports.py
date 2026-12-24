@@ -32,7 +32,7 @@ from cli.common import (
 )
 from cli.sales import profit_text, result_text
 from inventory.amounts import parse_day
-from inventory.archive import WRITE_OFF_REASONS
+from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryStore
 from reports.csv_export import EXPORTS
@@ -41,8 +41,10 @@ from reports.portfolio import (
     DEFAULT_MONTHS,
     STALE_VALUE_DAYS,
     MonthResult,
+    SetAside,
     StockValue,
     load_portfolio,
+    period_result,
     stock_value,
 )
 from reports.records_check import check_records
@@ -173,6 +175,47 @@ def _summary(store: InventoryStore, args: argparse.Namespace) -> None:
     _print_unknown_refunds(sales.rows, indent="  ")
     timed = sum(row.days_held is not None for row in sales.rows)
     _print_days_until_sold(sales.average_days_held, sales.median_days_held, timed, indent="  ")
+
+    items = [row.record for row in inventory.rows]
+    _print_write_offs(period_result((), items, start=start, end=end), _period(start, end))
+    together = period_result(sales.rows, items, start=start, end=end)
+    if together.written_off_final:
+        result = dollars(together.result_usd)
+        print(f"Realized result: {result}, sales and write-offs together")
+
+
+def _print_write_offs(lost: MonthResult, period: str) -> None:
+    """What was lost without a sale. ``lost`` adds up the write-offs and no sale."""
+    if not lost.written_off_count:
+        return
+    print(f"Written off{period}: {counted(lost.written_off_count, 'item')}")
+    if lost.written_off_final:
+        name, amount = _written_off(lost.written_off_usd)
+        print(f"  {name}: {amount} ({counted(lost.written_off_final, 'item')})")
+    if lost.written_off_open:
+        name, amount = gain(lost.provisional_usd, lost.provisional_bound)
+        items = counted(lost.written_off_open, "item")
+        print(f"  {capital(name)}: {amount} ({items}), some cost is still unknown")
+    if lost.written_off_unknown:
+        print(f"  Loss: {UNKNOWN} ({counted(lost.written_off_unknown, 'item')})")
+
+
+def _written_off(amount: Decimal) -> tuple[str, str]:
+    """Name what final write-offs come to. A seller can refund more than something had cost."""
+    return ("Gained on refunds" if amount < 0 else "Loss"), dollars(abs(amount))
+
+
+def _print_set_aside(items: Sequence[SetAside]) -> None:
+    """Name what left the stock without a sale and without a loss, because no total has it."""
+    if not items:
+        return
+    print("Archived without a loss, so in no result:")
+    for found in items:
+        priced = found.without_price < found.item_count
+        complete = not (found.with_unknown_costs or found.without_price)
+        cost = so_far(found.cost_usd if priced else None, complete=complete)
+        name = archive_reason_label(found.reason)
+        print(f"  {name}: {cost} ({counted(found.item_count, 'item')})")
 
 
 def _print_stock_cost(stock: StockValue, *, indent: str = "") -> None:
@@ -343,8 +386,12 @@ def _portfolio(store: InventoryStore, args: argparse.Namespace) -> None:
     stock = portfolio.stock
     print(f"Stock on {portfolio.as_of}")
     _print_stock_cost(stock)
-    if not stock.item_count:
-        return
+    if stock.item_count:
+        _print_stock_value(stock)
+    _print_set_aside(portfolio.set_aside)
+
+
+def _print_stock_value(stock: StockValue) -> None:
     print(f"Estimated value: {dollars(stock.value_usd)}")
     if stock.valued_count and stock.unvalued_count:
         print(f"  not counted: {counted(stock.unvalued_count, 'item')} without a value")
@@ -377,9 +424,10 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
     )
     if not portfolio.months:
         print("No sales and no write-offs recorded.")
+        _print_set_aside(portfolio.set_aside)
         return
-    for month in portfolio.months:
-        print(_month_line(month.month, month))
+    for result in (*portfolio.months, *portfolio.years):
+        print(_month_line(result.month, result))
     print(_month_line("All time", portfolio.total))
     _print_days_until_sold(
         portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
@@ -400,9 +448,14 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
     ]
     if incomplete:
         print_wrapped("Written off with a cost still unknown: " + ", ".join(incomplete))
+    _print_set_aside(portfolio.set_aside)
 
 
 def _month_line(label: str, month: MonthResult) -> str:
+    gained = month.written_off_usd < 0
+    lost = (
+        f"{'gained on refunds' if gained else 'written off'}: {dollars(abs(month.written_off_usd))}"
+    )
     return line(
         label,
         f"{month.sold_count} sold",
@@ -412,7 +465,7 @@ def _month_line(label: str, month: MonthResult) -> str:
         _provisional(month),
         _part(f"profit: {UNKNOWN}", month.unavailable_count),
         f"{month.returned_count} returned" if month.returned_count else "",
-        _part(f"written off: {dollars(month.written_off_usd)}", month.written_off_final, "item"),
+        _part(lost, month.written_off_final, "item"),
         _part(f"written off: {UNKNOWN}", month.written_off_unknown, "item"),
         f"realized result: {dollars(month.result_usd)}" if month.written_off_usd else "",
     )

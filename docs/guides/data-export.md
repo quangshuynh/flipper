@@ -101,7 +101,7 @@ the previous one as it was. No export changes a record or asks eBay for anything
 | `price_covers` | `everything`, or `itemized` when tax and shipping are listed apart |
 | `purchase_tax_usd`, `inbound_shipping_usd`, `repairs_and_other_costs_usd` | The other costs of the item |
 | `total_recorded_cost_usd`, `unknown_costs` | All known costs added up, and the names of those that are missing |
-| `archive_reason` | Why you took it out of stock |
+| `archive_reason`, `archived_on` | Why you took it out of stock, and on which day it left |
 
 ### Sales columns
 

@@ -9,12 +9,19 @@ of them, and every figure says what it leaves out.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from reports.estimates import ValuationAccuracyReport
-from reports.portfolio import DEFAULT_MONTHS, STALE_VALUE_DAYS, MonthResult, Portfolio, StockValue
+from reports.portfolio import (
+    DEFAULT_MONTHS,
+    STALE_VALUE_DAYS,
+    MonthResult,
+    Portfolio,
+    SetAside,
+    StockValue,
+)
 from reports.service import (
     HistoricalInsightGroup,
     SaleReportRow,
@@ -212,13 +219,21 @@ def what_waits(result: MonthResult) -> str:
     return " and ".join(parts)
 
 
+def wrote_off(result: MonthResult) -> str:
+    """What the final write-offs come to. A seller can refund more than something had cost."""
+    if result.written_off_usd < 0:
+        return f"{money(-result.written_off_usd)} gained on refunds"
+    return f"{money(result.written_off_usd)} written off"
+
+
 def _origin(result: MonthResult) -> str:
     """Where a final result comes from, including what was taken off it."""
-    lost = f"{money(result.written_off_usd)} written off"
     if not result.realized_count:
-        return f"{lost}, and no final sale"
+        return f"{wrote_off(result)}, and no final sale"
     sales = f"From {counted(result.realized_count, 'sale', 'sales')} with every cost known"
-    return f"{sales}, less {lost}" if result.written_off_usd else sales
+    if not result.written_off_usd:
+        return sales
+    return f"{sales}, {'plus' if result.written_off_usd < 0 else 'less'} {wrote_off(result)}"
 
 
 def _left_out(result: MonthResult) -> list[str]:
@@ -323,12 +338,43 @@ def _leaning(error: Decimal, show: Callable[[Decimal], str]) -> str:
     return f"{size} too {'high' if error < 0 else 'low'}"
 
 
+# What left the stock without a sale and without a loss
+
+
+def without_a_loss(items: Sequence[SetAside]) -> str:
+    """What such items had cost, for each reason, in the words of a sentence."""
+    named = [f"{_set_aside_cost(found)} for {_set_aside_items(found)}" for found in items]
+    if len(named) < 2:
+        return "".join(named)
+    comma = "," if len(named) > 2 else ""
+    return f"{', '.join(named[:-1])}{comma} and {named[-1]}"
+
+
+def _set_aside_cost(found: SetAside) -> str:
+    if found.without_price == found.item_count:
+        return "an unknown amount"
+    unknown = found.with_unknown_costs or found.without_price
+    return f"{'at least ' if unknown else ''}{money(found.cost_usd)}"
+
+
+def _set_aside_items(found: SetAside) -> str:
+    if found.reason == "other":
+        return counted(found.item_count, "other item", "other items")
+    items = counted(found.item_count, "item", "items")
+    match found.reason:
+        case "kept":
+            return f"{items} you kept"
+        case "split":
+            return f"{items} you split"
+    return f"{items} without a reason"
+
+
 # The table of months
 
 
 @dataclass(frozen=True)
 class MonthRow:
-    """One month, or all of them together. Buyers may have paid in more than one currency."""
+    """A month, a year, or all of them. Buyers may have paid in more than one currency."""
 
     name: str
     result: MonthResult
@@ -343,10 +389,11 @@ class MonthRow:
 
 @dataclass(frozen=True)
 class MonthTable:
-    """The months of the drawing and the ones before it, newest first, and their total."""
+    """The months of the drawing and the ones before it, newest first, and what they add up to."""
 
     recent: tuple[MonthRow, ...]
     earlier: tuple[MonthRow, ...]  # only months in which something happened
+    years: tuple[MonthRow, ...]  # only when there is more than one
     total: MonthRow
 
 
@@ -356,7 +403,8 @@ def month_table(portfolio: Portfolio, sales: Iterable[SaleReportRow], *, now: st
     for row in sales:
         if row.sale.returned:
             continue
-        for key in (f"{utc_date(row.sale.sold_at):%Y-%m}", portfolio.total.month):
+        sold_on = utc_date(row.sale.sold_at)
+        for key in (f"{sold_on:%Y-%m}", f"{sold_on:%Y}", portfolio.total.month):
             paid[key][row.sale.currency] += row.sale.gross_amount
 
     def line(name: str, result: MonthResult) -> MonthRow:
@@ -364,12 +412,13 @@ def month_table(portfolio: Portfolio, sales: Iterable[SaleReportRow], *, now: st
             name=name,
             result=result,
             paid=in_currencies(paid[result.month]),
-            is_now=result.month == now,
+            is_now=result.month in (now, now[:4]),
         )
 
     rows = [line(month_name(month.month), month) for month in reversed(portfolio.months)]
     return MonthTable(
         recent=tuple(rows[:DEFAULT_MONTHS]),
         earlier=tuple(row for row in rows[DEFAULT_MONTHS:] if not row.is_empty),
+        years=tuple(line(year.month, year) for year in reversed(portfolio.years)),
         total=line("In total", portfolio.total),
     )

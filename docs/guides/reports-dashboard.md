@@ -54,9 +54,9 @@ does not convert currencies.
 
 | Command | What it prints |
 | --- | --- |
-| `python main.py reports summary` | Inventory and sales in total |
+| `python main.py reports summary` | Inventory, sales, and what was written off, in total |
 | `python main.py reports portfolio` | What is in stock, what it cost, and what it is worth |
-| `python main.py reports monthly` | What each month earned |
+| `python main.py reports monthly` | What each month earned, and each year if there is more than one |
 | `python main.py reports inventory` | Every item with its dates and days held |
 | `python main.py reports sales` | Every sale with its costs, profit, and state |
 | `python main.py reports valuation` | How close your estimates came to what buyers paid |
@@ -64,8 +64,13 @@ does not convert currencies.
 | `python main.py reports export inventory` or `sales` | The records as [CSV](data-export.md) |
 
 The reports use the same calculations as the web pages, and none of them stores a total. `--from`
-and `--to` include both days: the day of the sale in UTC for sales, and the day you got the item for
-inventory. The inventory part of `summary` always describes today.
+and `--to` include both days: the day of the sale in UTC for sales, the day an item left your stock
+for write-offs, and the day you got the item for inventory. The inventory part of `summary` always
+describes today.
+
+`summary` ends with the **realized result**, which is the realized profit less what was written off.
+`portfolio` and `monthly` name what you archived without a loss, such as an item that you kept.
+What it had cost you is in none of the results.
 
 ## Phone and small screens
 

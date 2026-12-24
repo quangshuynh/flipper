@@ -11,6 +11,7 @@ import pytest
 
 import main
 import reports.csv_export as csv_export
+from inventory.archive import archive_item
 from inventory.store import InventoryStore
 from reports.csv_export import (
     INVENTORY_COLUMNS,
@@ -211,6 +212,18 @@ def test_inventory_export_values_and_unknowns(ledger):
     assert rows["Q0005"]["sale_id"] == ""
     assert rows["Q0005"]["sold_at"] == ""
     assert rows["Q0002"]["sourcing_fuel_cost_usd"] == ""
+
+
+def test_an_archived_item_says_when_and_why_it_left(ledger):
+    _database, store = ledger
+    archive_item(store, "Q0005", reason="lost", left_on="2026-09-30")
+    store.add(title="Fan", source="Shop", acquired_at="2026-09-01", acquisition_cost="1")
+    store.transition_status("Q0006", "archived")  # as in an older version
+    rows = {row["inventory_id"]: row for row in _parse(export_inventory_csv(store))}
+    left = {key: (row["archive_reason"], row["archived_on"]) for key, row in rows.items()}
+    assert left["Q0005"] == ("lost", "2026-09-30")
+    assert left["Q0006"] == left["Q0001"] == ("", "")
+    assert INVENTORY_COLUMNS[-1].name == "archived_on"
 
 
 def test_research_estimates_stay_in_labeled_estimate_columns(ledger):

@@ -69,6 +69,16 @@ def _table(page, name):
     ]
 
 
+def _totals(page):
+    """The rows below the months: every year, if there is more than one, and the total."""
+    feet = page.text.partition("<tfoot>")[2].partition("</tfoot>")[0]
+    cells = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.S)
+    return [
+        " | ".join(_cell(cell) for cell in cells.findall(row)).strip()
+        for row in feet.split("<tr>")[1:]
+    ]
+
+
 def _cell(markup):
     return " ".join(re.sub(r"<[^>]+>", " ", markup).split())
 
@@ -370,10 +380,10 @@ def test_each_month_says_what_happened_in_it(browser, store):
         "October 2026 | Nothing sold",
         "September 2026 | USD 150.00 from 1 sale | USD 50.00 |",
     ]
-    total = page.text.partition("<tfoot>")[2].partition("</tfoot>")[0]
-    assert _cell(total) == (
-        "In total USD 240.00 from 2 sales, 1 came back USD 52.00 loss after USD 80.00 written off"
-    )
+    assert _totals(page) == [
+        "In total | USD 240.00 from 2 sales, 1 came back | "
+        "USD 52.00 loss after USD 80.00 written off |"
+    ]
     # The drawing says the same. October is a gap, and no month is a bar of zero height.
     drawing = page.text.partition('class="month-plot"')[2].partition("</figure>")[0]
     assert drawing.count("month-bar is-result") == 3
@@ -428,7 +438,12 @@ def test_older_months_stay_in_the_table_but_not_in_the_drawing(browser, store):
     ]
     assert page.text.count('<g class="month') == 12
     assert "2025" not in page.text.partition('class="month-plot"')[2].partition("</figure>")[0]
-    assert "USD 410.00 from 3 sales" in _text(page)
+    # Below them, each year has a line of its own, which is what a tax return asks for.
+    assert _totals(page) == [
+        "2026 so far | USD 150.00 from 1 sale | USD 50.00 |",
+        "2025 | USD 260.00 from 2 sales | USD 60.00 |",
+        "In total | USD 410.00 from 3 sales | USD 110.00 |",
+    ]
 
 
 def test_a_sale_in_another_currency_is_listed_but_never_converted(browser, store):
@@ -482,6 +497,56 @@ def test_only_losing_something_is_a_result_too(browser, store):
     ]
     # Nothing was ever sold, so there is no sale to look at and no time to choose.
     assert "Completed sales" not in insights.text and 'name="range"' not in insights.text
+
+
+def test_a_refund_above_the_cost_is_a_gain_and_not_a_negative_loss(browser, store):
+    sell(store, add(store, "A", "100"), "2026-12-01", 13000)
+    returned = add(store, "B", "40", acquired="2026-12-02")
+    archive_item(store, returned, reason="sent_back", refund="45", left_on="2026-12-09")
+    dashboard, insights = browser.get("/"), browser.get("/insights")
+
+    gained = "USD 5.00 gained on refunds"
+    assert _figures(dashboard)["Realized in total"] == (
+        "USD 35.00",
+        f"From 1 sale with every cost known, plus {gained}",
+    )
+    assert _table(insights, 'id="months-title"') == [
+        f"December 2026 so far | USD 130.00 from 1 sale | USD 35.00 with {gained} |"
+    ]
+    assert f"December 2026: Earned USD 35.00, with {gained}" in insights.text
+    assert "USD -5" not in dashboard.text + insights.text
+    assert "less what was written off" not in insights.text
+
+
+def test_a_gain_on_refunds_can_be_the_only_result(browser, store):
+    returned = add(store, "B", "40", acquired="2026-12-02")
+    archive_item(store, returned, reason="sent_back", refund="45", left_on="2026-12-09")
+    assert _figures(browser.get("/"))["Realized in total"] == (
+        "USD 5.00",
+        "USD 5.00 gained on refunds, and no final sale",
+    )
+
+
+def test_what_was_archived_without_a_loss_is_named(browser, store):
+    assert "archived without a loss" not in browser.get("/insights").text
+    for reason, cost in (("kept", "25"), ("kept", "10.50"), ("split", "300"), ("other", "7")):
+        archive_item(store, add(store, "Part", cost), reason=reason)
+    unknown = add(store, "Mystery box", "0")
+    CostLedger(store).set_purchase_costs(unknown, PurchaseCosts(None))
+    archive_item(store, unknown, reason="other")
+    assert (
+        "What you archived without a loss is in none of the figures here: USD 35.50 for 2 items "
+        "you kept, USD 300.00 for 1 item you split, and at least USD 7.00 for 2 other items."
+    ) in _text(browser.get("/insights"))
+
+
+def test_only_an_unknown_cost_was_archived_without_a_loss(browser, store):
+    _add(store, "Mystery box")
+    archive_item(store, "Q0001", reason="kept")
+    assert (
+        "What you archived without a loss is in none of the figures here: an unknown amount for 1 "
+        "item you kept."
+    ) in _text(browser.get("/insights"))
 
 
 # A typical sale

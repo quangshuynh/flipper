@@ -233,6 +233,78 @@ def test_the_months_name_a_loss_whose_cost_is_not_complete(fan):
     assert "Written off with" not in months and "Provisional means" not in months
 
 
+def test_the_summary_names_what_was_lost_without_a_sale(fan):
+    fan('inventory add --title "Old fan" --cost 7 --acquired-at 2026-11-01')
+    fan('inventory add --title "Third fan" --cost 9 --tax 1 --acquired-at 2026-11-01')
+    fan('inventory add --title "Box of fans"')
+    assert "ritten off" not in fan("reports summary")
+    known = "--buyer-shipping 0 --fees 0 --shipping-cost 0 --nothing-else"
+    fan(f"sales record Q0001 --marketplace local --price 30 --date 2026-12-10 {known}")
+    fan("inventory archive Q0002 --reason lost --date 2026-11-30")
+    fan("inventory archive Q0003 --reason lost --date 2026-12-01")
+    fan("inventory archive Q0004 --reason disposed --date 2026-12-02")
+    assert fan("reports summary").endswith(
+        "Written off: 3 items\n"
+        "  Loss: USD 7.00 (1 item)\n"
+        "  Loss: at least USD 10.00 (1 item), some cost is still unknown\n"
+        "  Loss: unknown (1 item)\n"
+        "Realized result: USD 13.00, sales and write-offs together\n"
+    )
+    # The dates choose what was written off as they choose the sales.
+    assert fan("reports summary --from 2026-12-02").endswith(
+        "Written off since 2026-12-02: 1 item\n  Loss: unknown (1 item)\n"
+    )
+    november = fan("reports summary --from 2026-11-30 --to 2026-11-30")
+    assert november.endswith(
+        "Sales from 2026-11-30 to 2026-11-30: none\n"
+        "Written off from 2026-11-30 to 2026-11-30: 1 item\n"
+        "  Loss: USD 7.00 (1 item)\n"
+        "Realized result: USD -7.00, sales and write-offs together\n"
+    )
+
+
+def test_a_refund_above_the_cost_is_a_gain(fan):
+    fan("inventory archive Q0001 --reason sent_back --refund 12.50")
+    assert "Written off: 1 item\n  Gained on refunds: USD 2.50 (1 item)\n" in fan("reports summary")
+    months = fan("reports monthly")
+    assert "| gained on refunds: USD 2.50 (1 item) | realized result: USD 2.50\n" in months
+
+
+@pytest.mark.parametrize("report", ["portfolio", "monthly"])
+def test_what_was_archived_without_a_loss_is_named(fan, report):
+    fan('inventory add --title "Whole computer" --cost 300 --tax 5')
+    fan('inventory add --title "Mystery box"')
+    fan("inventory archive Q0001 --reason kept")
+    assert (
+        "Archived without a loss, so in no result:\n  Kept for my own use: USD 10.00 (1 item)\n"
+    ) in fan(f"reports {report}")
+    fan("inventory archive Q0002 --reason split")
+    fan("inventory archive Q0003 --reason kept")
+    assert (
+        "Archived without a loss, so in no result:\n"
+        "  Kept for my own use: USD 10.00 so far (2 items)\n"
+        "  Split into other items: USD 305.00 so far (1 item)\n"
+    ) in fan(f"reports {report}")
+    assert "Archived without" not in fan("reports summary")
+
+
+def test_more_than_one_year_has_a_line_for_each(flipper):
+    known = "--marketplace local --buyer-shipping 0 --fees 0 --shipping-cost 0 --nothing-else"
+    sold = (("2025-12-31", 30), ("2026-01-01", 25), ("2026-12-01", 40))
+    for number, (day, price) in enumerate(sold, start=1):
+        flipper('inventory add --title "Fan" --acquired-at 2025-01-01 --cost 10')
+        flipper(f"sales record Q000{number} --price {price} --date {day} {known}")
+    lines = flipper("reports monthly --months 1").splitlines()
+    assert [text.partition(" | ")[0] for text in lines[:4]] == [
+        "2026-12",
+        "2025",
+        "2026",
+        "All time",
+    ]
+    assert lines[1] == ("2025 | 1 sold | revenue: USD 30.00 | realized profit: USD 20.00 (1 sale)")
+    assert lines[2].startswith("2026 | 2 sold | revenue: USD 65.00 | realized profit: USD 45.00")
+
+
 @pytest.mark.parametrize("report", ["summary", "inventory", "sales"])
 def test_a_report_answers_a_wrong_day_with_a_sentence(fan, report):
     must = "must be a date such as 2026-09-01"

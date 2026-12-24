@@ -14,7 +14,7 @@ from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
 from reports.portfolio import load_portfolio
 from sales.corrections import ReturnFacts, SaleCorrections
-from sales.recording import ManualSales, SaleFacts
+from sales.recording import ManualSales, SaleFacts, SellingCosts
 from tests.schema_helpers import all_versions, database_at_version
 
 # Still New Year's Eve for an owner in New York.
@@ -213,6 +213,33 @@ def test_a_refund_stays_recorded_when_the_item_is_brought_back(store):
     item = _buy(store)
     archive_item(store, item, reason="sent_back", refund="300")
     assert bring_back(store, item).cost_basis.recorded == 0
+
+
+# What leaves the totals without a result
+
+
+def test_what_left_without_a_sale_or_a_loss_is_named(store):
+    for reason, price in (
+        ("split", 30000),
+        ("kept", 2500),
+        ("kept", None),
+        ("entered_in_error", 9900),
+        ("lost", 1000),
+    ):
+        archive_item(store, _buy(store, price=price, tax=None), reason=reason)
+    store.transition_status(_buy(store, price=700), "archived")  # as in an older version
+    ManualSales(store).record(
+        _buy(store), SaleFacts("eBay", "2026-12-10", 40000, 0), SellingCosts(0, 0, True)
+    )
+    left = load_portfolio(store, {}, today=date(2027, 1, 1)).set_aside
+    assert [
+        (part.reason, part.item_count, part.cost_usd, part.with_unknown_costs, part.without_price)
+        for part in left
+    ] == [
+        ("kept", 2, Decimal("25.00"), 1, 1),
+        ("split", 1, Decimal("300.00"), 1, 0),
+        (None, 1, Decimal("7.00"), 0, 0),
+    ]
 
 
 # Upgrading

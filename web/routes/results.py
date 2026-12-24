@@ -23,6 +23,8 @@ from web.results_summary import (
     to_cents,
     typical_figures,
     what_waits,
+    without_a_loss,
+    wrote_off,
 )
 from web.to_do import load_shelf, to_do
 
@@ -98,6 +100,7 @@ def insights_page(request: Request, range: str = "all"):
         shelf=inventory_report(inventory, store.list_sales(), today=today()),
         chart=month_chart(portfolio.months[-DEFAULT_MONTHS:], now=now),
         months=month_table(portfolio, sales.rows, now=now),
+        without_a_loss=without_a_loss(portfolio.set_aside),
         confirmed=sales.reconciliation_counts,
         unfinished=sum(bool(row.unknown_costs) for row in sales.rows),
         valuations=valuations,
@@ -115,6 +118,7 @@ def insights_page(request: Request, range: str = "all"):
         in_currencies=in_currencies,
         to_cents=to_cents,
         what_waits=what_waits,
+        wrote_off=wrote_off,
     )
 
 

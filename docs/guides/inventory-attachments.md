@@ -69,8 +69,8 @@ away, lose it, or send it back. You choose what happened and the day it left:
 | Lost, stolen, or destroyed | What it cost you is a loss of that month |
 | Sent back to the seller | What was not refunded is a loss of that month |
 | Split into other items | No loss. Its parts carry the cost, once you give it to them |
-| Kept for my own use | No loss. What it cost you is then in no total |
-| Other | No loss. What it cost you is then in no total |
+| Kept for my own use | No loss. What it cost you is in no result, but Insights names it |
+| Other | No loss. What it cost you is in no result, but Insights names it |
 | Entered by mistake | No loss, because you never had it |
 
 An archived item keeps its number, its costs, its files, and its history. **Correct when or why it

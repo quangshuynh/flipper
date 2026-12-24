@@ -18,7 +18,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from reports.portfolio import MonthResult
 from web.context import limited, money, plain
-from web.results_summary import MONTH_NAMES, month_name
+from web.results_summary import MONTH_NAMES, month_name, wrote_off
 
 PLOT = 180  # pixels between the lowest and the highest grid line
 _ABOVE = 22  # room for an amount above the highest bar
@@ -232,7 +232,7 @@ def _text(month: MonthResult) -> str:
         text = "Broke even" if result == 0 else f"{'Lost' if result < 0 else 'Earned'} "
         text += money(abs(result)) if result else ""
         if month.written_off_usd:
-            text += f", after {money(month.written_off_usd)} written off"
+            text += f", {'with' if month.written_off_usd < 0 else 'after'} {wrote_off(month)}"
     elif month.sold_count or month.returned_count or month.written_off_count:
         text = "Nothing final yet"
     else:

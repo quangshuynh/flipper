@@ -32,11 +32,12 @@ when an earlier month began, and the records do not say that.
 ## Earned by month
 
 The drawing covers the last twelve months. The table below it has the same months as numbers, newest
-first, and the total of all months. Months before that are under **Earlier months** if something
-happened in them.
+first, and what they add up to: all months together, and every calendar year once there is more than
+one. Months before that are under **Earlier months** if something happened in them.
 
 - A solid blue bar is the realized profit of a month, less what you lost on items that were thrown
-  away, lost, or sent back in it. A loss goes down from the zero line.
+  away, lost, or sent back in it. A loss goes down from the zero line. If a seller refunded more
+  than an item had cost you, the page calls it **gained on refunds**.
 - A narrower dashed bar beside it is the provisional profit. The two are never stacked.
 - A month without a solid bar has no final result, which is not the same as a result of zero. That
   one is a flat mark on the zero line.
@@ -48,6 +49,10 @@ loss is provisional while a part of its cost is unknown.
 
 Below the table is a link to the sales that still have unknown costs. Their profit becomes final
 once you confirm or enter them.
+
+An item that you kept, split, or archived for another reason is neither a sale nor a loss, so no
+result includes what it cost you. A sentence below the table names those amounts for each reason,
+because the money left your stock all the same.
 
 ## How good your estimates were
 

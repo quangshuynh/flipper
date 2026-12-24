@@ -99,6 +99,7 @@ INVENTORY_COLUMNS = (
     _value("total_recorded_cost_usd"),
     _value("unknown_costs"),
     _value("archive_reason"),
+    _value("archived_on"),
 )
 
 SALES_COLUMNS = (
@@ -246,6 +247,7 @@ def inventory_rows(
                 "total_recorded_cost_usd": format_money(basis.recorded),
                 "unknown_costs": ";".join(basis.missing),
                 "archive_reason": record.archive_reason,
+                "archived_on": record.left_on,
             }
         )
     return rows
