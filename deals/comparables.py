@@ -55,6 +55,12 @@ def _bounded(value: str | None, name: str, limit: int, *, required: bool = False
 
 @dataclass(frozen=True)
 class Comparable:
+    """One price that the owner found.
+
+    ``counted`` is what an estimate makes of it, with shipping and the owner's adjustments. It is
+    ``None`` where no estimate was made, and in what older versions saved.
+    """
+
     evidence_type: ComparableType
     source: str
     price: Money
@@ -69,6 +75,7 @@ class Comparable:
     category: DealCategory | None = None
     provenance: EvidenceProvenance = USER_RESEARCH_PROVENANCE
     verification_status: VerificationStatus = VerificationStatus.USER_REPORTED
+    counted: Money | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.evidence_type, ComparableType):

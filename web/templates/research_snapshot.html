@@ -11,7 +11,7 @@
 
 <section class="panel" aria-labelledby="outcome-title"><h2 id="outcome-title">Decision vs. Outcome</h2>
 {% if outcome.state == 'not_linked' %}<p>No actual outcome is available, because this snapshot is not linked to an item. If you bought it, enter the number of the item. Nothing from this page is copied into your records.</p>
-<form class="inline-form" method="post" action="/deals/history/{{ snapshot.snapshot_id }}/link"><label>Q-number<input name="inventory_id" required pattern="[Qq][0-9]{4,}" placeholder="Q0001" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button type="submit">Link inventory item</button></form>
+<form class="inline-form" method="post" action="/deals/history/{{ snapshot.snapshot_id }}/link"><div class="field"><label for="link-item">Q-number</label><input id="link-item" name="inventory_id" required pattern="[Qq][0-9]{4,}" placeholder="Q0001" autocapitalize="characters" autocomplete="off" spellcheck="false"></div><button type="submit">Link inventory item</button></form>
 {% else %}{% set item = outcome.inventory %}{% set sale = outcome.sale %}
 <p>You bought it as <a href="/inventory/{{ item.inventory_id }}">{{ item.inventory_id }}</a>
 {% if sale %} and sold it as <a href="/sales/{{ sale.sale.sale_id }}">{{ sale.sale.sale_id }}</a>
@@ -45,7 +45,7 @@
 
 <div class="stack">
 <section class="panel" aria-labelledby="prices-title"><h2 id="prices-title">Prices you had found</h2>
-{% if research.prices %}<ul class="ledger prices">{% for price in research.prices %}<li><div><strong>{{ price.amount }}</strong> <span>{{ price.when }}</span><small>{{ price.condition }}.{% if price.title %} {{ price.title|sentence }}{% endif %}{% if price.url %} <a href="{{ price.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>{% if price.notes %}<small>{{ price.notes }}</small>{% endif %}</div></li>{% endfor %}</ul>
+{% if research.prices %}<ul class="ledger prices">{% for price in research.prices %}<li><div><strong>{{ price.amount }}</strong> <span>{{ price.when }}</span><small>{{ price.condition }}.{% if price.title %} {{ price.title|sentence }}{% endif %}{% if price.url %} <a href="{{ price.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>{% if price.counted %}<small>Counted as {{ price.counted }}, with shipping and your adjustments.</small>{% endif %}{% if price.notes %}<small>{{ price.notes }}</small>{% endif %}</div></li>{% endfor %}</ul>
 <p class="muted">You entered these yourself, and Flipper did not check them.</p>{% else %}<p>No prices of similar things were saved.</p>{% endif %}
 {% if research.limits %}<details><summary>What this research left open</summary><ul>{% for text in research.limits %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}</section>
 

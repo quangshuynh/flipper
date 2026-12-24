@@ -124,15 +124,18 @@ class ComparableInput:
             raise InventoryValidationError("percentage adjustment must be between -100 and 1000")
 
     def comparable(self) -> Comparable:
-        """Return the row as a saved copy of the research keeps it, which is what was observed.
+        """Return the row as a saved copy of the research keeps it.
 
-        A copy has no place for shipping, adjustments, or exclusion, so the price is the item price
-        as entered, and leaving out excluded rows is up to the caller.
+        A copy has the price of the thing as it was observed, and what it counted as with shipping
+        and adjustments. It has no place for exclusion, so leaving out excluded rows is up to the
+        caller.
         """
+        counted = self._observation().adjusted_cents
         return Comparable(
             evidence_type=self.evidence_type,
             source=self.marketplace or NO_MARKETPLACE,
             price=Money(Decimal(self.price_cents).scaleb(-2), self.currency),
+            counted=Money(Decimal(counted).scaleb(-2), self.currency),
             observed_date=self.observed_on,
             condition=self.condition,
             event_date=self.event_date,

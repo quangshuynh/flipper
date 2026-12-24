@@ -33,9 +33,8 @@ proposal: it becomes the value of an item, or the expected selling price of a po
 only when you choose it.
 
 The [Deal Score](deal-intelligence.md#explainable-deal-score-v1) of a possible purchase takes the
-median from this estimate, so both speak of the same amount. A snapshot keeps the prices as you
-entered them, without shipping and adjustments, and the explanation of its score names the median
-with both.
+median from this estimate, so both speak of the same amount. A snapshot keeps every price as you
+entered it, and what it counted as with shipping and your adjustments.
 
 The page of an eBay listing from the search has no such estimate. Its score takes the prices as you
 noted them, without any weighting: how many there are, the lowest, the highest, and the median. With

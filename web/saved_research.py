@@ -57,6 +57,7 @@ class SavedPrice:
     title: str
     notes: str
     url: str
+    counted: str  # what the estimate made of it, where shipping or an adjustment changed it
 
 
 @dataclass(frozen=True)
@@ -251,8 +252,10 @@ def _price(entry: Mapping[str, Any]) -> SavedPrice:
         when = f"asking price, {seen}"
     source = _text(entry, "source")
     condition = _text(entry, "condition") or "unknown"
+    price, counted = _money(entry, "price"), _money(entry, "counted")
     return SavedPrice(
-        amount=_shown(_money(entry, "price")) or "Unknown",
+        amount=_shown(price) or "Unknown",
+        counted=("" if counted in (None, price) else _shown(counted)),
         when=f"{when} on {source}" if source and source != NO_MARKETPLACE else when,
         condition=(
             "Condition not stated"

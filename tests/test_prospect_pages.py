@@ -687,6 +687,30 @@ def test_a_snapshot_keeps_the_saved_plan_and_follows_the_purchase(browser, store
     assert "Open Decision vs. Outcome" in _text(browser.get("/inventory/Q0001"))
 
 
+def test_a_snapshot_says_what_each_price_counted_as(browser, store):
+    """Its score names a median of totals, so the totals have to be there beside the prices."""
+    page = _watch(browser)
+    _price(browser, page, "770", shipping="20")
+    _price(browser, page, "800", adjustment_percent="-5", shipping="0")
+    _price(browser, page, "790")
+    _press(browser, f"{page}/plan", **PLAN)
+    token = re.search(r'name="save_token" value="([0-9a-f]{32})"', browser.get(page).text)[1]
+    saved = _press(browser, f"{page}/snapshot", save_token=token)
+    (row,) = store.list_research_snapshots()
+    prices = store.get_research_snapshot(row.snapshot_id).payload["comparables"]
+    assert sorted((kept["price"]["amount"], kept["counted"]["amount"]) for kept in prices) == [
+        ("770.00", "790.00"),
+        ("790.00", "790.00"),
+        ("800.00", "760.00"),
+    ]
+    assert saved.status_code == 303
+    said = _text(browser.get(f"/deals/history/{row.snapshot_id}"))
+    assert re.search(r"USD 770\.00 sold .{1,120}Counted as USD 790\.00, with shipping and", said)
+    assert re.search(r"USD 800\.00 sold .{1,120}Counted as USD 760\.00, with shipping and", said)
+    assert said.count("Counted as") == 2  # the third one counts as it is
+    assert "The median of 3 sold prices is USD 790.00, with shipping and your adjustments" in said
+
+
 def test_a_snapshot_needs_the_token_of_its_page(browser, store):
     page = _watch(browser)
     refused = _follow(browser, _press(browser, f"{page}/snapshot"))

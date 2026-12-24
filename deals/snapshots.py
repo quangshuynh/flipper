@@ -59,6 +59,7 @@ def build_snapshot_payload(
                 "source_reference_id": item.source_reference_id,
                 "title": item.title,
                 "price": _money(item.price),
+                "counted": _money(item.counted),
                 "observed_date": item.observed_date.isoformat(),
                 "event_date": item.event_date.isoformat() if item.event_date else None,
                 "condition": item.condition.value,
