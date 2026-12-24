@@ -1,10 +1,13 @@
 """The pages about the owner's own eBay account, which is never needed for anything else."""
 
+import asyncio
 import re
+import threading
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import httpx
 import pytest
 
 import web.app as web_app
@@ -480,3 +483,48 @@ def test_the_settings_never_ask_ebay(browser, monkeypatch, error):
     _fail(monkeypatch, error)
 
     assert browser.get("/settings").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("address", "fields"),
+    [
+        ("/ebay/orders/import", {"order_id": "1", "line_item_id": "1"}),
+        ("/ebay/listings/sync", {}),
+        ("/ebay/listings/import", {"item_id": "1", "sku": "Q0009"}),
+    ],
+)
+def test_other_pages_answer_while_ebay_takes_its_time(browser, monkeypatch, address, fields):
+    answer = threading.Event()
+    asked = threading.Event()
+
+    def slow(store):
+        asked.set()
+        answer.wait(20)
+        return []
+
+    monkeypatch.setattr(web_app, "_live_listing_results", slow)
+    monkeypatch.setattr(web_app, "_live_order_review", slow)
+
+    async def look_at_a_page_meanwhile():
+        origin = "http://localhost:8000"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=web_app.app), base_url=origin
+        ) as owner:
+            waiting = asyncio.create_task(
+                owner.post(address, data={"x": "1"} | fields, headers={"Origin": origin})
+            )
+            try:
+                while not asked.is_set():
+                    await asyncio.sleep(0.01)
+                page = await owner.get("/inventory")
+                return page.status_code, answer.is_set()
+            finally:
+                answer.set()
+                await waiting
+
+    release = threading.Timer(3, answer.set)  # so that a page that has to wait ends the test
+    release.start()
+    status, had_to_wait = asyncio.run(look_at_a_page_meanwhile())
+    release.cancel()
+    assert status == 200
+    assert not had_to_wait

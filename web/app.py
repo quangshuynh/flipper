@@ -837,7 +837,7 @@ async def ebay_order_import(request: Request):
     chosen = (fields.get("order_id", ""), fields.get("line_item_id", ""))
     store = _store()
     try:
-        reviewed = _live_order_review(store) if all(chosen) else []
+        reviewed = await run_in_threadpool(_live_order_review, store) if all(chosen) else []
     except _NO_ORDERS as exc:
         return _redirect("/ebay/orders", error_message=ebay_account.nothing_changed(exc))
     selected = [
@@ -879,7 +879,7 @@ async def ebay_listings_sync(request: Request):
     await _post_fields(request)
     store = _store()
     try:
-        summary = sync_listings(store, _live_listing_results(store))
+        summary = sync_listings(store, await run_in_threadpool(_live_listing_results, store))
     except _NO_LISTINGS as exc:
         return _redirect("/ebay/listings", error_message=ebay_account.nothing_changed(exc))
     except InventoryValidationError as exc:
@@ -895,7 +895,7 @@ async def ebay_listing_import(request: Request):
     try:
         record, created = import_listing(
             store,
-            _live_listing_results(store),
+            await run_in_threadpool(_live_listing_results, store),
             item_id=fields.get("item_id", ""),
             sku=fields.get("sku", ""),
             source=fields.get("source"),
@@ -905,8 +905,12 @@ async def ebay_listing_import(request: Request):
     except _NO_LISTINGS as exc:
         return _redirect("/ebay/listings", error_message=ebay_account.nothing_changed(exc))
     except (InventoryValidationError, ValueError) as exc:
-        return _ebay_listings_page(
-            request, entered=fields, error_message=explain(exc), status_code=400
+        return await run_in_threadpool(
+            _ebay_listings_page,
+            request,
+            entered=fields,
+            error_message=explain(exc),
+            status_code=400,
         )
     return _redirect(
         f"/inventory/{record.inventory_id}#content",
