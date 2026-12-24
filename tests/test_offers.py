@@ -11,6 +11,7 @@ from inventory.events import ItemHistory
 from inventory.store import InventoryStore
 from marketplace.listings import ListingNotFoundError, MarketplaceListings
 from marketplace.offers import OFFER_STATUSES, OfferNotFoundError, Offers
+from sales.corrections import ReturnFacts, SaleCorrections
 
 OFFER = {"amount": "230", "received_on": "2026-11-08", "platform": "ebay"}
 
@@ -353,7 +354,7 @@ def test_offers_need_an_item_in_stock_but_can_be_tidied_up_after_it_is_gone(stor
     offers.receive("Q0001", **OFFER)
     offers.receive("Q0001", **{**OFFER, "amount": "240", "received_on": "2026-11-07"})
     offers.receive("Q0002", **OFFER)
-    assert [offer.offer_id for offer in offers.list(undecided_only=True)] == [
+    assert [offer.offer_id for offer in offers.waiting()] == [
         "O000002",
         "O000001",
         "O000003",
@@ -363,8 +364,8 @@ def test_offers_need_an_item_in_stock_but_can_be_tidied_up_after_it_is_gone(stor
     sold = store.get("Q0001")
 
     # Nobody has to answer an offer on something that is gone.
-    assert offers.list(undecided_only=True) == []
-    assert offers.list("Q0001", undecided_only=True) == []
+    assert offers.waiting() == []
+    assert offers.waiting("Q0001") == []
     assert len(offers.list("q0001")) == 2
     before = everything(store)
     for inventory_id, offer_id, status in (
@@ -385,7 +386,54 @@ def test_offers_need_an_item_in_stock_but_can_be_tidied_up_after_it_is_gone(stor
     assert store.get("Q0001") == sold
 
 
-def test_undecided_offers_can_be_listed_for_one_item(store, offers):
+def _waiting_for_the_sale(offers):
+    return [offer.offer_id for offer in offers.waiting("Q0001") if offer.awaits_sale]
+
+
+def test_an_accepted_offer_waits_for_its_sale(store, offers):
+    add(store)
+    offers.receive("Q0001", **OFFER)
+    assert _waiting_for_the_sale(offers) == []
+    offers.decide("O000001", "accepted", decided_on="2026-11-10")
+    assert _waiting_for_the_sale(offers) == ["O000001"]
+
+    sale = sell(store)
+    assert _waiting_for_the_sale(offers) == []
+    # A sale that never happened leaves the agreement as it was.
+    SaleCorrections(store).void(sale.sale_id, reason="Wrong item")
+    assert _waiting_for_the_sale(offers) == ["O000001"]
+
+
+def test_an_offer_does_not_count_again_when_its_sale_comes_back(store, offers):
+    add(store)
+    offers.receive("Q0001", **OFFER)
+    offers.decide("O000001", "accepted", decided_on="2026-11-10")
+    sale = sell(store)
+    corrections = SaleCorrections(store)
+    returned = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-25"))
+    assert _waiting_for_the_sale(offers) == []
+    assert offers.get("O000001").agreed_cents == 23000  # it still says what was agreed
+
+    # The next buyer can be a buyer of the same day.
+    offers.receive("Q0001", amount="210", received_on="2026-11-25", platform="local")
+    assert offers.decide("O000002", "accepted", decided_on="2026-11-25").awaits_sale
+    assert _waiting_for_the_sale(offers) == ["O000002"]
+    offers.reopen("O000002")
+
+    corrections.cancel_return(returned.return_id)
+    assert _waiting_for_the_sale(offers) == []
+
+
+def test_an_answer_that_is_noted_late_belongs_to_the_sale_too(store, offers):
+    add(store)
+    offers.receive("Q0001", **OFFER)
+    sale = sell(store)
+    offers.decide("O000001", "accepted", decided_on="2026-11-22")
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-25"))
+    assert _waiting_for_the_sale(offers) == []
+
+
+def test_waiting_offers_can_be_listed_for_one_item(store, offers):
     add(store)
     add(store, title="Example Ryzen 7 7700X")
     for inventory_id in ("Q0001", "Q0002", "Q0001", "Q0001"):
@@ -393,16 +441,21 @@ def test_undecided_offers_can_be_listed_for_one_item(store, offers):
     offers.decide("O000001", "declined", decided_on="2026-11-10")
     offers.counter("O000004", amount="240", decided_on="2026-11-10")
 
-    undecided = offers.list("Q0001", undecided_only=True)
+    offers.receive("Q0001", **OFFER)
+    offers.decide("O000005", "accepted", decided_on="2026-11-10")
 
-    assert [(offer.offer_id, offer.status) for offer in undecided] == [
+    waiting = offers.waiting("Q0001")
+
+    assert [(offer.offer_id, offer.status) for offer in waiting] == [
         ("O000003", "open"),
         ("O000004", "countered"),
+        ("O000005", "accepted"),
     ]
-    assert all(offer.undecided for offer in undecided)
+    assert [offer.undecided for offer in waiting] == [True, True, False]
     assert {offer.status for offer in offers.list()} <= OFFER_STATUSES.keys()
-    with pytest.raises(InventoryNotFoundError):
-        offers.list("Q0009")
+    for listed in (offers.list, offers.waiting):
+        with pytest.raises(InventoryNotFoundError):
+            listed("Q0009")
 
 
 def test_an_unknown_offer_is_reported_by_its_number(store, offers):

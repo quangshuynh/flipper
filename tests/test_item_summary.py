@@ -134,6 +134,12 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
         f"/sales/{sale.sale_id}?edit_accounting=true#accounting",
     )
 
+    # Once the item is back, the offer that it was sold for says nothing about it any more.
+    back = parse_return_facts({"returned_on": "2026-12-22", "refund": "0"}, now=store.now())
+    SaleCorrections(store).record_return(sale.sale_id, back)
+    assert _first_action(store) == ("Answer the offer", f"{page}/selling#offers")
+    assert "USD 745.00 on Facebook Marketplace is waiting" in _facts(store)[1].text
+
 
 def test_a_value_for_another_condition_leads_back_to_research(store):
     _add(store, price="230")

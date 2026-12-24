@@ -380,9 +380,11 @@ def add_offer_commands(offers) -> None:
         "--note", default="", help="about the offer, without names, contact details, or addresses"
     )
 
-    listed = add_command(offers, "list", _list_offers, "list offers that are not decided yet")
+    listed = add_command(
+        offers, "list", _list_offers, "list offers that wait for an answer or for the sale"
+    )
     listed.add_argument("inventory_id", nargs="?")
-    listed.add_argument("--all", action="store_true", help="also show offers that were decided")
+    listed.add_argument("--all", action="store_true", help="also show offers that are over")
 
     counter = add_command(offers, "counter", _counter, "note the price you asked in return")
     counter.add_argument("offer_id")
@@ -391,7 +393,7 @@ def add_offer_commands(offers) -> None:
 
     for name, status, help_text in (
         ("accept", "accepted", "note that both sides agreed on a price"),
-        ("decline", "declined", "note that you declined an offer"),
+        ("decline", "declined", "note that you, or the buyer you had asked for more, said no"),
         ("withdraw", "withdrawn", "note that the buyer withdrew an offer"),
         ("expire", "expired", "note that an offer ran out"),
     ):
@@ -469,21 +471,19 @@ def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "")
 
 
 def _list_offers(store: InventoryStore, args: argparse.Namespace) -> None:
-    offers = Offers(store).list(args.inventory_id, undecided_only=not args.all)
+    book = Offers(store)
+    offers = book.list(args.inventory_id) if args.all else book.waiting(args.inventory_id)
     if not offers:
         print("No offers found." if args.all else "No offer is waiting.")
     for offer in offers:
         in_stock = store.get(offer.inventory_id).status in ACTIVE_INVENTORY_STATUSES
-        waiting = in_stock and offer.undecided
-        buyers_turn = waiting and not offer.needs_answer
-        print(
-            line(
-                offer_line(offer),
-                "the buyer has not answered yet" if buyers_turn else "",
-                offer.note,
-            )
-        )
-        if waiting:
+        waits_for = ""
+        if in_stock and offer.awaits_sale:
+            waits_for = "no sale is recorded yet"
+        elif in_stock and offer.undecided and not offer.needs_answer:
+            waits_for = "the buyer has not answered yet"
+        print(line(offer_line(offer), waits_for, offer.note))
+        if in_stock and offer.undecided:
             _print_check(store, offer, indent="  ")
 
 

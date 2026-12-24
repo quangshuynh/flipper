@@ -41,8 +41,16 @@ When you have answered the buyer on the marketplace, note how it ended:
 | **Save counter-offer** | You asked for another price. The offer now waits for the buyer, not for you |
 | **I declined it**, **It expired**, **The buyer withdrew it** | It is over |
 
+After a counter-offer, the page asks what the buyer said. **The buyer said yes to USD 230.00**, with
+the price that you asked, makes that price the agreed one.
+
+An offer that you agreed on stays on the dashboard and on the item's page until its sale is
+recorded. When that sale comes back later, the offer does not count again, because the item needs a
+new buyer.
+
 Only one offer for an item can be accepted at a time. **Reopen the offer** takes back an answer that
-you noted by mistake.
+you noted by mistake. It also takes back your counter-offer, for example to accept the first price
+after all.
 
 ## Record the sale
 

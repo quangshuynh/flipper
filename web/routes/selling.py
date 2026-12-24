@@ -85,11 +85,9 @@ def _show(
     in_stock = record.status in IN_STOCK
     can_sell = sale is None and record.status != "archived"
     selling = entered.get("sale") or _sale_fields(active, offers)
-    checks = [
-        check_offer(plan, offer, listings=listings, profiles=profiles)
-        for offer in reversed(offers)
-        if offer.undecided
-    ]
+    # The one that both sides agreed on comes first, then the newest.
+    pending = [offer for offer in reversed(offers) if in_stock and offer.is_pending]
+    pending.sort(key=lambda offer: not offer.awaits_sale)
     return item_page(
         request,
         record,
@@ -98,8 +96,10 @@ def _show(
         listings=active,
         ended=[listing for listing in reversed(listings) if not listing.active],
         end_reasons=END_REASONS,
-        checks=checks if in_stock else [],
-        answered=[offer for offer in reversed(offers) if not (offer.undecided and in_stock)],
+        checks=[
+            check_offer(plan, offer, listings=listings, profiles=profiles) for offer in pending
+        ],
+        answered=[offer for offer in reversed(offers) if offer not in pending],
         offer_statuses=OFFER_STATUSES,
         plan=plan,
         can_sell=can_sell,
@@ -205,7 +205,7 @@ def _offer_fields(active: Sequence[ListingRecord]) -> dict[str, str]:
 
 def _sale_fields(active: Sequence[ListingRecord], offers: Sequence[OfferRecord]) -> dict[str, str]:
     """Only an accepted offer says what the item sold for. An asking price does not."""
-    accepted = next((offer for offer in offers if offer.agreed_cents is not None), None)
+    accepted = next((offer for offer in offers if offer.awaits_sale), None)
     if accepted is not None:
         listing = next((one for one in active if one.listing_id == accepted.listing_id), None)
     else:
@@ -579,7 +579,7 @@ async def _change_offer(request: Request, inventory_id: str, offer_id: str, form
             problems={form: explain(exc)},
             status_code=400,
         )
-    if changed.agreed_cents is not None and record.status in IN_STOCK:
+    if changed.awaits_sale and record.status in IN_STOCK:
         # The sale is the next thing to record, with the agreed price filled in.
         return redirect(f"/inventory/{record.inventory_id}/selling{TOP}", message=message)
     return redirect(page, message=message)
@@ -620,7 +620,8 @@ async def answer_offer(request: Request, inventory_id: str, offer_id: str):
         decided = offers.decide(offer.offer_id, status, decided_on=fields.get("decided_on", ""))
         if status == "accepted":
             return decided, (
-                f"Offer {offer.offer_id} accepted. Record the sale once you have been paid."
+                f"You agreed on {format_money(decided.agreed_cents)}. "
+                "Record the sale once you have been paid."
             )
         return decided, f"Offer {offer.offer_id} is closed: {OFFER_STATUSES[status].lower()}."
 

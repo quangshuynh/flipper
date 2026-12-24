@@ -505,14 +505,24 @@ def test_a_counter_offer_that_was_accepted_fills_in_the_sale(browser, store, ite
     assert "At USD 500.00 The price you asked in return." in text
     assert "You asked in return USD 500.00 On 2026-06-11 Answer Waiting for the buyer" in text
     assert "USD 15.00 above the lowest you accept" in text
+    assert "What did the buyer say?" in text
+    # It is said which price would count, and who gives the answer.
+    assert "The buyer said yes to USD 500.00 The buyer said no It expired" in text
+    assert "I accepted it" not in text
+    assert "Take back your counter-offer?" in text and "accept USD 480.00 after all" in text
     row = _text(browser.get(f"/inventory/{item}/selling"))
     assert "USD 480.00 on eBay, you asked USD 500.00 It would earn you USD 26.16 at your" in row
+    assert "Received 2026-06-10. Note the answer" in row
 
     accepted = _press(browser, f"{path}/answer", status="accepted", decided_on="2026-06-12")
     assert accepted.headers["location"].startswith(f"/inventory/{item}/selling?")
     page = _follow(browser, accepted)
-    assert "Offer O000001 accepted. Record the sale once you have been paid." in _text(page)
-    assert "1 answered USD 480.00 on eBay Accepted at USD 500.00 on 2026-06-12" in _text(page)
+    text = _text(page)
+    assert "You agreed on USD 500.00. Record the sale once you have been paid." in text
+    # It waits in sight until the sale is recorded, and is no offer to answer any more.
+    agreed = "USD 500.00 on eBay, agreed on 2026-06-12 It would earn you USD 26.16."
+    assert f"{agreed} No sale is recorded yet. Record the sale" in text
+    assert "No offer is waiting." not in text and "1 answered" not in text
     assert _value(page, "sale-listing") == "L000001"
     assert _value(page, "sale-price") == "500.00"
     assert _value(page, "sale-buyer_shipping") == "0.00"

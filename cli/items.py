@@ -153,8 +153,7 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
     offers = [
         offer
         for offer in Offers(store).list(record.inventory_id)
-        if record.status in ACTIVE_INVENTORY_STATUSES
-        and (offer.undecided or offer.agreed_cents is not None)
+        if record.status in ACTIVE_INVENTORY_STATUSES and offer.is_pending
     ]
     if listings or offers:
         print("Listings and offers")

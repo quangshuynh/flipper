@@ -30,10 +30,10 @@
 </section>
 
 {% if offer.undecided %}
-<section class="panel" id="answer" aria-labelledby="answer-title"><h2 id="answer-title">How did it end?</h2>
-<p class="muted">Answer the buyer on {{ offer.label }}, then note it here. Flipper sends nothing.</p>
+{% set countered = offer.status == 'countered' %}<section class="panel" id="answer" aria-labelledby="answer-title"><h2 id="answer-title">{{ 'What did the buyer say?' if countered else 'How did it end?' }}</h2>
+<p class="muted">{{ 'Note it here once the buyer has answered on ' ~ offer.label if countered else 'Answer the buyer on ' ~ offer.label ~ ', then note it here' }}. Flipper sends nothing.</p>
 {{ f.problem('answer') }}<form class="form" method="post" action="{{ page }}/answer#answer">{{ f.field('answer', 'decided_on', 'Date', answer_fields.get('decided_on', ''), kind='date', required=true) }}
-<div class="form-actions"><button type="submit" name="status" value="accepted">I accepted it</button><button class="button secondary" type="submit" name="status" value="declined">I declined it</button><button class="button secondary" type="submit" name="status" value="expired">It expired</button><button class="button secondary" type="submit" name="status" value="withdrawn">The buyer withdrew it</button></div></form></section>
+<div class="form-actions"><button type="submit" name="status" value="accepted">{{ 'The buyer said yes to ' ~ offer.counter_cents|cents if countered else 'I accepted it' }}</button><button class="button secondary" type="submit" name="status" value="declined">{{ 'The buyer said no' if countered else 'I declined it' }}</button><button class="button secondary" type="submit" name="status" value="expired">It expired</button>{% if not countered %}<button class="button secondary" type="submit" name="status" value="withdrawn">The buyer withdrew it</button>{% endif %}</div></form></section>
 {% if in_stock %}<section class="panel" id="counter" aria-labelledby="counter-title"><h2 id="counter-title">{{ 'Ask for another price' if offer.counter_cents is not none else 'Ask for more' }}</h2>
 {{ f.problem('counter') }}<form class="inline-form" method="post" action="{{ page }}/counter#counter">{{ f.money('counter', 'amount', 'Your counter-offer', counter_fields.get('amount', ''), required=true) }}{{ f.field('counter', 'decided_on', 'Sent on', counter_fields.get('decided_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">Save counter-offer</button></form></section>{% endif %}
 <details class="panel put-away" id="edit"{% if problems.edit %} open{% endif %}><summary>Correct what you noted</summary>
@@ -41,8 +41,8 @@
 <div class="field-row">{{ f.money('edit', 'amount', 'Offer', fields.get('amount', ''), required=true) }}{{ f.field('edit', 'received_on', 'Received on', fields.get('received_on', ''), kind='date', required=true) }}</div>
 {{ f.field('edit', 'note', 'Note', fields.get('note', ''), hint='Do not store names or contact details of buyers.', maxlength=note_max, optional=true) }}
 <div class="form-actions"><button class="button secondary" type="submit">Save corrections</button></div></form></details>
-{% elif offer.status == 'accepted' and in_stock %}<section class="panel" aria-labelledby="next-title"><h2 id="next-title">Paid already?</h2><p>An accepted offer is an agreement, not a sale. Record the sale once you have the money.</p><p class="form-actions"><a class="button" href="{{ tab_page }}#record-sale">Record the sale</a></p></section>{% endif %}
-{% if offer.status != 'open' %}<section class="panel" aria-labelledby="reopen-title"><h2 id="reopen-title">Noted by mistake?</h2><p class="muted">Reopening takes back {{ 'your counter-offer' if offer.status == 'countered' else 'this answer' }}. The history keeps both.</p><form method="post" action="{{ page }}/reopen"><button class="button secondary" type="submit">Reopen the offer</button></form></section>{% endif %}
+{% elif offer.awaits_sale and in_stock %}<section class="panel" aria-labelledby="next-title"><h2 id="next-title">Paid already?</h2><p>An accepted offer is an agreement, not a sale. Record the sale once you have the money.</p><p class="form-actions"><a class="button" href="{{ tab_page }}#record-sale">Record the sale</a></p></section>{% endif %}
+{% if offer.status != 'open' %}<section class="panel" aria-labelledby="reopen-title"><h2 id="reopen-title">{{ 'Take back your counter-offer?' if offer.status == 'countered' else 'Noted by mistake?' }}</h2><p class="muted">{{ 'Reopen the offer if you noted it by mistake, or to accept ' ~ offer.amount_cents|cents ~ ' after all' if offer.status == 'countered' else 'Reopening takes back this answer' }}. The history keeps both.</p><form method="post" action="{{ page }}/reopen"><button class="button secondary" type="submit">Reopen the offer</button></form></section>{% endif %}
 </div>
 </div>
 {% endblock %}

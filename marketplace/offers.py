@@ -69,6 +69,7 @@ class OfferRecord:
     note: str
     created_at: str
     updated_at: str
+    sale_came_back: bool  # whether the item was sold since the last answer, and returned
 
     @property
     def label(self) -> str:
@@ -91,8 +92,32 @@ class OfferRecord:
             return None
         return self.amount_cents if self.counter_cents is None else self.counter_cents
 
+    @property
+    def awaits_sale(self) -> bool:
+        """Whether both sides agreed and the item is still to be paid, as long as it is in stock.
 
-_OFFER_SELECT = """SELECT offer.*, item.inventory_id, listing.listing_id
+        An offer has done its part once the item was sold. When that sale comes back, the item needs
+        a new buyer, and the old agreement says nothing about them.
+        """
+        return self.status == "accepted" and not self.sale_came_back
+
+    @property
+    def is_pending(self) -> bool:
+        """Whether something still has to happen, as long as the item is in stock."""
+        return self.undecided or self.awaits_sale
+
+
+# The item was gone between a sale and its return, so an answer from that time belongs to that sale.
+# On the day of the return itself, what was noted first decides.
+_OFFER_SELECT = """SELECT offer.*, item.inventory_id, listing.listing_id, EXISTS (
+        SELECT 1 FROM sales
+        JOIN sale_returns AS back
+          ON back.sale_internal_id = sales.internal_id AND back.cancelled_at IS NULL
+        LEFT JOIN sale_voids ON sale_voids.sale_internal_id = sales.internal_id
+        WHERE sales.inventory_internal_id = offer.inventory_internal_id
+          AND sale_voids.sale_internal_id IS NULL
+          AND (back.returned_on, back.created_at) >= (offer.decided_on, offer.updated_at)
+    ) AS sale_came_back
     FROM listing_offers AS offer
     JOIN inventory_items AS item ON item.internal_id = offer.inventory_internal_id
     LEFT JOIN marketplace_listings AS listing
@@ -115,6 +140,7 @@ def _offer(row: sqlite3.Row) -> OfferRecord:
         note=row["note"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        sale_came_back=bool(row["sale_came_back"]),
     )
 
 
@@ -125,6 +151,16 @@ def _offer_in(connection: sqlite3.Connection, offer_id: str) -> OfferRecord:
     if row is None:
         raise OfferNotFoundError(f"offer {offer_id} was not found")
     return _offer(row)
+
+
+def _offers_in(
+    connection: sqlite3.Connection, where: str, parameters: tuple[int, ...] = ()
+) -> list[OfferRecord]:
+    """Offers in the order they were received."""
+    rows = connection.execute(
+        f"{_OFFER_SELECT} WHERE {where} ORDER BY offer.received_on, offer.internal_id", parameters
+    )
+    return [_offer(row) for row in rows]
 
 
 def _amount(value: str | Decimal, label: str) -> int:
@@ -149,14 +185,15 @@ def _require_not_before_receipt(day: str, offer: OfferRecord, label: str) -> Non
 
 
 def _require_no_other_accepted(connection: sqlite3.Connection, offer: OfferRecord) -> None:
-    other = connection.execute(
-        "SELECT offer_id FROM listing_offers "
-        "WHERE inventory_internal_id = ? AND status = 'accepted'",
+    accepted = _offers_in(
+        connection,
+        "offer.status = 'accepted' AND offer.inventory_internal_id = ?",
         (offer.inventory_internal_id,),
-    ).fetchone()
+    )
+    other = next((one for one in accepted if one.awaits_sale), None)
     if other is not None:
         raise InventoryValidationError(
-            f"offer {offer.offer_id} cannot be accepted, because {other['offer_id']} is "
+            f"offer {offer.offer_id} cannot be accepted, because {other.offer_id} is "
             f"already accepted for {offer.inventory_id}; reopen that one first"
         )
 
@@ -331,29 +368,30 @@ class Offers:
         with self._store.reading() as connection:
             return _offer_in(connection, offer_id)
 
-    def list(
-        self, inventory_id: str | None = None, *, undecided_only: bool = False
-    ) -> list[OfferRecord]:
-        """Offers for one item, or for every item, in the order they were received.
+    def list(self, inventory_id: str | None = None) -> list[OfferRecord]:
+        """Offers for one item, or for every item, in the order they were received."""
+        return self._of_item(inventory_id, "1")
 
-        ``undecided_only`` leaves out items that are sold or archived: nobody has to answer an
-        offer on something that is gone.
+    def waiting(self, inventory_id: str | None = None) -> list[OfferRecord]:
+        """Those that wait for an answer or, once a price is agreed, for the sale.
+
+        Items that are sold or archived are left out: nobody has to answer an offer on something
+        that is gone.
         """
-        where = "1"
+        found = self._of_item(
+            inventory_id,
+            "offer.status IN ('open', 'countered', 'accepted') "
+            "AND item.status IN ('acquired', 'listed')",
+        )
+        return [offer for offer in found if offer.is_pending]
+
+    def _of_item(self, inventory_id: str | None, where: str) -> list[OfferRecord]:
         parameters: tuple[int, ...] = ()
-        if undecided_only:
-            where = (
-                "offer.status IN ('open', 'countered') AND item.status IN ('acquired', 'listed')"
-            )
         if inventory_id is not None:
             where += " AND offer.inventory_internal_id = ?"
             parameters = (self._store.get(inventory_id).internal_id,)
         with self._store.reading() as connection:
-            rows = connection.execute(
-                f"{_OFFER_SELECT} WHERE {where} ORDER BY offer.received_on, offer.internal_id",
-                parameters,
-            ).fetchall()
-        return [_offer(row) for row in rows]
+            return _offers_in(connection, where, parameters)
 
     def _change(
         self,

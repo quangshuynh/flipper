@@ -13,6 +13,7 @@ those when there are several. A line disappears when nothing is left to do.
 | --- | --- | --- |
 | Offers waiting for your answer | Offers for items in stock that you have not accepted, declined, or countered. A counter-offer waits for the buyer, so it does not count. | Your answer |
 | Listings still online for something that is gone | Active listings of items that are sold or archived. | Ending the listing on the marketplace, then in Flipper |
+| Accepted offers without a sale | Offers for items in stock that you and the buyer agreed on. | Recording the sale, or reopening the offer |
 | Items not listed yet | Items with the status **acquired**. | Listing or archiving the item |
 | Items without a purchase price | Items in stock, and items that you wrote off, because their loss is unknown without it. Something you got for free has a price, which is zero. | Entering what you paid |
 | Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them |

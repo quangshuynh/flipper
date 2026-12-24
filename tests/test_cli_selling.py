@@ -429,11 +429,16 @@ def test_an_offer_is_countered_and_accepted_and_is_still_no_sale(item):
         f"Recorded {received} | accepted at USD 230.00 on {TODAY}\n"
         "Not a sale yet. Once you are paid: sales record Q0001\n"
     )
-    assert item("offers list") == "No offer is waiting.\n"
-    assert item("offers list --all").endswith(f"accepted at USD 230.00 on {TODAY} | first\n")
+    accepted = f"{received} | accepted at USD 230.00 on {TODAY}"
+    assert item("offers list") == f"{accepted} | no sale is recorded yet | first\n"
+    assert item("offers list --all") == item("offers list")
     assert "accepted at USD 230.00" in item("inventory show Q0001")
     assert item("sales list") == "No sales found.\n"
     assert Offers(item.store).get("O000001").listing_id == "L000001"
+
+    item("sales record Q0001 --price 230 --buyer-shipping 12")
+    assert item("offers list") == "No offer is waiting.\n"
+    assert item("offers list --all") == f"{accepted} | first\n"
 
 
 def test_the_list_of_offers_says_who_has_to_answer(item):

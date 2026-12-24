@@ -67,7 +67,7 @@ def next_step(
 
     waiting = [offer for offer in offers if offer.needs_answer]
     countered = [offer for offer in offers if offer.undecided and not offer.needs_answer]
-    accepted = next((offer for offer in offers if offer.agreed_cents is not None), None)
+    accepted = next((offer for offer in offers if offer.awaits_sale), None)
     record_sale = ("Record the sale", f"{page}/selling#record-sale")
     if accepted is not None:
         return NextStep(

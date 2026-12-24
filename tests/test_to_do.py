@@ -128,6 +128,13 @@ def _decline(store, item):
     Offers(store).decide(offer.offer_id, "declined", decided_on=_ago(0))
 
 
+def _agree(store):
+    item = _wait_for_an_answer(store)
+    (offer,) = Offers(store).list(item)
+    Offers(store).decide(offer.offer_id, "accepted", decided_on=_ago(1))
+    return item
+
+
 def _leave_online(store):
     item = _ready(store)
     _list(store, item)
@@ -175,6 +182,14 @@ CASES = {
         "listings are still online for items that are gone",
         "/inventory?needs=ending",
         _take_down,
+    ),
+    "accepted offer": Case(
+        _agree,
+        "accepted offer has no sale yet",
+        "/inventory/{0}/selling#record-sale",
+        "accepted offers have no sale yet",
+        "/inventory?needs=sale",
+        _sell,
     ),
     "not listed": Case(
         lambda store: _ready(store, status="acquired"),
@@ -285,6 +300,7 @@ def test_the_most_pressing_things_come_first(browser, store):
     assert lines == [
         CASES["offer"].one,
         CASES["listing of something gone"].one,
+        CASES["accepted offer"].one,
         CASES["not listed"].one,
         CASES["no purchase price"].one,
         CASES["unknown selling costs"].one,
@@ -342,6 +358,14 @@ def test_a_single_offer_is_named_with_its_amount_and_a_counter_offer_waits_for_t
     Offers(store).counter(offer.offer_id, amount="95", decided_on=_ago(1))
     assert _tasks(browser) == {}
     assert _rows(browser, "/inventory?needs=answer") == []
+
+    # Once the buyer agrees, the price is the one that you asked.
+    Offers(store).decide(offer.offer_id, "accepted", decided_on=_ago(1))
+    assert _tasks(browser)["accepted offer has no sale yet"] == (
+        1,
+        "USD 95.00 for Q0001, on Facebook Marketplace",
+        "/inventory/Q0001/selling#record-sale",
+    )
 
 
 def test_two_offers_for_one_item_lead_to_the_offers_of_that_item(browser, store):

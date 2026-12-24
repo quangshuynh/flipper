@@ -31,18 +31,20 @@ class Shelf:
     files: Mapping[int, int]
     listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
     offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
+    agreed: Mapping[int, Sequence[OfferRecord]]  # accepted, but without a sale so far
     today: date
 
 
 def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
     # A counter-offer waits for the buyer, so there is nothing to do about it.
-    unanswered = [offer for offer in Offers(store).list(undecided_only=True) if offer.needs_answer]
+    waiting = Offers(store).waiting()
     return Shelf(
         values=ItemValues(store).current_by_item(),
         why_no_value=ItemValues(store).why_none_by_item(),
         files=store.attachment_counts(),
         listings=_by_item(MarketplaceListings(store).list(active_only=True)),
-        offers=_by_item(unanswered),
+        offers=_by_item(offer for offer in waiting if offer.needs_answer),
+        agreed=_by_item(offer for offer in waiting if offer.awaits_sale),
         today=today,
     )
 
@@ -71,6 +73,10 @@ def _in_stock(item: InventoryRecord) -> bool:
 
 def _has_unanswered_offer(item: InventoryRecord, shelf: Shelf) -> bool:
     return bool(shelf.offers.get(item.internal_id))
+
+
+def _awaits_sale(item: InventoryRecord, shelf: Shelf) -> bool:
+    return bool(shelf.agreed.get(item.internal_id))
 
 
 def _is_gone_but_listed(item: InventoryRecord, shelf: Shelf) -> bool:
@@ -119,6 +125,7 @@ NEEDS = {
     for need in (
         Need("answer", "Answer the offer", "/selling#offers", _has_unanswered_offer),
         Need("ending", "End the listing", "/selling#listings", _is_gone_but_listed),
+        Need("sale", "Record the sale", "/selling#record-sale", _awaits_sale),
         Need("price", "Add the price", "/costs", _has_no_price),
         Need("value", "Find its value", "/research", _needs_value),
         Need("files", "Add photos", "#files-title", _has_no_files),
@@ -152,6 +159,7 @@ def to_do(
     tasks = (
         _offers(waiting["answer"], shelf),
         _listings(waiting["ending"], shelf),
+        _agreements(waiting["sale"], shelf),
         _unlisted([item for item in inventory if item.status == "acquired"]),
         _items(
             "price", waiting["price"], "item has no purchase price", "items have no purchase price"
@@ -211,6 +219,18 @@ def _listings(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
         else _names([item.inventory_id for item in items])
     )
     return Task(len(listings), text, detail, _place("ending", items), urgent=True)
+
+
+def _agreements(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
+    """Accepted offers. An item has one of them at most, so each stands for one item."""
+    if not items:
+        return None
+    if len(items) == 1:
+        (offer,) = shelf.agreed[items[0].internal_id]
+        detail = f"{format_money(offer.agreed_cents)} for {offer.inventory_id}, on {offer.label}"
+        return Task(1, "accepted offer has no sale yet", detail, _place("sale", items))
+    detail = _names([item.inventory_id for item in items])
+    return Task(len(items), "accepted offers have no sale yet", detail, _place("sale", items))
 
 
 def _unlisted(items: Sequence[InventoryRecord]) -> Task | None:
