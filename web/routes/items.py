@@ -166,7 +166,7 @@ def _list_page(
         kind=kind,
         linkage=linkage if linkage in {"linked", "unlinked"} else "",
         need=need,
-        needs=NEEDS.values(),
+        needs=[one for one in NEEDS.values() if shelf.reads_ebay or one.key != "ebay"],
         attachment_counts=shelf.files,
         serial=serial,
         problems=problems or {},

@@ -19,7 +19,7 @@ those when there are several. A line disappears when nothing is left to do.
 | Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them |
 | Items that need a value | Items in stock without a value, with one for another condition than the item is in now, or with one that is older than 90 days. | A new value on the item's **Research** tab |
 | Items without photos or files | Items in stock without an attachment. | Attaching a file; the item page shows the command |
-| Listed items that are not linked to eBay | Items listed on eBay that lack the item ID or the SKU by which Flipper recognizes them. An item that is only listed somewhere else needs no link. | Entering both |
+| Listed items that are not linked to eBay | Items listed on eBay that lack the item ID or the SKU by which Flipper recognizes them. Only once you have [connected eBay](ebay.md), because Flipper reads nothing from it before. An item that is only listed somewhere else needs no link. | Entering both |
 
 The first two stand out in color, because somebody else is affected: a buyer is waiting, or can
 still buy something that you no longer have. The **To do** filter of the inventory list uses the same

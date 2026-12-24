@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import pytest
 
+from ebay.seller_oauth import SellerOAuthConfig, credential_store_from_environment
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.details import ItemDetailsRepository, parse_details
@@ -24,7 +25,28 @@ KNOWN = SellingCosts(0, 0, True)
 
 
 @pytest.fixture
-def browser(monkeypatch, tmp_path):
+def ebay(monkeypatch, tmp_path):
+    """Connect an eBay account that does not exist, and return the store of its permission."""
+    settings = {
+        "FLIPPER_DATA_DIR": str(tmp_path),
+        "FLIPPER_CREDENTIAL_BACKEND": "file",
+        "EBAY_SELLER_ENV": "sandbox",
+        "EBAY_SELLER_CLIENT_ID": "test-client",
+        "EBAY_SELLER_CLIENT_SECRET": "test-secret",
+        "EBAY_SELLER_RUNAME": "test-runame",
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    credentials = credential_store_from_environment()
+    credentials.set_password(*_PERMISSION, "refresh-token")
+    return credentials
+
+
+_PERMISSION = ("flipper.ebay.seller.sandbox", "test-client")
+
+
+@pytest.fixture
+def browser(monkeypatch, tmp_path, ebay):
     monkeypatch.setenv("FLIPPER_INVENTORY_DB", str(tmp_path / "to-do.db"))
     return local_client(app, follow_redirects=False)
 
@@ -420,6 +442,25 @@ def test_an_item_that_is_only_listed_somewhere_else_needs_no_ebay_link(browser, 
 
     _list(store, elsewhere, "ebay")
     assert list(_tasks(browser)) == ["listed item is not linked to eBay"]
+
+
+def test_a_link_to_ebay_is_only_asked_for_while_ebay_is_connected(browser, store, ebay):
+    item = _ready(store, linked=False)
+    assert SellerOAuthConfig.connection_status_from_environment().connected is True
+    assert list(_tasks(browser)) == ["listed item is not linked to eBay"]
+    assert _rows(browser, "/inventory?needs=ebay") == [item]
+    assert "Link it to eBay" in browser.get("/inventory").text
+
+    # Without it, Flipper reads nothing from eBay in which it would have to find the item.
+    ebay.delete_password(*_PERMISSION)
+    assert _tasks(browser) == {}
+    assert _rows(browser, "/inventory?needs=ebay") == []
+    assert "Link it to eBay" not in browser.get("/inventory").text
+
+    # A store of permissions that cannot be read must not take the dashboard with it.
+    ebay.path.write_text("damaged", encoding="utf-8")
+    assert SellerOAuthConfig.connection_status_from_environment().connected is None
+    assert _tasks(browser) == {}
 
 
 def test_the_listing_something_was_bought_from_is_no_link_to_ebay(browser, store):

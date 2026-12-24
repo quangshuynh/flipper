@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from ebay.seller_oauth import SellerOAuthConfig
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS
 from inventory.store import InventoryRecord, InventoryStore
@@ -32,6 +33,7 @@ class Shelf:
     listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
     offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
     agreed: Mapping[int, Sequence[OfferRecord]]  # accepted, but without a sale so far
+    reads_ebay: bool  # whether the owner has connected an eBay account
     today: date
 
 
@@ -45,6 +47,7 @@ def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
         listings=_by_item(MarketplaceListings(store).list(active_only=True)),
         offers=_by_item(offer for offer in waiting if offer.needs_answer),
         agreed=_by_item(offer for offer in waiting if offer.awaits_sale),
+        reads_ebay=bool(SellerOAuthConfig.connection_status_from_environment().connected),
         today=today,
     )
 
@@ -104,10 +107,11 @@ def _has_no_files(item: InventoryRecord, shelf: Shelf) -> bool:
 def _has_no_ebay_link(item: InventoryRecord, shelf: Shelf) -> bool:
     """Whether Flipper could not recognize this item in a sale or a listing from eBay.
 
-    An item that is only listed somewhere else needs no such link. When nobody noted where it is
-    listed, it may well be on eBay, unless its marketplace field names another one.
+    It only reads those of an account that is connected. An item that is only listed somewhere else
+    needs no such link. When nobody noted where it is listed, it may well be on eBay, unless its
+    marketplace field names another one.
     """
-    if item.status != "listed":
+    if item.status != "listed" or not shelf.reads_ebay:
         return False
     marketplace = (item.marketplace or "").casefold()
     noted = shelf.listings.get(item.internal_id)

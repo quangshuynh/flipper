@@ -1013,7 +1013,11 @@ def test_ebay_errors_are_sanitized_and_dashboard_never_fetches(monkeypatch, tmp_
             calls += 1
             raise web_app.ActiveListingsApiError("raw-token-secret raw XML")
 
-    monkeypatch.setattr(web_app.SellerOAuthConfig, "from_environment", lambda: object())
+    # The dashboard only looks up whether a permission is stored on this computer.
+    monkeypatch.setenv("FLIPPER_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("FLIPPER_CREDENTIAL_BACKEND", "file")
+    config = web_app.SellerOAuthConfig("sandbox", "client", "secret", "runame")
+    monkeypatch.setattr(web_app.SellerOAuthConfig, "from_environment", lambda: config)
     monkeypatch.setattr(web_app, "SellerOAuthClient", lambda config: object())
     monkeypatch.setattr(web_app, "ActiveListingsClient", BrokenClient)
 
