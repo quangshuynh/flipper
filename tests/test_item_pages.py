@@ -16,6 +16,7 @@ from inventory.store import InventoryStore
 from marketplace.listings import MarketplaceListings
 from research.evidence import Comparables, parse_comparable
 from research.prospects import Prospects
+from research.values import ItemValues
 from sales.recording import ManualSales, parse_sale_facts
 from tests.page_forms import folded_away, read_form
 from tests.web_client import local_client
@@ -783,8 +784,30 @@ def test_a_trip_counts_as_unknown_until_both_of_its_expenses_are_entered(browser
     assert "Still unknown" not in text
 
 
+def test_no_page_shows_another_sum_because_of_a_fraction_of_a_cent(browser, store):
+    """Earlier versions took USD 7.125 for the fuel of a trip."""
+    _add(store, "Card", paid="100")
+    ItemValues(store).set_own("Q0001", value="150", valued_on=store.now()[:10])
+    trip = "/inventory/Q0001/sourcing-travel"
+    refused = _press(browser, trip, fuel_cost="7.125", additional_expense="0")
+    assert refused.status_code == 400
+    assert "Fuel expense must have at most two decimal places" in _text(refused)
+    _follow(browser, _press(browser, trip, fuel_cost="7.12", additional_expense="0"))
+    with store.transaction() as connection:
+        connection.execute("UPDATE sourcing_travel SET fuel_cost_minor = 7125, fuel_cost_scale = 3")
+
+    costs = browser.get("/inventory/Q0001/costs")
+    assert "Trip to fetch it USD 7.13 Total USD 107.13" in _text(costs)
+    assert 'name="fuel_cost" inputmode="decimal" value="7.13"' in costs.text
+    assert "USD 107.13" in _text(browser.get("/inventory/Q0001"))
+    assert "More than it cost USD 42.87" in _text(browser.get("/inventory/Q0001/research"))
+    dashboard = _text(browser.get("/"))
+    assert "It cost you USD 107.13" in dashboard
+    assert "Unrealized profit USD 42.87" in dashboard
+
+
 @pytest.mark.parametrize(
-    ("stored", "shown"), [("3.5", "3.50"), ("0", "0.00"), ("100", "100.00"), ("1.234", "1.234")]
+    ("stored", "shown"), [("3.5", "3.50"), ("0", "0.00"), ("100", "100.00"), ("1.23", "1.23")]
 )
 def test_the_form_shows_what_the_trip_cost_like_every_other_amount(browser, store, stored, shown):
     _add(store, "Case", paid="30")

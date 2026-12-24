@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from deals.outcomes import build_decision_outcome
+from inventory.events import ItemHistory
 from inventory.store import (
     CURRENT_SCHEMA_VERSION,
     InventoryNotFoundError,
@@ -81,16 +82,82 @@ def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
         ("$15.60", "15.60"),
         ("1,200.50", "1200.50"),
         ("99999999.99", "99999999.99"),
-        ("0.123456789", "0.123456789"),
         (".5", "0.5"),
         ("3.000", "3"),
-        (Decimal("8.125"), "8.125"),
+        (Decimal("8.25"), "8.25"),
     ],
 )
 def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, stored):
     store = InventoryStore(tmp_path / "inventory.db")
     record = store.set_sourcing_travel(_item(store).inventory_id, fuel_cost=typed)
     assert record.fuel_cost == Decimal(stored)
+
+
+@pytest.mark.parametrize("field", ["fuel_cost", "additional_expense"])
+def test_a_trip_is_paid_in_whole_cents_like_everything_else(tmp_path, field):
+    store = InventoryStore(tmp_path / "inventory.db")
+    item = _item(store)
+    for typed in ("7.125", "0.001", Decimal("7.123456789")):
+        with pytest.raises(SourcingTravelValidationError, match="at most two decimal places$"):
+            store.set_sourcing_travel(item.inventory_id, **{field: typed})
+    assert store.get_sourcing_travel(item.inventory_id) is None
+    # Miles are not money.
+    trip = store.set_sourcing_travel(item.inventory_id, round_trip_miles="12.123456789")
+    assert trip.round_trip_miles == Decimal("12.123456789")
+
+
+@pytest.fixture
+def old_trip(tmp_path):
+    """An item for USD 50 with a trip from an earlier version, which took fractions of a cent."""
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.set_sourcing_travel(_item(store).inventory_id, fuel_cost="7", additional_expense="0")
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE sourcing_travel SET fuel_cost_minor = 7125, fuel_cost_scale = 3, "
+            "additional_expense_minor = 5, additional_expense_scale = 3"
+        )
+    return store
+
+
+def _stored(store):
+    with store.reading() as connection:
+        return tuple(
+            connection.execute(
+                "SELECT fuel_cost_minor, fuel_cost_scale, additional_expense_minor, "
+                "additional_expense_scale FROM sourcing_travel"
+            ).fetchone()
+        )
+
+
+def test_every_sum_uses_the_same_whole_cents_of_an_older_trip(old_trip):
+    trip = old_trip.get_sourcing_travel("Q0001")
+    assert (trip.fuel_cost, trip.additional_expense) == (Decimal("7.13"), Decimal("0.01"))
+    assert trip.total_expense == trip.recorded_expense == Decimal("7.14")
+    assert old_trip.list_sourcing_travel() == [trip]
+    basis = old_trip.get("Q0001").cost_basis
+    assert (basis.travel, basis.recorded) == (Decimal("7.14"), Decimal("57.14"))
+    assert old_trip.list()[0].cost_basis == basis
+    # Looking at it rewrites nothing.
+    assert _stored(old_trip) == (7125, 3, 5, 3)
+
+
+def test_an_older_trip_can_be_saved_as_it_is_shown(old_trip):
+    """A field that was not touched must not stop the note from being saved."""
+    trip = old_trip.get_sourcing_travel("Q0001")
+    before = old_trip.get("Q0001").cost_basis
+    old_trip.set_sourcing_travel(
+        "Q0001",
+        fuel_cost=str(trip.fuel_cost),
+        additional_expense=str(trip.additional_expense),
+        note="Pickup",
+    )
+    assert _stored(old_trip) == (713, 2, 1, 2)
+    assert old_trip.get("Q0001").cost_basis == before
+    # The history still knows what was entered at first.
+    assert ItemHistory(old_trip).list("Q0001")[0].changes == {
+        "fuel": ("7.125", "7.13"),
+        "other expenses": ("0.005", "0.01"),
+    }
 
 
 def test_the_note_about_a_trip_is_checked_like_every_other_note(tmp_path):

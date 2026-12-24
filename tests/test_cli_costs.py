@@ -121,6 +121,17 @@ def test_a_trip_keeps_zero_and_unknown_apart(fan):
     assert fan.store.get("Q0001").cost_basis.recorded == Decimal("10.00")
 
 
+def test_a_note_can_be_added_to_a_trip_with_a_fraction_of_a_cent(fan):
+    """Earlier versions took one, and nobody can enter one any more."""
+    fan("inventory travel Q0001 --fuel 7 --other 0")
+    with fan.store.transaction() as connection:
+        connection.execute("UPDATE sourcing_travel SET fuel_cost_minor = 7125, fuel_cost_scale = 3")
+    assert "Fuel: USD 7.13\n" in fan("inventory travel Q0001")
+    assert fan("inventory travel Q0001 --note pickup").endswith(
+        "Fuel: USD 7.13\nOther expenses: USD 0.00\nNote: pickup\nCost so far: USD 17.13\n"
+    )
+
+
 def test_a_number_that_no_trip_can_have_is_refused_with_a_sentence(fan):
     for option in ("--fuel", "--other", "--miles", "--minutes"):
         refused = fan.refused(f"inventory travel Q0001 {option} {'9' * 20}")
@@ -147,6 +158,7 @@ def test_a_number_that_no_trip_can_have_is_refused_with_a_sentence(fan):
         ("expense void E000009", "expense E000009 was not found"),
         ("travel Q0001 --miles lots", "--miles must be a number such as 249.99"),
         ("travel Q0001 --fuel -4", "fuel expense must be a number of 0 or more"),
+        ("travel Q0001 --fuel 7.125", "fuel expense must have at most two decimal places"),
         ("travel Q0001 --clear --miles 4", "use --clear without other options"),
     ],
 )

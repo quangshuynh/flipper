@@ -71,8 +71,9 @@ What selling the item costs you, such as fees and the shipping label, belongs to
 ## Record actual sourcing travel
 
 If you drove to fetch the item, enter the trip under **Actual sourcing travel**: the miles, the
-minutes, the fuel, and other expenses such as tolls. Fuel and other expenses are costs of the item.
-Miles and minutes are only for you, because Flipper does not put a price on your time.
+minutes, the fuel, and other expenses such as tolls. Fuel and other expenses are costs of the item,
+in whole cents like every other amount. Miles and minutes are only for you, because Flipper does not
+put a price on your time.
 
 A trip whose fuel or other expense is blank has an unknown cost, so a sale stays provisional until
 both are entered. Enter 0 where there was none. An item without a recorded trip has no trip cost,
@@ -84,8 +85,9 @@ actual travel** removes the trip. It is not a mileage log for your taxes.
 
 !!! note "Different from earlier versions"
     Earlier versions counted a trip as complete when only one of the two amounts was known. A sale
-    with such a trip now goes back to provisional until you enter the other amount. No recorded
-    amount changes.
+    with such a trip now goes back to provisional until you enter the other amount. They also took
+    fractions of a cent, such as 7.125, which now count rounded to a cent everywhere, here as
+    USD 7.13. No recorded amount changes.
 
 ## From an exported feed
 

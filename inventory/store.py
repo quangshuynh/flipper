@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from uuid import uuid4
 
@@ -530,6 +530,19 @@ class SourcingTravelRecord:
     def recorded_expense(self) -> Decimal:
         """Sum recorded expense facts for accounting; absent components add nothing."""
         return (self.fuel_cost or Decimal(0)) + (self.additional_expense or Decimal(0))
+
+
+def _trip_cost(row: sqlite3.Row, name: str) -> Decimal | None:
+    """Return what one part of a trip cost, in whole cents like every other amount.
+
+    Earlier versions took fractions of a cent. Such an amount stays stored as it was entered, and
+    is rounded here, before anything is added up, so that no two sums differ.
+    """
+    minor = row[f"{name}_minor"]
+    if minor is None:
+        return None
+    exact = Decimal(minor).scaleb(-row[f"{name}_scale"])
+    return exact.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def parse_usd_cents(value: str | Decimal) -> int:
@@ -3378,7 +3391,10 @@ class InventoryStore:
         return self.get_research_snapshot(snapshot.snapshot_id)
 
     @staticmethod
-    def _travel_decimal(value: str | Decimal | None, name: str) -> tuple[int, int] | None:
+    def _travel_decimal(
+        value: str | Decimal | None, name: str, *, places: int = 2
+    ) -> tuple[int, int] | None:
+        """Read an amount of money, or with nine ``places`` a distance, as digits and scale."""
         if value is None or not str(value).strip():
             return None
         text = plain_number(value)
@@ -3391,8 +3407,9 @@ class InventoryStore:
             raise SourcingTravelValidationError(f"{name} must be at most {highest:,}")
         whole, _, decimals = text.partition(".")
         decimals = decimals.rstrip("0")
-        if len(decimals) > 9:
-            raise SourcingTravelValidationError(f"{name} must have at most nine decimal places")
+        if len(decimals) > places:
+            most = "two" if places == 2 else "nine"
+            raise SourcingTravelValidationError(f"{name} must have at most {most} decimal places")
         return int(whole + decimals or "0"), len(decimals)
 
     def set_sourcing_travel(
@@ -3407,7 +3424,7 @@ class InventoryStore:
     ) -> SourcingTravelRecord:
         """Create or replace the authoritative actual travel facts for a Q item."""
         item = self.get(inventory_id)
-        miles = self._travel_decimal(round_trip_miles, "round-trip miles")
+        miles = self._travel_decimal(round_trip_miles, "round-trip miles", places=9)
         fuel = self._travel_decimal(fuel_cost, "fuel expense")
         additional = self._travel_decimal(additional_expense, "additional travel expense")
         minutes = None
@@ -3529,16 +3546,13 @@ class InventoryStore:
 
     @staticmethod
     def _sourcing_travel_record(row: sqlite3.Row) -> SourcingTravelRecord:
-        def amount(prefix: str) -> Decimal | None:
-            minor = row[f"{prefix}_minor"]
-            return None if minor is None else Decimal(minor).scaleb(-row[f"{prefix}_scale"])
-
+        miles = row["round_trip_miles_minor"]
         return SourcingTravelRecord(
             row["inventory_internal_id"],
             row["inventory_id"],
-            amount("round_trip_miles"),
-            amount("fuel_cost"),
-            amount("additional_expense"),
+            None if miles is None else Decimal(miles).scaleb(-row["round_trip_miles_scale"]),
+            _trip_cost(row, "fuel_cost"),
+            _trip_cost(row, "additional_expense"),
             row["travel_minutes"],
             row["note"],
             row["updated_at"],
@@ -3590,12 +3604,7 @@ class InventoryStore:
             inbound_shipping_cents=row["inbound_shipping_cents"],
             expenses_cents=row["expenses_cents"] or 0,
             travel_expense=sum(
-                (
-                    Decimal(row[f"{name}_minor"]).scaleb(-row[f"{name}_scale"])
-                    for name in _TRAVEL_EXPENSES
-                    if row[f"{name}_minor"] is not None
-                ),
-                Decimal(0),
+                (_trip_cost(row, name) or Decimal(0) for name in _TRAVEL_EXPENSES), Decimal(0)
             ),
             unknown_travel=tuple(
                 label

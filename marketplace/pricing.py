@@ -14,7 +14,6 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
-from math import ceil
 from typing import TYPE_CHECKING
 
 from inventory.amounts import format_money, format_percent, parse_percent, parse_usd
@@ -218,11 +217,8 @@ def _same_place(profile: FeeProfile, platform: str) -> bool:
 
 
 def cost_in_cents(basis: CostBasis) -> int | None:
-    """Everything recorded about what an item cost, rounded up to a whole cent.
-
-    Mileage can add fractions of a cent. Rounded down, a break-even price could miss them.
-    """
-    return None if basis.recorded is None else ceil(basis.recorded * 100)
+    """Everything recorded about what an item cost, which is always a whole number of cents."""
+    return None if basis.recorded is None else int(basis.recorded * 100)
 
 
 def parse_pricing(fields: Mapping[str, str]) -> PricingInputs:
