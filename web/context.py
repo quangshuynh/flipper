@@ -228,8 +228,38 @@ templates.env.globals["shows_demo"] = _shows_demo
 # Requests and answers
 
 
+class Notices:
+    """What the next page says about the form that led to it.
+
+    It can name amounts, and an address ends up in logs and in the history of a browser. So the
+    address only has a token, and the words stay here, in memory only. After a restart they are
+    gone, and the page appears without them.
+    """
+
+    LIMIT = 500
+
+    def __init__(self) -> None:
+        self._said: OrderedDict[str, dict[str, str]] = OrderedDict()
+
+    def keep(self, words: Mapping[str, str]) -> str:
+        token = uuid4().hex
+        self._said[token] = dict(words)
+        while len(self._said) > self.LIMIT:
+            self._said.popitem(last=False)
+        return token
+
+    def read(self, token: str) -> Mapping[str, str]:
+        return self._said.get(token, {})
+
+
+notices = Notices()
+
+
 def render(request: Request, template: str, **context):
+    """Show a page. What the last form had to say is on it, unless the caller says something."""
     status_code = context.pop("status_code", 200)
+    said = notices.read(request.query_params.get("notice", ""))
+    context = {"message": "", "error_message": "", **said, **context}
     return templates.TemplateResponse(request, template, context, status_code=status_code)
 
 
@@ -255,8 +285,15 @@ async def post_fields(request: Request, *, strip: bool = True) -> dict[str, str]
 
 
 def redirect(path: str, **params: str) -> RedirectResponse:
-    """Answer a form with a page to look at, so that reloading never sends the form again."""
+    """Answer a form with a page to look at, so that reloading never sends the form again.
+
+    ``message``, ``error_message``, and others of that name are words for the page to show. They
+    are kept as :class:`Notices`. Everything else becomes part of the address.
+    """
     path, _, anchor = path.partition("#")
+    words = {name: params.pop(name) for name in list(params) if name.endswith("message")}
+    if any(words.values()):
+        params = {"notice": notices.keep(words), **params}
     target = f"{path}?{urlencode(params)}" if params else path
     return RedirectResponse(f"{target}#{anchor}" if anchor else target, status_code=303)
 

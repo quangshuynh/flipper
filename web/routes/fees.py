@@ -43,8 +43,6 @@ def _show(request: Request, **context) -> Response:
         **{
             "section": "settings",
             "title": "Selling fees",
-            "message": request.query_params.get("message", ""),
-            "error_message": request.query_params.get("error_message", ""),
             "profiles": profiles.list(),
             "published": profiles.unused_presets(),
             "platforms": tuple(CHANNELS.items()),

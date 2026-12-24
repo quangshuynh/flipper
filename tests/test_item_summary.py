@@ -20,6 +20,7 @@ from research.evidence import Comparables, parse_comparable
 from research.values import ItemValues
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
+from tests.page_forms import said
 from web.context import SubmittedForms, redirect
 from web.item_summary import item_figures
 from web.next_step import next_step
@@ -670,7 +671,7 @@ def test_a_submitted_form_leads_to_the_same_page_and_is_forgotten_in_time():
     assert forms.earlier(sent) is None
 
     answer = forms.remember(sent, redirect("/inventory/Q0001/costs#added", message="Saved."))
-    assert answer.headers["location"] == "/inventory/Q0001/costs?message=Saved.#added"
+    assert said(answer) == "Saved."
     again = forms.earlier(dict(reversed(sent.items())))
     assert (again.status_code, again.headers["location"]) == (303, answer.headers["location"])
     for changed in ({"amount": "25"}, {"note": "10"}, {"form_token": forms.new_token()}):

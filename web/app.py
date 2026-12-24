@@ -431,7 +431,6 @@ def deals_page(
         links=links,
         watching=[row for row in purchases if row.is_open],
         decided=[row for row in purchases if not row.is_open],
-        message=request.query_params.get("message", ""),
     )
 
 
@@ -462,7 +461,6 @@ def _listing_page(
     )
     if page["assumption_problem"]:
         status_code = 400
-    query = request.query_params
     return _render(
         request,
         "deal_detail.html",
@@ -474,9 +472,6 @@ def _listing_page(
         **evidence.choices(),
         **page,
         **{
-            "message": query.get("message", ""),
-            "error_message": query.get("error_message", ""),
-            "price_message": query.get("price_message", ""),
             "price": {},
             "price_problem": "",
             "edited": "",
@@ -778,9 +773,9 @@ def settings_page(request: Request):
 
 
 @app.get("/ebay/listings", response_class=HTMLResponse)
-def ebay_listings_page(request: Request, message: str = "", error_message: str = ""):
+def ebay_listings_page(request: Request):
     """Show the owner's active listings beside the inventory. Nothing else needs this call."""
-    return _ebay_listings_page(request, message=message, error_message=error_message)
+    return _ebay_listings_page(request)
 
 
 def _ebay_listings_page(
@@ -810,14 +805,9 @@ def _ebay_listings_page(
 
 
 @app.get("/ebay/orders", response_class=HTMLResponse)
-def ebay_orders_page(request: Request, message: str = "", error_message: str = ""):
+def ebay_orders_page(request: Request):
     """Show recent orders beside the books. Only the owner's click turns one into a sale."""
-    page = {
-        "section": "ebay",
-        "title": "Import sales from eBay",
-        "message": message,
-        "error_message": error_message,
-    }
+    page = {"section": "ebay", "title": "Import sales from eBay"}
     store = _store()
     try:
         reviewed = _live_order_review(store)

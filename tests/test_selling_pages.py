@@ -671,7 +671,7 @@ def test_recording_a_sale_with_every_cost(browser, store, item):
     )
     text = _text(_follow(browser, answer))
 
-    assert answer.headers["location"].startswith("/sales/S000001?message=")
+    assert answer.headers["location"].startswith("/sales/S000001?notice=")
     assert "Sale S000001 recorded." in text and "still listed" not in text
     assert "Every cost is confirmed, so this result is final." in text
     assert "Realized profit USD 22.50" in text

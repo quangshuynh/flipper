@@ -393,11 +393,15 @@ a pre-release backup.
 
 Render keeps Uvicorn's access log: method, path, query string, and status. Sign-in, sign-out, and
 every mutation are `POST` forms, so passwords, accounting values, and notes never appear in logs.
-The server header is suppressed. Flipper never logs secrets, cookies, CSRF data, or tokens.
+What Flipper answers to a form can name an amount. It is kept in memory, and the address of the next
+page only has a random `notice` value that stands for it. The server header is suppressed. Flipper
+never logs secrets, cookies, CSRF data, or tokens.
 
-Deal detail and comparison pages carry temporary research assumptions (tax, resale, fees, travel) in
-the query string, so those numbers appear in the access log. They are research inputs, not
-accounting records or credentials. Keep the Render log view private to your account.
+Some pages do carry what you typed in the query string, so it appears in the access log: the
+temporary assumptions of a live eBay listing and of a comparison (tax, resale, fees, travel), the
+price that you try out on the page of an item or a possible purchase, and what you search or filter
+for. These are questions that you ask, not accounting records or credentials. A serial number that
+you search for is never among them. Keep the Render log view private to your account.
 
 ## Phone access
 

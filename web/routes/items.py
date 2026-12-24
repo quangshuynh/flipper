@@ -177,8 +177,6 @@ def _list_page(
         attachment_counts=shelf.files,
         serial=serial,
         problems=problems or {},
-        message=request.query_params.get("message", ""),
-        error_message=request.query_params.get("error_message", ""),
     )
 
 
@@ -244,7 +242,7 @@ def _render_new_item(request: Request, values: dict[str, str], **context):
         values=values,
         kinds=[(spec.key, spec.label) for spec in CATEGORIES],
         conditions=CONDITIONS,
-        **{"message": "", "error_message": "", "prospect": None, "planned": "", **context},
+        **{"prospect": None, "planned": "", **context},
     )
 
 
@@ -319,8 +317,7 @@ def new_item_form(request: Request, like: str = "", prospect: str = "", after: s
             "category": details.category if details is not None else "",
             "like": model.inventory_id,
         }
-    message = request.query_params.get("message", "")
-    return _render_new_item(request, values, message=message, kept=kept)
+    return _render_new_item(request, values, kept=kept)
 
 
 @router.post("/inventory/new")

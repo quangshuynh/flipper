@@ -49,8 +49,7 @@ def find_item(store: InventoryStore, inventory_id: str) -> InventoryRecord:
 
 
 def item_page(request: Request, record: InventoryRecord, tab: str, template: str, **context):
-    """Render one tab of an item. Messages come from the address unless the caller has one."""
-    query = request.query_params
+    """Render one tab of an item."""
     return render(
         request,
         f"item/{template}.html",
@@ -60,11 +59,7 @@ def item_page(request: Request, record: InventoryRecord, tab: str, template: str
         tab=tab,
         tabs=TABS,
         in_stock=record.status in IN_STOCK,
-        **{
-            "message": query.get("message", ""),
-            "error_message": query.get("error_message", ""),
-            **context,
-        },
+        **context,
     )
 
 

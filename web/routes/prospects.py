@@ -93,7 +93,6 @@ def _top(prospect: ProspectRecord, **params: str) -> Response:
 
 
 def _page(request: Request, prospect: ProspectRecord, template: str, **context) -> Response:
-    query = request.query_params
     return render(
         request,
         f"prospect/{template}.html",
@@ -103,11 +102,7 @@ def _page(request: Request, prospect: ProspectRecord, template: str, **context) 
         page=_address(prospect),
         status_label=PROSPECT_STATUSES[prospect.status],
         can_change=prospect.status != BOUGHT,
-        **{
-            "message": query.get("message", ""),
-            "error_message": query.get("error_message", ""),
-            **context,
-        },
+        **context,
     )
 
 

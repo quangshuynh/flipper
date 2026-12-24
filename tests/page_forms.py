@@ -3,6 +3,15 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
+
+from web.context import notices
+
+
+def said(answer) -> str:
+    """What the page that a form leads to has to say. Its address does not tell."""
+    (token,) = parse_qs(urlsplit(answer.headers["location"]).query)["notice"]
+    return " ".join(notices.read(token).values())
 
 
 class _Forms(HTMLParser):

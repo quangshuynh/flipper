@@ -17,6 +17,7 @@ from research.evidence import Comparables
 from research.prospects import Prospects
 import web.app as web_app
 from web.app import app
+from tests.page_forms import said
 from tests.web_client import local_client
 from reports.csv_export import export_sales_csv
 
@@ -256,7 +257,7 @@ def test_explicit_ebay_sale_import_is_idempotent_and_starts_incomplete(monkeypat
     assert rejected.status_code == 403
     assert first.status_code == second.status_code == 303
     assert first.headers["location"].startswith("/sales/S000001")
-    assert "already+imported" in second.headers["location"]
+    assert "already imported" in said(second)
     assert len(store.list_sales()) == 1
     sale = store.list_sales()[0]
     assert sale.item_revenue == Decimal("75.00")
@@ -290,7 +291,7 @@ def test_ebay_order_failure_and_stale_selection_leave_authoritative_state_unchan
     )
 
     assert stale.status_code == 303
-    assert "Nothing+was+imported" in stale.headers["location"]
+    assert "Nothing was imported" in said(stale)
     assert store.get("Q0001").status == "listed"
     assert store.list_sales() == []
 
@@ -305,7 +306,7 @@ def test_ebay_order_failure_and_stale_selection_leave_authoritative_state_unchan
         follow_redirects=False,
     )
     assert failed.status_code == 303
-    assert "eBay+did+not+answer.+Nothing+was+changed." in failed.headers["location"]
+    assert said(failed) == "eBay did not answer. Nothing was changed."
     assert "secret" not in failed.headers["location"]
     assert store.get("Q0001").status == "listed"
     assert store.list_sales() == []
@@ -605,7 +606,7 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
         data={"category": "marketplace_tax", "action": "record", "amount": "3.98"},
         follow_redirects=False,
     )
-    assert "error_message=" in invalid_tax.headers["location"]
+    assert said(invalid_tax) == "Invalid accounting action."
     assert len(store.list_sale_costs(sale.sale_id)) == 2
 
     adjustments = client.post(
@@ -896,8 +897,8 @@ def test_web_sync_updates_local_state_idempotently_and_redirects(monkeypatch, tm
     assert first.status_code == second.status_code == 303
     assert store.get(item.inventory_id).status == "listed"
     assert store.get(item.inventory_id).marketplace_item_id == "item-1"
-    assert "Linked+1+item" in first.headers["location"]
-    assert "already+linked" in second.headers["location"]
+    assert "Linked 1 item" in said(first)
+    assert "already linked" in said(second)
 
 
 def test_web_import_allows_unknown_acquisition_and_is_idempotent(monkeypatch, tmp_path):
@@ -1376,9 +1377,8 @@ def test_comparable_add_edit_remove_prg_and_no_url_fetch(monkeypatch, tmp_path):
     }
     added = client.post("/deals/ebay/v1%7C123%7C0/comparables", data=fields, follow_redirects=False)
     assert added.status_code == 303
-    assert added.headers["location"].endswith(
-        "?price_message=Price+added.+It+is+kept+until+Flipper+restarts.#prices"
-    )
+    assert added.headers["location"].endswith("#prices")
+    assert said(added) == "Price added. It is kept until Flipper restarts."
     assert (
         "HttpOnly" in added.headers["set-cookie"]
         and "SameSite=strict" in added.headers["set-cookie"]

@@ -24,6 +24,7 @@ from ebay.seller_oauth import (
 from inventory.store import InventoryStore
 from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, parse_sale_facts
+from tests.page_forms import said
 from tests.test_item_pages import _add, _follow, _press, _text
 from tests.test_web import _ebay_order, _mock_live_listings, _mock_live_orders, _order_line
 from tests.web_client import local_client
@@ -169,7 +170,7 @@ def test_an_action_that_needs_ebay_says_that_nothing_changed(browser, store, mon
 
     assert answer.status_code == 303
     assert answer.headers["location"].startswith("/ebay/listings?")
-    assert "eBay+did+not+answer.+Nothing+was+changed." in answer.headers["location"]
+    assert said(answer) == "eBay did not answer. Nothing was changed."
     assert store.list() == []
 
 

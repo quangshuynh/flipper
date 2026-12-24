@@ -6,8 +6,8 @@
 {% block heading %}{{ snapshot.title }}{% endblock %}
 {% block actions %}<div class="page-actions">{% if research.url %}<a class="button secondary" href="{{ research.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}<a class="button secondary" href="/deals/history">Research history</a></div>{% endblock %}
 {% block content %}
-{% if request.query_params.error_message %}<p class="notice error" role="alert">{{ request.query_params.error_message }}</p>{% endif %}
-{% if request.query_params.message %}<p class="notice" role="status">{{ request.query_params.message }}</p>{% endif %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 
 <section class="panel" aria-labelledby="outcome-title"><h2 id="outcome-title">Decision vs. Outcome</h2>
 {% if outcome.state == 'not_linked' %}<p>No actual outcome is available, because this snapshot is not linked to an item. If you bought it, enter the number of the item. Nothing from this page is copied into your records.</p>

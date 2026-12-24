@@ -134,7 +134,6 @@ def _where_it_is(store: InventoryStore, sale: SaleRecord) -> str:
 
 def _sale_page(request: Request, store: InventoryStore, sale: SaleRecord, name: str, **context):
     item = store.get(sale.inventory_id)
-    query = request.query_params
     return render(
         request,
         f"sale/{name}.html",
@@ -143,11 +142,7 @@ def _sale_page(request: Request, store: InventoryStore, sale: SaleRecord, name: 
         sale=sale,
         item=item,
         stays=_stays(store, sale) if sale.is_open else "",
-        **{
-            "message": query.get("message", ""),
-            "error_message": query.get("error_message", ""),
-            **context,
-        },
+        **context,
     )
 
 

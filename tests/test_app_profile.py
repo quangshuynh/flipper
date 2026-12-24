@@ -19,6 +19,7 @@ from marketplace.fee_profiles import FeeProfiles, preset_facts
 from marketplace.fees import preset
 from research.prospects import Prospects
 
+from tests.page_forms import said
 from tests.web_client import local_client
 
 MARK = "These records are examples."
@@ -160,7 +161,7 @@ def test_the_ebay_pages_say_why_nothing_was_stored(browser, full_demo, monkeypat
     ):
         answer = browser.post(path, data=fields, follow_redirects=False)
         assert answer.status_code == 303, path
-        assert "error_message=This+is+a+demo+with+example+records" in answer.headers["location"]
+        assert said(answer).startswith("This is a demo with example records")
     refused = browser.post("/ebay/listings/import", data={"item_id": "7", "sku": "Q0007"})
     assert refused.status_code == 400  # the form comes back with what was typed
     assert "This is a demo with example records" in refused.text

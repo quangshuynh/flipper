@@ -627,7 +627,7 @@ def test_what_was_bought_cannot_be_changed_or_bought_again(browser, store):
     _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560")
 
     again = browser.get("/inventory/new?prospect=P0001")
-    assert again.headers["location"].startswith("/inventory/Q0001?message=")
+    assert again.headers["location"].startswith("/inventory/Q0001?notice=")
     assert "P0001 was already added as Q0001." in _text(_follow(browser, again))
     twice = _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560")
     assert twice.status_code == 400
@@ -699,7 +699,8 @@ def test_a_snapshot_keeps_the_saved_plan_and_follows_the_purchase(browser, store
     token = re.search(r'name="save_token" value="([0-9a-f]{32})"', browser.get(page).text)[1]
     first = _press(browser, f"{page}/snapshot", save_token=token, expected_resale="9999")
     second = _press(browser, f"{page}/snapshot", save_token=token)
-    assert first.headers["location"] == second.headers["location"]
+    addresses = {answer.headers["location"].partition("?")[0] for answer in (first, second)}
+    assert len(addresses) == 1
     (row,) = store.list_research_snapshots()
     assert row.opportunity_identity == "manual:P0001"
     payload = store.get_research_snapshot(row.snapshot_id).payload

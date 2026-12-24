@@ -24,7 +24,7 @@ from sales.recording import (
     parse_sale_facts,
     parse_selling_costs,
 )
-from tests.page_forms import folded_away, read_form
+from tests.page_forms import folded_away, read_form, said
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
@@ -931,7 +931,7 @@ def test_a_return_brings_the_item_back_and_can_be_canceled(browser, store):
     assert "Canceled returns R000001 2026-05-28, Did not fit the case" in page
     assert store.get(sale.inventory_id).status == "sold"
     twice = _press(browser, "/sales/S000001/returns/R000001/cancel")
-    assert "error_message=" in twice.headers["location"]
+    assert said(twice) == "R000001 is already canceled."
 
 
 def test_canceling_a_return_names_what_was_entered_since(browser, store):
@@ -1289,7 +1289,7 @@ def test_a_return_of_another_sale_cannot_be_canceled_from_here(browser, store):
     assert "R000001 belongs to another sale." in _text(_follow(browser, answer))
     assert store.get_sale("S000002").returned
     unknown = _press(browser, "/sales/S000001/returns/R000009/cancel")
-    assert "error_message=" in unknown.headers["location"]
+    assert said(unknown) == "Return R000009 was not found."
 
 
 def test_a_refused_void_keeps_the_reason(browser, store):
@@ -1329,7 +1329,7 @@ def test_a_sale_that_never_happened_can_be_voided_and_restored(browser, store):
     text = _text(_follow(browser, restored))
     assert "S000001 restored. It counts again." in text
     assert "Realized profit USD 37.23" in text
-    assert "error_message=" in _press(browser, "/sales/S000001/restore").headers["location"]
+    assert said(_press(browser, "/sales/S000001/restore")) == "S000001 is not voided."
 
 
 def test_a_sale_that_does_not_exist_is_not_found(browser, store):

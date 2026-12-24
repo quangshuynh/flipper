@@ -18,7 +18,7 @@ from research.evidence import Comparables, parse_comparable
 from research.prospects import Prospects
 from research.values import ItemValues
 from sales.recording import ManualSales, parse_sale_facts
-from tests.page_forms import folded_away, read_form
+from tests.page_forms import folded_away, read_form, said
 from tests.web_client import local_client
 from web.app import app
 from web.context import unbroken
@@ -79,7 +79,7 @@ def test_a_title_is_enough_to_add_an_item_and_nothing_else_is_made_up(browser, s
     answer = browser.post("/inventory/new", data={"title": "360mm AIO cooler"})
 
     assert "Only a title is required." in page.text
-    assert answer.headers["location"].startswith("/inventory/Q0001/details?message=")
+    assert answer.headers["location"].startswith("/inventory/Q0001/details?notice=")
     assert (
         "Q0001 added. Still unknown: purchase price, purchase tax, shipping to you, purchase date."
         in _text(_follow(browser, answer))
@@ -144,7 +144,7 @@ def test_what_is_entered_after_going_back_is_recorded_too(browser, store):
     }
     for amount, number in (("10", "E000001"), ("25", "E000002"), ("25", "E000002")):
         added = browser.post("/inventory/Q0001/expenses", data=repair | {"amount": amount})
-        assert f"added+as+{number}." in added.headers["location"]
+        assert said(added).endswith(f" added as {number}.")
     assert sorted(cost.amount_cents for cost in CostLedger(store).list_expenses()) == [1000, 2500]
 
 
@@ -290,7 +290,8 @@ def test_the_other_button_does_not_add_the_same_thing_again(browser, store):
         added = _press(browser, "/inventory/new", **fields)
         assert added.headers["location"].startswith("/inventory/Q0001/details?")
         again = _press(browser, "/inventory/new", **fields, next="yes")
-        assert again.headers["location"].startswith("/inventory/new?after=Q0001&")
+        assert again.headers["location"].startswith("/inventory/new?notice=")
+        assert again.headers["location"].endswith("&after=Q0001")
     assert len(store.list()) == 1
 
 
@@ -832,7 +833,7 @@ def test_a_returned_unit_is_found_by_its_serial_number(browser, store):
     ItemDetailsRepository(store).add_serial("Q0002", SERIAL)
 
     found = browser.post("/inventory/find-serial", data={"serial_number": SERIAL.lower()})
-    assert found.headers["location"].startswith("/inventory/Q0002/details?message=")
+    assert found.headers["location"].startswith("/inventory/Q0002/details?notice=")
     assert SERIAL.lower() not in found.headers["location"].lower()
     ItemDetailsRepository(store).add_serial("Q0001", SERIAL)
     both = _follow(browser, browser.post("/inventory/find-serial", data={"serial_number": SERIAL}))
@@ -865,7 +866,7 @@ def test_costs_add_up_on_the_receipt_and_say_what_is_missing(browser, store):
     }
     for _ in range(2):
         added = browser.post("/inventory/Q0001/expenses", data=repair)
-        assert "added+as+E000001" in added.headers["location"]
+        assert said(added).endswith(" added as E000001.")
     browser.post(
         "/inventory/Q0001/expenses",
         data={"category": "seller_refund", "amount": "20", "incurred_on": "2026-12-04"},
@@ -983,7 +984,7 @@ def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, path, fiel
     )
     answer = _press(browser, f"/inventory/Q0001/{path}", **fields)
     assert answer.status_code == 303
-    assert "message=" in answer.headers["location"]
+    assert said(answer)
     assert answer.headers["location"].endswith("#content")
 
 

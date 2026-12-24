@@ -172,7 +172,7 @@ def _page(request: Request, *, status_code: int = 200, **context):
         # Nobody has a backup elsewhere that belongs into a demo.
         restore=_restore_command(newest, database) if newest or not of_demo else "",
         status_code=status_code,
-        **{"message": request.query_params.get("message", ""), **context},
+        **context,
     )
 
 
