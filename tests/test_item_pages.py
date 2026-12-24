@@ -382,6 +382,34 @@ def test_a_correction_follows_the_same_rules_as_a_new_item(browser, store, name,
     assert store.get("Q0001") == before
 
 
+def test_a_number_of_another_item_is_named_and_the_form_keeps_what_was_typed(browser, store):
+    _add(store, "RTX 4080")
+    _add(store, "RTX 4070")
+    link = {"marketplace": "eBay", "marketplace_item_id": "123456789012"}
+    store.update("Q0001", **link, marketplace_sku="SKU-1")
+    typed = {"title": "RTX 4070 Super", "notes": "boxed", "marketplace": "ebay"}
+
+    same_sku = _press(browser, "/inventory/Q0002/edit", **typed, marketplace_sku="SKU-1")
+    same_listing = _press(
+        browser, "/inventory/Q0002/edit", **typed, marketplace_item_id="123456789012"
+    )
+
+    assert (same_sku.status_code, same_listing.status_code) == (400, 400)
+    assert "The SKU SKU-1 already belongs to Q0001." in _text(same_sku)
+    assert "The listing ID 123456789012 already belongs to Q0001." in _text(same_listing)
+    for page, number in ((same_sku, "SKU-1"), (same_listing, "123456789012")):
+        assert 'value="RTX 4070 Super"' in page.text
+        assert f'value="{number}"' in page.text
+    assert (store.get("Q0002").title, store.get("Q0002").marketplace) == ("RTX 4070", None)
+
+    # An undo can meet one, too.
+    store.update("Q0001", marketplace_sku=None)
+    event = ItemHistory(store).list("Q0001")[0]
+    store.update("Q0002", marketplace="eBay", marketplace_sku="SKU-1")
+    page = _follow(browser, _press(browser, f"/inventory/Q0001/history/{event.event_id}/undo"))
+    assert "The SKU SKU-1 already belongs to Q0002." in _text(page)
+
+
 def test_a_long_text_from_an_older_record_does_not_block_a_correction(browser, store):
     _add(store, "RTX 4080")
     long = "first line\n" + "x" * 6000

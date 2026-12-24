@@ -350,6 +350,16 @@ def test_a_step_that_makes_no_sense_changes_nothing(cpu, command, message):
     assert cpu.refused(f"inventory {command}").startswith(message)
 
 
+def test_a_number_of_another_item_is_refused_by_name(flipper):
+    flipper("inventory add --title First")
+    flipper("inventory add --title Second")
+    flipper("inventory update Q0001 --marketplace eBay --marketplace-sku SKU-1")
+
+    refusal = flipper.refused("inventory update Q0002 --marketplace ebay --marketplace-sku SKU-1")
+
+    assert refusal == "the SKU SKU-1 already belongs to Q0001"
+
+
 # History
 
 

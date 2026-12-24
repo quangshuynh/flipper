@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from ebay.listing_reconciliation import ListingReconciliationState, reconcile_active_listings
+from ebay.listing_workflow import import_listing, sync_listings
 from ebay.listings import EbayActiveListing
 from ebay.orders import Money
 from inventory.events import ItemHistory
@@ -124,6 +125,41 @@ def test_sync_is_explicit_atomic_and_idempotent(tmp_path):
     )
     assert first.status == second.status == "listed"
     assert changed is True and changed_again is False
+
+
+def test_a_listing_is_not_linked_with_a_number_of_another_item(tmp_path):
+    store = InventoryStore(tmp_path / "i.db")
+    add(store)
+    add(store, marketplace="ebay", marketplace_sku="Q0001")  # typed on the wrong item
+    [result] = reconcile_active_listings([listing()], store.list())
+    assert result.state is ListingReconciliationState.MATCHED
+    before = store.list()
+
+    with pytest.raises(InventoryValidationError, match="the SKU Q0001 already belongs to Q0002"):
+        sync_listings(store, [result])
+
+    assert store.list() == before
+
+
+def test_a_listing_is_not_adopted_with_a_number_of_another_item(tmp_path):
+    store = InventoryStore(tmp_path / "i.db")
+    add(store, marketplace="ebay", marketplace_sku="Q0005")  # typed on the wrong item
+    results = reconcile_active_listings([listing("Q0005")], store.list())
+    assert results[0].state is ListingReconciliationState.MISSING_LOCAL
+
+    with pytest.raises(InventoryValidationError, match="the SKU Q0005 already belongs to Q0001"):
+        import_listing(
+            store,
+            results,
+            item_id="123",
+            sku="Q0005",
+            source=None,
+            acquired_at=None,
+            acquisition_cost=None,
+        )
+
+    assert [record.inventory_id for record in store.list()] == ["Q0001"]
+    assert add(store).inventory_id == "Q0002"
 
 
 def test_adopt_high_q_advances_allocator_and_reimport_conflicts(tmp_path):

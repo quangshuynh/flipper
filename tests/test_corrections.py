@@ -67,6 +67,23 @@ def test_an_undo_can_make_a_fact_unknown_again(store, corrections):
     assert (record.source, record.acquired_at, record.acquisition_cost_cents) == (None, None, None)
 
 
+def test_an_undo_does_not_take_a_number_from_the_item_that_has_it_now(store, corrections):
+    add_item(store, NewItem(title="Another one"))
+    store.update("Q0001", marketplace="eBay", marketplace_sku="SKU-1")
+    store.update("Q0001", marketplace_sku=None)
+    edit = newest(store)
+    store.update("Q0002", marketplace="eBay", marketplace_sku="SKU-1")
+
+    with pytest.raises(InventoryValidationError, match="the SKU SKU-1 already belongs to Q0002"):
+        corrections.undo("Q0001", edit.event_id)
+
+    assert store.get("Q0001").marketplace_sku is None
+    assert newest(store) == edit
+    store.update("Q0002", marketplace_sku="SKU-2")
+    corrections.undo("Q0001", edit.event_id)
+    assert store.get("Q0001").marketplace_sku == "SKU-1"
+
+
 def test_an_edit_of_the_purchase_costs_is_undone_with_what_the_price_covers(store, corrections):
     ledger = CostLedger(store)
     ledger.set_purchase_costs("Q0001", PurchaseCosts(17000, True, tax_cents=1500))

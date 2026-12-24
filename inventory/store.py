@@ -222,6 +222,34 @@ class InventoryRecord:
         )
 
 
+def _require_unused_numbers(
+    connection: sqlite3.Connection, values: Mapping[str, object], *, internal_id: int | None = None
+) -> None:
+    """Refuse a SKU or an eBay listing ID that belongs to another item than ``internal_id``.
+
+    The unique indexes refuse the same ones. They cannot say which item it is, though, and an error
+    of the database reads as if the records were damaged.
+    """
+    for name, column, only_on in (
+        ("SKU", "marketplace_sku", ""),
+        ("listing ID", "marketplace_item_id", "AND marketplace = 'ebay' COLLATE NOCASE"),
+    ):
+        other = connection.execute(
+            f"SELECT inventory_id FROM inventory_items WHERE {column} = :number "
+            f"AND marketplace = :marketplace COLLATE NOCASE {only_on} "
+            "AND internal_id IS NOT :internal_id",
+            {
+                "number": values[column],
+                "marketplace": values["marketplace"],
+                "internal_id": internal_id,
+            },
+        ).fetchone()
+        if other is not None:
+            raise InventoryValidationError(
+                f"the {name} {values[column]} already belongs to {other['inventory_id']}"
+            )
+
+
 def _require_bought_first(
     connection: sqlite3.Connection, item: sqlite3.Row, acquired_at: str | None
 ) -> None:
@@ -1387,6 +1415,7 @@ class InventoryStore:
                     )
                 connection.rollback()
                 return self.get(inventory_id), False
+            _require_unused_numbers(connection, values)
             adopted_at = self._utc_now()
             cursor = connection.execute(
                 """INSERT INTO inventory_items (
@@ -1440,6 +1469,12 @@ class InventoryStore:
                 or (row["marketplace_sku"] and row["marketplace_sku"] != marketplace_sku)
             ):
                 raise InventoryValidationError("active eBay listing conflicts with durable linkage")
+            link = {
+                "marketplace": "ebay",
+                "marketplace_item_id": marketplace_item_id,
+                "marketplace_sku": marketplace_sku,
+            }
+            _require_unused_numbers(connection, link, internal_id=row["internal_id"])
             changed = not (
                 row["marketplace"] == "ebay"
                 and row["marketplace_item_id"] == marketplace_item_id
@@ -1458,18 +1493,7 @@ class InventoryStore:
                     at=self._utc_now(),
                     kind="marketplace_linked",
                     summary=f"Linked to active eBay listing {marketplace_item_id}",
-                    changes=changed_fields(
-                        {
-                            "marketplace": row["marketplace"],
-                            "marketplace_item_id": row["marketplace_item_id"],
-                            "marketplace_sku": row["marketplace_sku"],
-                        },
-                        {
-                            "marketplace": "ebay",
-                            "marketplace_item_id": marketplace_item_id,
-                            "marketplace_sku": marketplace_sku,
-                        },
-                    ),
+                    changes=changed_fields({name: row[name] for name in link}, link),
                 )
             if row["status"] == "acquired":
                 self.transition_row(connection, row, "listed")
@@ -1486,6 +1510,7 @@ class InventoryStore:
         connection: sqlite3.Connection, values: dict[str, object]
     ) -> tuple[str, int]:
         """Allocate and insert one Q-number inside the caller's transaction."""
+        _require_unused_numbers(connection, values)
         next_value = connection.execute(
             "SELECT last_value + 1 FROM inventory_id_sequence WHERE singleton = 1"
         ).fetchone()[0]
@@ -1662,6 +1687,7 @@ class InventoryStore:
         )
         if checked["acquired_at"] != row["acquired_at"]:
             _require_bought_first(connection, row, checked["acquired_at"])
+        _require_unused_numbers(connection, checked, internal_id=row["internal_id"])
         connection.execute(
             """UPDATE inventory_items SET
                 title = ?, source = ?, acquired_at = ?, acquisition_cost_cents = ?,

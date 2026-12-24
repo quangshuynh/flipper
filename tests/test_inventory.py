@@ -336,8 +336,15 @@ def test_marketplace_sku_is_unique_with_case_insensitive_marketplace(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     store.add(**values(marketplace="eBay", marketplace_sku="Q0001"))
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(InventoryValidationError, match="the SKU Q0001 already belongs to Q0001"):
         store.add(**values(title="Duplicate", marketplace="EBAY", marketplace_sku="Q0001"))
+    # The database itself refuses it as well, whatever writes to it.
+    with sqlite3.connect(store.path) as connection, pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            """INSERT INTO inventory_items (
+                inventory_id, title, quantity, status, marketplace, marketplace_sku
+            ) VALUES ('Q0009', 'Duplicate', 1, 'acquired', 'EBAY', 'Q0001')"""
+        )
 
     assert (
         store.add(
@@ -345,6 +352,31 @@ def test_marketplace_sku_is_unique_with_case_insensitive_marketplace(tmp_path):
         ).inventory_id
         == "Q0002"
     )
+
+
+@pytest.mark.parametrize(
+    ("taken", "refusal"),
+    [
+        ({"marketplace_sku": "SKU-1"}, "the SKU SKU-1 already belongs to Q0001"),
+        ({"marketplace_item_id": "123"}, "the listing ID 123 already belongs to Q0001"),
+    ],
+)
+def test_a_number_of_another_item_is_refused_by_name_and_changes_nothing(tmp_path, taken, refusal):
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.add(**values(marketplace="eBay", marketplace_item_id="123", marketplace_sku="SKU-1"))
+    second = store.add(**values(title="Second"))
+
+    with pytest.raises(InventoryValidationError) as refused:
+        store.update("Q0002", title="Changed", marketplace="ebay", **taken)
+
+    assert str(refused.value) == refusal
+    assert store.get("Q0002") == second
+    with pytest.raises(InventoryValidationError, match=refusal):
+        store.add(**values(title="Third", marketplace="EBAY", **taken))
+    assert store.add(**values(title="Third")).inventory_id == "Q0003"
+    # The item that has the number stays editable, and other places have numbers of their own.
+    assert store.update("Q0001", title="Changed", marketplace="EBAY").title == "Changed"
+    assert store.update("Q0002", marketplace="Mercari", **taken).marketplace == "Mercari"
 
 
 def test_v2_migration_rejects_duplicates_without_modifying_data(tmp_path):
