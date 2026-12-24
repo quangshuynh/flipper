@@ -357,6 +357,16 @@ def test_links_are_printed_for_the_title_or_for_other_words(item):
     assert "_nkw=3070%20FE&" in item('comparables links P0001 --query "3070 FE"')
 
 
+def test_links_search_for_the_model_once_it_is_recorded(item):
+    item(
+        'inventory describe Q0001 --set category=gpu brand=NVIDIA model="GeForce RTX 3070" '
+        "memory_gb=8"
+    )
+    assert "?_nkw=NVIDIA%20GeForce%20RTX%203070%208GB&" in item("comparables links Q0001")
+    # What somebody else sells has no recorded model, so its title has to do.
+    assert "?_nkw=RTX%203070&" in item("comparables links P0001")
+
+
 @pytest.mark.parametrize(
     ("command", "message"),
     [

@@ -454,6 +454,15 @@ def test_show_adds_what_is_known_below_the_lines_it_always_had(cpu):
     )
 
 
+def test_show_names_the_days_that_were_entered_and_no_time_of_day(cpu):
+    """Flipper stores a day as its noon, which is no time that anybody named."""
+    cpu("listings add Q0001 --marketplace ebay --asking-price 120 --date 2026-12-03")
+    cpu("sales record Q0001 --marketplace ebay --price 120 --buyer-shipping 0 --date 2026-12-10")
+    shown = cpu("inventory show Q0001")
+    assert "  Listed on: 2026-12-03\n  Sold on: 2026-12-10\n" in shown
+    assert "12:00" not in shown
+
+
 def test_show_names_costs_that_are_recorded_while_the_price_is_unknown(flipper):
     flipper('inventory add --title "Mystery box"')
     assert "Costs\n" not in flipper("inventory show Q0001")

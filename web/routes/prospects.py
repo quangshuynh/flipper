@@ -28,6 +28,7 @@ from research.buying_plan import (
     parse_buying,
 )
 from research.evidence import ComparableRecord, Comparables
+from research.links import search_name
 from research.prospects import (
     BOUGHT,
     PASSED,
@@ -117,7 +118,7 @@ def _subject(prospect: ProspectRecord) -> evidence.Subject:
     return evidence.Subject(
         number=prospect.prospect_id,
         page=_address(prospect),
-        name=evidence.search_name(prospect.title, None),
+        name=search_name(prospect.title, None),
         condition=prospect.fields["condition"],
         currency=prospect.fields["currency"],
     )

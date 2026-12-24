@@ -34,6 +34,7 @@ from cli.common import (
     dollars,
     exact_number,
     item_cost,
+    moment,
     percent,
     print_wrapped,
     typed,
@@ -587,7 +588,11 @@ def build_parser() -> argparse.ArgumentParser:
     attach = inventory_commands.add_parser("attach", help="import a local attachment")
     attach.add_argument("inventory_id")
     attach.add_argument("source")
-    attach.add_argument("--category", choices=ATTACHMENT_CATEGORIES, default="other")
+    attach.add_argument(
+        "--category",
+        choices=ATTACHMENT_CATEGORIES,
+        help="what it is (default: product_photo for a picture, other for a PDF)",
+    )
     attachments = inventory_commands.add_parser(
         "attachments", help="list attachments for one inventory item"
     )
@@ -952,7 +957,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
                 print(
                     f"{attachment.attachment_id} | {attachment.category} | "
                     f"{attachment.original_filename} | {attachment.media_type} | "
-                    f"{attachment.byte_size} bytes | {attachment.created_at}"
+                    f"{attachment.byte_size} bytes | {moment(attachment.created_at)}"
                 )
             return 0
 
@@ -1004,8 +1009,8 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         print(f"  Purchase price: {dollars(record.acquisition_cost)}")
         print(f"  Quantity: {record.quantity}")
         print(f"  Status: {record.status}")
-        print(f"  Listed at (UTC): {record.listed_at or 'none'}")
-        print(f"  Sold at (UTC): {record.sold_at or 'none'}")
+        print(f"  Listed on: {(record.listed_at or 'none')[:10]}")
+        print(f"  Sold on: {(record.sold_at or 'none')[:10]}")
         print(f"  Notes: {record.notes or 'none'}")
         print("Marketplace linkage")
         print(f"  Marketplace: {record.marketplace or 'none'}")

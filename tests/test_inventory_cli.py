@@ -203,9 +203,8 @@ def test_status_command_applies_lifecycle_and_show_displays_timestamps(tmp_path,
     assert "Inventory item Q0001: listed" in capsys.readouterr().out
     assert command(database, "show", "Q0001") == 0
     output = capsys.readouterr().out
-    assert "Listed at (UTC):" in output
-    assert "Listed at (UTC): none" not in output
-    assert "Sold at (UTC): none" in output
+    listed_on = InventoryStore(database).get("Q0001").listed_at[:10]
+    assert f"  Listed on: {listed_on}\n  Sold on: none\n" in output
 
 
 def test_update_cli_does_not_offer_status_bypass(tmp_path):
@@ -234,7 +233,7 @@ def test_attachment_cli_add_list_and_remove(tmp_path, capsys):
     )
     capsys.readouterr()
 
-    assert command(database, "attach", "Q0001", str(photo), "--category", "product_photo") == 0
+    assert command(database, "attach", "Q0001", str(photo)) == 0
     output = capsys.readouterr().out
     attachment_id = output.splitlines()[0].split()[1]
     assert "product_photo | photo.jpg | image/jpeg" in output

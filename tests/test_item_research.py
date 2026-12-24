@@ -11,12 +11,12 @@ from inventory.store import InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.pricing import ItemPricing, parse_pricing
 from research.evidence import Comparables, parse_comparable
+from research.links import search_name
 from research.values import ItemValues
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from tests.test_item_pages import _add, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
-from web.evidence import search_name
 
 TODAY = date.today()
 RESEARCH = "/inventory/Q0001/research"

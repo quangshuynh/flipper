@@ -123,10 +123,11 @@ python main.py inventory remove-attachment Q0001 ATTACHMENT_ID
 ```
 
 Flipper takes JPEG, PNG, WebP, and PDF files of up to 25 MiB, and checks that a file is what its
-name says. The categories are `product_photo`, `receipt`, `supporting_document`, and `other`. The
-first photo leads the overview, and all of them are shown beside the [photo
-checklist](listing-prep.md#flaws-and-photos) of the listing text. A photographed receipt is not
-among them, so give it its category. The web pages show files but do not take or delete them.
+name says. The categories are `product_photo`, `receipt`, `supporting_document`, and `other`. A
+picture is a photo of the item unless you name another category. The first photo leads the overview,
+and all of them are shown beside the [photo checklist](listing-prep.md#flaws-and-photos) of the
+listing text. A photographed receipt does not belong there, so give it its category. The web pages
+show files but do not take or delete them.
 
 The files are stored in the `attachments` folder beside the database, under names that Flipper
 chooses. A [backup](../operations/backup-boundary.md) holds both together. Do not copy one without

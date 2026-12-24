@@ -69,15 +69,18 @@ class AttachmentService:
         return media_type, size
 
     def add(
-        self, inventory_id: str, source: str | Path, *, category: str = "other"
+        self, inventory_id: str, source: str | Path, *, category: str | None = None
     ) -> AttachmentRecord:
-        if category not in ATTACHMENT_CATEGORIES:
+        """Copy a file and note it. Without a category, a picture is a photo of the item."""
+        if category is not None and category not in ATTACHMENT_CATEGORIES:
             raise AttachmentValidationError(
                 f"category must be one of: {', '.join(ATTACHMENT_CATEGORIES)}"
             )
         self.store.get(inventory_id)
         source_path = Path(source)
         media_type, byte_size = self._validate_source(source_path)
+        if category is None:
+            category = "product_photo" if media_type.startswith("image/") else "other"
         attachment_id = str(uuid.uuid4())
         stored_filename = f"{attachment_id}{source_path.suffix.lower()}"
         final_path = self._owned_path(stored_filename)

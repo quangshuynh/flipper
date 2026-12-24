@@ -17,6 +17,7 @@ from marketplace.pricing import ItemPricing
 from reports.portfolio import STALE_VALUE_DAYS
 from research.comparable_import import template_csv
 from research.evidence import Comparables
+from research.links import search_name
 from research.values import FROM_COMPARABLES, ItemValues, ValueRecord, current_of
 from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
@@ -32,7 +33,7 @@ def _subject(store: InventoryStore, record: InventoryRecord) -> evidence.Subject
     return evidence.Subject(
         number=record.inventory_id,
         page=f"/inventory/{record.inventory_id}/research",
-        name=evidence.search_name(record.title, details),
+        name=search_name(record.title, details),
         condition=None if details is None else details.condition,
     )
 

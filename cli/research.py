@@ -46,7 +46,7 @@ from research.evidence import (
     comparable_fields,
     parse_comparable,
 )
-from research.links import search_links
+from research.links import search_links, search_name
 from research.prospects import (
     BOUGHT,
     PASSED,
@@ -527,9 +527,11 @@ def _print_estimate(estimate: MarketEstimate, currency: str) -> None:
 
 def _print_links(store: InventoryStore, args: argparse.Namespace) -> None:
     query = args.query
-    if query is None:
-        owner = args.owner
-        query = (Prospects(store) if _is_prospect(owner) else store).get(owner).title
+    if query is None and _is_prospect(args.owner):
+        query = search_name(Prospects(store).get(args.owner).title, None)
+    elif query is None:
+        item = store.get(args.owner)
+        query = search_name(item.title, ItemDetailsRepository(store).get(item.inventory_id))
     try:
         links = search_links(query)
     except ValueError as exc:

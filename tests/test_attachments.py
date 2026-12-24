@@ -48,6 +48,28 @@ def test_add_preserves_bytes_and_uses_durable_controlled_identity(tmp_path):
     assert str(tmp_path.resolve()) not in attachment.stored_filename
 
 
+@pytest.mark.parametrize(
+    ("name", "contents", "category", "stored"),
+    [
+        ("photo.jpg", JPEG, None, "product_photo"),
+        ("invoice.pdf", b"%PDF-1.7 synthetic", None, "other"),
+        ("photo.jpg", JPEG, "other", "other"),
+        ("photo.jpg", JPEG, "receipt", "receipt"),
+    ],
+    ids=["a picture", "a document", "a picture named other", "a photographed receipt"],
+)
+def test_a_picture_is_a_photo_of_the_item_unless_it_is_named_otherwise(
+    tmp_path, name, contents, category, stored
+):
+    store = InventoryStore(tmp_path / "inventory.db")
+    record = item(store)
+    service = AttachmentService(store)
+    given = {} if category is None else {"category": category}
+    added = service.add(record.inventory_id, source(tmp_path, name, contents), **given)
+    assert added.category == stored
+    assert service.list(record.inventory_id) == [added]
+
+
 def test_same_original_filename_can_be_attached_more_than_once(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     record = item(store)
@@ -176,7 +198,8 @@ def test_an_entry_can_be_removed_when_its_file_is_already_gone(tmp_path):
     assert service.remove(record.inventory_id, attachment.attachment_id) == attachment
 
     assert store.list_attachments(record.inventory_id) == []
-    assert ItemHistory(store).list(record.inventory_id)[0].summary == "Removed other photo.jpg"
+    latest = ItemHistory(store).list(record.inventory_id)[0]
+    assert latest.summary == "Removed product photo photo.jpg"
     # Only an entry that exists can be removed.
     with pytest.raises(AttachmentNotFoundError):
         service.remove(record.inventory_id, attachment.attachment_id)

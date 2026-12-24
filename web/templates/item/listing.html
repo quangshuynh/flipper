@@ -54,7 +54,7 @@
 <section class="panel" id="photos" aria-labelledby="photos-heading"><h2 id="photos-heading">Photos to take</h2>
 <ul class="checklist">{% for idea in photo_ideas %}<li>{{ idea }}</li>{% endfor %}</ul>
 {% if photos %}<h3>Stored with this item</h3><div class="photos">{% for photo in photos %}<a href="{{ page }}/attachments/{{ photo.attachment_id }}"><img src="{{ page }}/attachments/{{ photo.attachment_id }}" alt="{{ photo.original_filename }}" width="160" height="120" loading="lazy"></a>{% endfor %}</div>{% endif %}
-<details><summary>Keep photos with this item</summary><p>Run this on the computer that runs Flipper:</p><p><code>python main.py inventory attach {{ record.inventory_id }} PATH --category product_photo</code></p></details>
+<details><summary>Keep photos with this item</summary><p>Run this on the computer that runs Flipper:</p><p><code>python main.py inventory attach {{ record.inventory_id }} PATH</code></p></details>
 </section>
 </div>
 </div>
