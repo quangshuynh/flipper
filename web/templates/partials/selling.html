@@ -17,7 +17,7 @@
 <div><dt>Shipping you pay</dt><dd>{{ less(sale.seller_shipping_cents) }}</dd></div>
 {% if sale.other_costs_cents != 0 %}<div><dt>Other selling costs</dt><dd>{{ less(sale.other_costs_cents) }}</dd></div>{% endif %}
 <div class="receipt-sum"><dt>You receive</dt><dd>{{ v.cents(sale.net_cents) }}</dd></div>
-<div><dt>{{ 'It cost you, so far known' if unknown_costs and cost_cents is not none else 'It cost you' }}</dt><dd>{{ less(cost_cents) }}</dd></div>
+<div><dt>{% if cost_cents is not none and cost_cents < 0 %}You got back more than it cost{% elif unknown_costs and cost_cents is not none %}It cost you, so far known{% else %}It cost you{% endif %}</dt><dd>{{ less(cost_cents) }}</dd></div>
 {% set is_loss = outcome.profit_cents is not none and outcome.profit_cents < 0 %}
 <div class="receipt-total"><dt>{{ 'Loss' if is_loss else 'Profit' }}{% if unknown_costs and outcome.profit_cents %}, at {{ 'least' if is_loss else 'most' }}{% endif %}</dt><dd>{% if outcome.profit_cents is none %}{{ v.unknown() }}{% else %}{{ outcome.profit_cents|abs|cents }}{% endif %}</dd></div>
 </dl>

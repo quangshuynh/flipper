@@ -451,6 +451,18 @@ def test_a_repair_moves_the_break_even_price(browser, store):
     assert _ladder(browser.get(PRICING))["Break even"][0] == "USD 110.00"
 
 
+def test_an_item_that_brought_money_in_did_not_cost_that_much(browser, store):
+    """A rebate can be larger than the price. The amount then stands on the side of the profit."""
+    _add(store, paid="50")
+    CostLedger(store).add_expense("Q0001", category="rebate", amount="60", incurred_on=TODAY)
+    _plan(store, asking_price="30")
+    receipt = _receipt(browser.get(PRICING))
+    assert (
+        "You receive USD 17.00 You got back more than it cost USD 10.00 Profit USD 27.00" in receipt
+    )
+    assert "It cost you" not in receipt
+
+
 def test_fees_that_take_everything_have_no_break_even_price(store):
     _add(store, paid="80")
     plan = _plan(store, fee_rate_percent="100", asking_price="150", target_profit="10")
