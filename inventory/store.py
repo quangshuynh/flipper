@@ -454,6 +454,14 @@ class SaleCostRecord:
         return Decimal(self.amount_minor).scaleb(-self.amount_scale)
 
 
+def _charged_and_back(costs: Iterable[SaleCostRecord]) -> tuple[Decimal, Decimal]:
+    """What a kind of cost took away from a sale, and how much of it came back."""
+    sums = {"reduce": Decimal(0), "increase": Decimal(0)}
+    for cost in costs:
+        sums[cost.effect] += cost.amount
+    return sums["reduce"], sums["increase"]
+
+
 @dataclass(frozen=True)
 class ValuationSnapshot:
     """An immutable historical copy of analyzer outputs for one Q-number."""
@@ -2274,9 +2282,8 @@ class InventoryStore:
                 self.require_possible_costs(connection, sale, {reviewed})
         return self.get_sale_cost(cost_id)
 
-    @staticmethod
     def require_possible_costs(
-        connection: sqlite3.Connection, sale: SaleRecord, categories: Iterable[str]
+        self, connection: sqlite3.Connection, sale: SaleRecord, categories: Iterable[str]
     ) -> None:
         """Refuse more money back than was charged, and more refunded than the buyer had paid.
 
@@ -2284,24 +2291,10 @@ class InventoryStore:
         amounts was entered by hand. Other costs and credits have no such limit.
         """
         for category in categories:
-            rows = connection.execute(
-                "SELECT amount_minor, amount_scale, effect, source FROM sale_costs "
-                "WHERE sale_internal_id = ? AND category = ?",
-                (sale.internal_id, COST_OF_CATEGORY[category]),
-            ).fetchall()
-            if category == "adjustments" or all(row["source"] != "manual" for row in rows):
+            costs = self._costs_of_kind(connection, sale, category)
+            if category == "adjustments" or all(cost.source != "manual" for cost in costs):
                 continue
-            charged, back = (
-                sum(
-                    (
-                        Decimal(row["amount_minor"]).scaleb(-row["amount_scale"])
-                        for row in rows
-                        if row["effect"] == effect
-                    ),
-                    Decimal(0),
-                )
-                for effect in ("reduce", "increase")
-            )
+            charged, back = _charged_and_back(costs)
             if back > charged:
                 raise SaleCostValidationError(
                     f"{format_exact(back, sale.currency)} back is more than the "
@@ -2715,6 +2708,12 @@ class InventoryStore:
         ).fetchall()
         return [self._sale_cost_record(row) for row in rows]
 
+    def _costs_of_kind(
+        self, connection: sqlite3.Connection, sale: SaleRecord, category: str
+    ) -> list[SaleCostRecord]:
+        costs = self.sale_costs_in(connection, sale.internal_id)
+        return [cost for cost in costs if cost.category == COST_OF_CATEGORY[category]]
+
     def list_all_sale_costs(self) -> list[SaleCostRecord]:
         """Return all recorded sale components in stable order for bulk reporting."""
         with self.reading() as connection:
@@ -2809,8 +2808,34 @@ class InventoryStore:
                 raise SaleCostValidationError(
                     f"{sale.sale_id} is voided; restore it before changing its costs"
                 )
+            self._require_no_credit_left(connection, sale, cost)
             self.review(connection, sale, {CATEGORY_OF_COST[cost.category]}, confirmed=False)
             return cost
+
+    def _require_no_credit_left(
+        self, connection: sqlite3.Connection, sale: SaleRecord, removed: SaleCostRecord
+    ) -> None:
+        """Keep what was charged while more came back of it than would be left.
+
+        What came back would count as income then. Only what was entered by hand can be removed
+        first, so what eBay reported never stands in the way.
+        """
+        category = CATEGORY_OF_COST[removed.category]
+        if category == "adjustments" or removed.effect != "reduce":
+            return
+        left = self._costs_of_kind(connection, sale, category)
+        charged, back = _charged_and_back(left)
+        typed = [
+            cost.cost_id for cost in left if cost.effect == "increase" and cost.source == "manual"
+        ]
+        if back <= charged or not typed:
+            return
+        raise SaleCostValidationError(
+            f"without {removed.cost_id}, the {format_exact(back, sale.currency)} you got back "
+            f"({', '.join(typed)}) would be more than the {format_exact(charged, sale.currency)} "
+            f"of {SELLING_COST_NAMES[category]} left; remove that first, or change "
+            f"{removed.cost_id}"
+        )
 
     def delete_sale_cost(self, connection: sqlite3.Connection, cost_id: str) -> SaleCostRecord:
         """Remove one manual component in the caller's transaction. History keeps its amount."""

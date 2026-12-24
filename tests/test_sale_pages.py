@@ -810,12 +810,16 @@ def test_a_corrected_cost_of_a_return_still_belongs_to_the_return(store):
 
 
 def test_a_cost_that_cannot_be_true_is_not_confirmed(browser, store):
-    """The fee is taken out to correct it, while what came back of it is still recorded."""
+    """Older versions could take a fee out while what came back of it was still recorded."""
     _sell(store, costs=ALL_KNOWN)
     accounting = "/sales/S000001/accounting"
     _press(browser, accounting, category="fees", action="record", amount="20", effect="increase")
     assert _receipt(store, "S000001")[0].realized_profit == Decimal("57.23")
-    _press(browser, "/sales/S000001/costs/C000001/remove")
+    kept = _follow(browser, _press(browser, "/sales/S000001/costs/C000001/remove"))
+    assert "Without C000001, the USD 20.00 you got back (C000003) would be more" in _text(kept)
+    with store.transaction() as connection:
+        store.delete_sale_cost(connection, "C000001")
+    store.set_reconciliation_confirmation("S000001", "fees", confirmed=False)
 
     refused = _press(browser, accounting, category="fees", action="confirm_existing")
     assert refused.status_code == 400

@@ -631,6 +631,30 @@ def test_no_more_fees_come_back_than_were_recorded(store):
     corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, 5976))
 
 
+def test_what_was_charged_stays_while_money_back_from_it_is_recorded(store):
+    """Without the fee, what came back of it would count as income."""
+    sale = ManualSales(store).record("Q0001", LOCAL, parse_selling_costs({"fees": "20"}))
+    store.add_sale_cost(sale.sale_id, category="marketplace_fee", amount=Decimal("5"))
+    for amount in ("6", "2"):
+        store.add_sale_cost(
+            sale.sale_id, category="marketplace_fee", amount=Decimal(amount), effect="increase"
+        )
+    before = store.list_sale_costs(sale.sale_id)
+    refusal = (
+        r"^without C000001, the USD 8.00 you got back \(C000003, C000004\) would be more than the "
+        r"USD 5.00 of marketplace fees left; remove that first, or change C000001$"
+    )
+    with pytest.raises(SaleCostValidationError, match=refusal):
+        store.remove_sale_cost("C000001")
+    assert store.list_sale_costs(sale.sale_id) == before
+    assert confirmed(store, sale) == {"fees"}
+
+    # What is still covered can go, and so can everything in the other order.
+    for cost_id in ("C000002", "C000003", "C000004", "C000001"):
+        store.remove_sale_cost(cost_id)
+    assert store.list_sale_costs(sale.sale_id) == []
+
+
 def test_only_a_sale_that_counts_can_come_back(store):
     sale = ManualSales(store).record("Q0001", LOCAL)
     corrections = SaleCorrections(store)

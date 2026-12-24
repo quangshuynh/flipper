@@ -89,8 +89,8 @@ amount** is for a second cost of the same kind, such as a second label. Both amo
 Money can also come back, for example a part of the fees. Enter it as another amount of the cost
 that it belongs to, and choose **I got this back**. After a return, the page asks for **Fees you got
 back** by itself. No more can come back than was charged, and no more can be refunded than the buyer
-paid. Costs that were [imported from eBay](ebay.md#orders-and-finances) cannot be changed or removed
-here.
+paid. So to remove a cost of which something came back, remove what came back first. Costs that were
+[imported from eBay](ebay.md#orders-and-finances) cannot be changed or removed here.
 
 ## When something went wrong
 

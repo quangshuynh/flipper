@@ -241,13 +241,18 @@ def test_single_costs_can_be_recorded_and_removed(sold):
         "Provisional profit: at most USD 25.10\n"
     )
     sold("sales confirm S000001 --category fees")
+    assert sold.refused("sales remove-cost C000001") == (
+        "without C000001, the USD 1.50 you got back (C000002) would be more than the USD 0.00 of "
+        "marketplace fees left; remove that first, or change C000001"
+    )
     # Without the amount, the confirmation would turn it into a known zero.
-    assert sold("sales remove-cost C000001") == (
-        "Removed from S000001: C000001 | marketplace fees | USD -26.40 | recorded by you\n"
-        "Provisional profit: at most USD 51.50\n"
+    assert sold("sales remove-cost C000002") == (
+        "Removed from S000001: C000002 | marketplace fees | USD 1.50 | recorded by you | credit\n"
+        "Provisional profit: at most USD 23.60\n"
         f"{NOTHING_KNOWN}"
     )
-    assert "  C000002 | marketplace fees | USD 1.50 |" in sold("sales show S000001")
+    sold("sales remove-cost C000001")
+    assert "C00000" not in sold("sales show S000001").partition("History")[0]
 
 
 def test_an_amount_can_be_corrected(sold):
