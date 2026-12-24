@@ -77,8 +77,8 @@ An order can be imported when all of this is true:
 
 **Import this sale** then records the sale and marks the item as sold. Until you choose it, nothing
 changes. Where the button is missing, the page says what stands in the way and where to go on: link
-the item first, or enter the sale yourself. A canceled order is no sale, so it cannot be imported on
-this page.
+the item first, or enter the sale yourself. A canceled order is no sale, so it is never imported. If
+the buyer cancels an order that you had imported before, the page tells you to void that sale.
 
 An order that you imported leads to its sale. Importing it again does nothing, and if eBay reports
 other amounts than before, Flipper reports a conflict instead of changing your records.

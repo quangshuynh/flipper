@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import sqlite3
@@ -8,6 +9,7 @@ from ebay.finance_transactions import normalize_transaction
 from ebay.listings import EbayActiveListing
 from ebay.orders import EbayOrder, EbayOrderLineItem, Money, OrderPricingSummary
 from ebay.seller_oauth import SellerNotConnectedError
+from sales.corrections import SaleCorrections
 
 
 class OAuth:
@@ -310,6 +312,56 @@ def test_import_sales_repeat_reports_already_imported(monkeypatch, tmp_path, cap
     capsys.readouterr()
     assert main.main(args) == 0
     assert "1 already imported" in capsys.readouterr().out
+
+
+def test_import_sales_leaves_out_a_canceled_order(monkeypatch, tmp_path, capsys):
+    database = tmp_path / "inventory.db"
+    store = main.InventoryStore(database)
+    for sku in ("CAM-1", "CAM-2"):
+        store.add(
+            title="Sony Camera",
+            source="sale",
+            acquired_at="2026-09-01",
+            acquisition_cost="20",
+            marketplace="eBay",
+            marketplace_sku=sku,
+        )
+    price = Money(Decimal("42.99"), "USD")
+    paid, canceled, unknown = (
+        replace(
+            order(),
+            order_id=f"order-{number}",
+            line_items=(EbayOrderLineItem("line-1", "2", "Sony Camera", sku, 1, price),),
+        )
+        for number, sku in enumerate(("CAM-1", "CAM-2", None), start=1)
+    )
+    canceled = replace(canceled, cancellation_status="CANCELED")
+    unknown = replace(unknown, cancellation_status="CANCELED")
+    monkeypatch.setattr(main, "_seller_oauth", lambda: OAuth())
+    answer = [paid, canceled, unknown]
+    monkeypatch.setattr(main.FulfillmentClient, "get_orders", lambda self, start, end: answer)
+    args = ["ebay", "import-sales", "--database", str(database)]
+
+    assert main.main(args) == 0
+    output = capsys.readouterr().out
+    assert "order-2 / line-1 | canceled -> Q0002\n" in output
+    assert "order-3 / line-1 | canceled\n" in output
+    assert "3 examined | 1 imported | " in output and " | 2 canceled | " in output
+    assert [sale.inventory_id for sale in store.list_sales()] == ["Q0001"]
+    assert store.get("Q0002").status == "acquired"
+
+    # The buyer cancels an order that already is a sale here. Only the owner voids that sale.
+    answer[0] = replace(paid, cancellation_status="CANCELED")
+    assert main.main(args) == 0
+    output = capsys.readouterr().out
+    assert (
+        "order-1 / line-1 | canceled -> Q0001\n"
+        "  it still counts as S000001; python main.py sales void S000001 takes that back\n"
+    ) in output
+    assert not store.get_sale("S000001").voided
+    SaleCorrections(store).void("S000001", reason="The buyer canceled")
+    assert main.main(args) == 0
+    assert "order-1 / line-1 | canceled -> Q0001\norder-2" in capsys.readouterr().out
 
 
 def test_finances_output_summary_is_pii_free_and_does_not_mutate_database(

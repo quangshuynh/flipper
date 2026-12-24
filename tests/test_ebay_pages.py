@@ -334,9 +334,28 @@ def test_a_canceled_order_is_not_offered_as_a_sale(browser, store, monkeypatch):
 
     text = _text(page)
     assert "Imported as S000001 . The order was canceled, so void that sale." in text
+    again = _follow(browser, _press(browser, "/ebay/orders/import", **order))
+    assert "order was canceled. S000001 is recorded for it, so void that sale." in _text(again)
     assert text.count("The order was canceled, so there is nothing to import.") == 2
     assert "refunded, shipped Canceled" in text
     assert "Import this sale" not in page.text
+
+
+def test_an_order_that_was_canceled_since_the_page_was_opened_is_not_imported(
+    browser, store, monkeypatch
+):
+    item = _linked(store)
+    paid = _ebay_order(_order_line(sku=item))
+    _mock_live_orders(monkeypatch, [paid])
+    assert "Import this sale" in browser.get("/ebay/orders").text
+    _mock_live_orders(monkeypatch, [replace(paid, cancellation_status="CANCELED")])
+
+    order = {"order_id": "order-1", "line_item_id": "line-1"}
+    page = _follow(browser, _press(browser, "/ebay/orders/import", **order))
+
+    assert "Nothing was imported, because the order was canceled." in _text(page)
+    assert store.list_sales(include_voided=True) == []
+    assert store.get(item).status == "listed"
 
 
 def test_an_older_import_without_its_parts_can_be_completed(browser, store, monkeypatch):

@@ -274,6 +274,9 @@ def _print_sale_import(orders: list[EbayOrder], store: InventoryStore) -> bool:
         )
         if result.detail:
             print(f"  {result.detail}")
+        if sale_id := result.still_counts_as:
+            takes_back = f"python main.py sales void {sale_id} takes that back"
+            print(f"  it still counts as {sale_id}; {takes_back}")
     counts = {status: 0 for status in SaleImportStatus}
     for result in results:
         counts[result.status] += 1
@@ -282,6 +285,7 @@ def _print_sale_import(orders: list[EbayOrder], store: InventoryStore) -> bool:
         "Summary: "
         f"{len(results)} examined | {counts[SaleImportStatus.IMPORTED]} imported | "
         f"{counts[SaleImportStatus.ALREADY_IMPORTED]} already imported | "
+        f"{counts[SaleImportStatus.CANCELED]} canceled | "
         f"{counts[SaleImportStatus.UNMATCHED]} unmatched | "
         f"{counts[SaleImportStatus.MISSING_SKU]} missing SKU | "
         f"{counts[SaleImportStatus.AMBIGUOUS]} ambiguous | "

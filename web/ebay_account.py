@@ -242,10 +242,9 @@ def order_rows(
         line = match.line_item
         found = match.inventory_matches[0] if len(match.inventory_matches) == 1 else None
         known = imported.get((order.order_id, line.line_item_id))
-        canceled = order.cancellation_status == "CANCELED"
         if known is not None:
-            says = _recorded(known, line, canceled)
-        elif canceled:
+            says = _recorded(known, line, order.canceled)
+        elif order.canceled:
             says = {"note": "The order was canceled, so there is nothing to import."}
         elif found is not None:
             says = _matched(order, line, found, current.get(found.inventory_id))
@@ -356,6 +355,10 @@ def _shown(amount: Money | None) -> str | None:
 
 def why_not_imported(result: SaleImportResult) -> str:
     """Say in a sentence why an order did not become a sale."""
+    if result.status is SaleImportStatus.CANCELED:
+        known = result.still_counts_as
+        advice = f" {known} is recorded for it, so void that sale." if known else ""
+        return f"Nothing was imported, because the order was canceled.{advice}"
     if result.status in _OBSTACLES:
         return f"Nothing was imported, because {_OBSTACLES[result.status]}."
     if result.status is SaleImportStatus.CONFLICT:

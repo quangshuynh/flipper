@@ -20,6 +20,7 @@ from inventory.store import (
 class SaleImportStatus(str, Enum):
     IMPORTED = "imported"
     ALREADY_IMPORTED = "already_imported"
+    CANCELED = "canceled"
     UNMATCHED = "unmatched"
     MISSING_SKU = "missing_sku"
     AMBIGUOUS = "ambiguous"
@@ -39,6 +40,7 @@ class SaleImportResult:
     inventory_id: str | None = None
     sale: SaleRecord | None = None
     detail: str | None = None
+    still_counts_as: str | None = None  # the sale that a canceled order had become before
 
 
 def shipping_of(order: EbayOrder, line: EbayOrderLineItem) -> Money | None:
@@ -83,6 +85,11 @@ def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[Sa
     require_own_records(store)
     reconciled = reconcile_ebay_orders(orders, store.list())
     results = []
+    recorded = {
+        (sale.external_order_id, sale.external_line_item_id): sale.sale_id
+        for sale in store.list_sales()
+        if not sale.returned
+    }
     direct_statuses = {
         ReconciliationStatus.UNMATCHED: SaleImportStatus.UNMATCHED,
         ReconciliationStatus.MISSING_SKU: SaleImportStatus.MISSING_SKU,
@@ -91,6 +98,21 @@ def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[Sa
     orders_by_id = {order.order_id: order for order in orders}
     for match in reconciled:
         line = match.line_item
+        order = orders_by_id[match.order_id]
+        if order.canceled:
+            known = recorded.get((match.order_id, line.line_item_id))
+            found = match.inventory_matches[0] if len(match.inventory_matches) == 1 else None
+            results.append(
+                SaleImportResult(
+                    match.order_id,
+                    line.line_item_id,
+                    line.sku,
+                    SaleImportStatus.CANCELED,
+                    found.inventory_id if found else None,
+                    still_counts_as=known,
+                )
+            )
+            continue
         if match.status is not ReconciliationStatus.MATCHED:
             results.append(
                 SaleImportResult(
@@ -102,7 +124,6 @@ def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[Sa
             )
             continue
         inventory = match.inventory_matches[0]
-        order = orders_by_id[match.order_id]
         obstacle = import_obstacle(order, line, inventory)
         if obstacle is not None:
             results.append(
