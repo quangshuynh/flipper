@@ -103,10 +103,11 @@
   </section>
 </form>
 {% elif searched and not error %}
-<section class="panel empty"><h2>No active listing matches</h2><p>Try broader keywords or fewer filters.</p></section>
+<section class="panel empty"><h2>{{ 'There are no more results' if previous_url else 'No active listing matches' }}</h2><p>Try broader keywords or fewer filters.</p></section>
 {% elif not error %}
 <p class="muted">Flipper contacts eBay only when you submit the search. Nothing you find here is saved unless you save it.</p>
 {% endif %}
+{% if searched and (previous_url or next_url) %}<div class="form-actions">{% if previous_url %}<a class="button secondary" href="{{ previous_url }}">Show the results before</a>{% endif %}{% if next_url %}<a class="button secondary" href="{{ next_url }}">Show more results</a>{% endif %}</div>{% endif %}
 {% endif %}
 </section>
 {% endblock %}

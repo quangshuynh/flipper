@@ -9,9 +9,10 @@ purchase](possible-purchases.md).
 
 ## What a search shows
 
-Enter keywords and, if you like, a category, a range of prices, or a condition. Flipper shows up to
-24 active listings with a fixed price. Each one comes with its asking price, the shipping to you,
-its condition, and where it is. What eBay does not say stays **Unknown**.
+Enter keywords and, if you like, a category, a range of prices, or a condition. Flipper shows active
+listings with a fixed price, 24 at a time, and **Show more results** leads on. Each one comes with
+its asking price, the shipping to you, its condition, and where it is. What eBay does not say stays
+**Unknown**.
 
 An asking price is only what a seller hopes for. Flipper never takes it as the price that you expect
 to sell for, nor as the price that you paid.

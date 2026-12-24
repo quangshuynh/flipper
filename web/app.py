@@ -128,6 +128,7 @@ research_store = EphemeralResearchStore()
 _NO_LISTINGS = (SellerOAuthError, ActiveListingsApiError)
 _NO_ORDERS = (SellerOAuthError, FulfillmentApiError)
 _NO_LISTING = (EbayDiscoveryError, ValueError)
+_RESULTS_PER_PAGE = 24
 _PRICE_IS_GONE = "That price is no longer here. Prices are kept until Flipper restarts."
 RESEARCH_COOKIE = "flipper_research"
 
@@ -368,6 +369,7 @@ def deals_page(
     links = ()
     error = None
     page = max(1, min(page, 100))
+    has_more = False
     selected_category = None
     if category:
         try:
@@ -386,9 +388,10 @@ def deals_page(
                 minimum_price=minimum_price or None,
                 maximum_price=maximum_price or None,
                 condition=condition or None,
-                limit=24,
-                offset=(page - 1) * 24,
+                limit=_RESULTS_PER_PAGE,
+                offset=(page - 1) * _RESULTS_PER_PAGE,
             )
+            has_more = len(body.get("itemSummaries") or ()) == _RESULTS_PER_PAGE
             ancestry, marketplace = _taxonomy(client)
             results.extend(
                 normalize_search_results(
@@ -431,6 +434,10 @@ def deals_page(
         "page": page,
     }
     preserved = {name: value for name, value in preserved.items() if value not in {"", 1}}
+
+    def results_on(number: int) -> str:
+        return f"/deals?{urlencode(preserved | {'page': number})}#search"
+
     return _render(
         request,
         "deals.html",
@@ -439,6 +446,8 @@ def deals_page(
         results=results,
         error=error,
         searched=bool(q) and listing_mode is ListingResearchMode.ACTIVE,
+        previous_url=results_on(page - 1) if page > 1 and q else "",
+        next_url=results_on(page + 1) if has_more and page < 100 else "",
         listing_mode=listing_mode,
         listing_modes=ListingResearchMode,
         active_mode_url=f"/deals?{urlencode(preserved | {'listing_status': 'active'})}#search",

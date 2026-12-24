@@ -1,4 +1,5 @@
 import csv
+import html
 import io
 import re
 from datetime import datetime, timezone
@@ -1165,6 +1166,36 @@ def test_active_mode_still_searches_and_sorts_by_asking_price(monkeypatch, tmp_p
     assert response.status_code == 200
     assert "Sort by" in response.text and "eBay relevance" in response.text
     assert response.text.index("Affordable camera") < response.text.index("Expensive camera")
+
+
+def test_a_search_leads_on_to_the_results_after_the_first_24(monkeypatch, tmp_path):
+    client, _ = _client(monkeypatch, tmp_path)
+    for name in ("EBAY_DISCOVERY_CLIENT_ID", "EBAY_DISCOVERY_CLIENT_SECRET"):
+        monkeypatch.setenv(name, "example")
+    asked = []
+
+    class Many(_Discovery):
+        def search(self, *args, **kwargs):
+            asked.append(kwargs["offset"])
+            rows = range(kwargs["offset"], min(kwargs["offset"] + kwargs["limit"], 30))
+            return {"itemSummaries": [_discovery_item() | {"itemId": f"v1|{n}|0"} for n in rows]}
+
+    monkeypatch.setattr(web_app, "_discovery", Many)
+
+    def links(page):
+        found = re.findall(r'<a class="button secondary" href="(/deals\?[^"]+)">([^<]+)</a>', page)
+        return {text: html.unescape(target) for target, text in found}
+
+    first = client.get("/deals?q=camera&condition=USED").text
+    following = links(first)["Show more results"]
+    assert "Show the results before" not in links(first)
+    assert "q=camera" in following and "condition=USED" in following
+    second = client.get(following).text
+    assert "6 active listings" in second and "Show more results" not in links(second)
+    assert client.get(links(second)["Show the results before"]).text.count("<article") == 24
+    beyond = client.get("/deals?q=camera&page=3").text
+    assert "There are no more results" in beyond and "Show the results before" in links(beyond)
+    assert asked == [0, 24, 0, 48]
 
 
 def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, tmp_path):
