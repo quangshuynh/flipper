@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from ebay.orders import EbayOrder
+from ebay.orders import EbayOrder, EbayOrderLineItem, Money
 from ebay.reconciliation import ReconciliationStatus, reconcile_ebay_orders
 from inventory.profile import require_own_records
 from inventory.store import (
+    InventoryRecord,
     InventoryStore,
     SaleConflictError,
     SaleImportError,
@@ -40,6 +41,43 @@ class SaleImportResult:
     detail: str | None = None
 
 
+def shipping_of(order: EbayOrder, line: EbayOrderLineItem) -> Money | None:
+    """What the buyer paid to ship this one line, if eBay's answer leaves no doubt about it.
+
+    eBay names one amount for the whole order. Splitting it between several lines would be a guess.
+    """
+    shipping = order.pricing.shipping
+    line_count = order.source_line_count or len(order.line_items)
+    if shipping is None or (line_count != 1 and shipping.value != 0):
+        return None
+    if line.line_item_cost is not None and shipping.currency != line.line_item_cost.currency:
+        return None
+    return shipping
+
+
+def import_obstacle(
+    order: EbayOrder, line: EbayOrderLineItem, item: InventoryRecord
+) -> SaleImportStatus | None:
+    """What stops a matched line from becoming a sale, before the books are asked."""
+    if line.quantity != 1 or item.quantity != 1:
+        return SaleImportStatus.UNSUPPORTED_QUANTITY
+    if line.line_item_cost is None:
+        return SaleImportStatus.MISSING_GROSS
+    if shipping_of(order, line) is None:
+        return SaleImportStatus.MISSING_SELLER_REVENUE
+    return None
+
+
+_OBSTACLE_DETAILS = {
+    SaleImportStatus.UNSUPPORTED_QUANTITY: (
+        "both order-line and local inventory quantities must equal 1"
+    ),
+    SaleImportStatus.MISSING_SELLER_REVENUE: (
+        "buyer-paid shipping is missing or cannot be attributed to this line"
+    ),
+}
+
+
 def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[SaleImportResult]:
     """Reconcile and import eligible lines one at a time with explicit outcomes."""
     require_own_records(store)
@@ -64,45 +102,22 @@ def import_ebay_sales(orders: list[EbayOrder], store: InventoryStore) -> list[Sa
             )
             continue
         inventory = match.inventory_matches[0]
-        if line.quantity != 1 or inventory.quantity != 1:
-            results.append(
-                SaleImportResult(
-                    match.order_id,
-                    line.line_item_id,
-                    line.sku,
-                    SaleImportStatus.UNSUPPORTED_QUANTITY,
-                    inventory.inventory_id,
-                    detail="both order-line and local inventory quantities must equal 1",
-                )
-            )
-            continue
-        if line.line_item_cost is None:
-            results.append(
-                SaleImportResult(
-                    match.order_id,
-                    line.line_item_id,
-                    line.sku,
-                    SaleImportStatus.MISSING_GROSS,
-                    inventory.inventory_id,
-                )
-            )
-            continue
         order = orders_by_id[match.order_id]
-        shipping = order.pricing.shipping
-        line_count = order.source_line_count or len(order.line_items)
-        attributable_shipping = shipping is not None and (line_count == 1 or shipping.value == 0)
-        if not attributable_shipping or shipping.currency != line.line_item_cost.currency:
+        obstacle = import_obstacle(order, line, inventory)
+        if obstacle is not None:
             results.append(
                 SaleImportResult(
                     match.order_id,
                     line.line_item_id,
                     line.sku,
-                    SaleImportStatus.MISSING_SELLER_REVENUE,
+                    obstacle,
                     inventory.inventory_id,
-                    detail="buyer-paid shipping is missing or cannot be attributed to this line",
+                    detail=_OBSTACLE_DETAILS.get(obstacle),
                 )
             )
             continue
+        shipping = shipping_of(order, line)
+        assert line.line_item_cost is not None and shipping is not None
         tax = order.pricing.tax
         total = order.pricing.total
         if tax is not None and tax.currency != line.line_item_cost.currency:

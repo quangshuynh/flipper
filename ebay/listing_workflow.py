@@ -79,7 +79,9 @@ def import_listing(
         ListingReconciliationState.MISSING_LOCAL,
         ListingReconciliationState.MATCHED,
     }:
-        raise ListingWorkflowError("listing cannot be imported safely; refresh and review it")
+        raise ListingWorkflowError(
+            "this listing cannot be added any more, because it changed; look at your listings again"
+        )
     listing = matches[0].listing
     return store.adopt_ebay_listing(
         sku,
