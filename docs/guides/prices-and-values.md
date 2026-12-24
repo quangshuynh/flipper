@@ -83,7 +83,8 @@ compared, and that is named there too.
 The drawing shows every price as a dot on one scale, with the range behind them and a line for the
 estimate, and for something you own also lines for what you paid and what you ask. What you ask is
 drawn with the shipping that the buyer pays, like the prices you found. While that is unknown, the
-line says **at least**.
+line says **at least**. For a possible purchase, the lines are what the seller asks and what to pay
+at most, both with the shipping to you.
 
 ## Give an item its value
 

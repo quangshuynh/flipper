@@ -136,6 +136,13 @@ economic spread = 60% ROI component + 40% net-margin component (55%)
 Deal Score = 45% price component + 55% economic-spread component
 ```
 
+Both prices in the first line have to mean the same thing. For a [possible
+purchase](../guides/possible-purchases.md#deal-score) they are what somebody pays in all: the asking
+price with the shipping to you, and the median of the [estimate](comparable-evidence.md), which
+counts what buyers paid for shipping and your adjustments. The explanation of the score names both
+amounts. For a listing from the eBay search and for `deals analyze`, both are prices without
+shipping, because that is how sold prices are noted there.
+
 The result is clamped to 1.0–10.0 and rounded once to one decimal with decimal half-up rounding.
 Existing landed cost includes modeled travel and explicit other acquisition cost, so each affects
 the economic component once. There is no automatic repair estimate. Target condition is free text,

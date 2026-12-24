@@ -31,6 +31,7 @@ from deals.comparables import (
     ComparableCondition,
     ComparableEvidenceSet,
     ComparableType,
+    EvidenceSummary,
 )
 from deals.models import Money, SourceIdentity
 from inventory.amounts import (
@@ -123,9 +124,9 @@ class ComparableInput:
             raise InventoryValidationError("percentage adjustment must be between -100 and 1000")
 
     def comparable(self) -> Comparable:
-        """Return the row for the Deal Score and the evidence views, which show observed prices.
+        """Return the row as a saved copy of the research keeps it, which is what was observed.
 
-        They have no place for shipping, adjustments, or exclusion, so the price is the item price
+        A copy has no place for shipping, adjustments, or exclusion, so the price is the item price
         as entered, and leaving out excluded rows is up to the caller.
         """
         return Comparable(
@@ -301,10 +302,52 @@ def estimate_from(
     return replace(estimate, limitations=(*estimate.limitations, *left_out))
 
 
-def evidence_set(records: Sequence[ComparableRecord], *, as_of: date) -> ComparableEvidenceSet:
-    """Return the prices that count in the form the Deal Score reads.
+@dataclass(frozen=True)
+class _SoldTotals(ComparableEvidenceSet):
+    """Sold prices that were added up elsewhere, for a reader that only asks for their summary."""
 
-    It takes a limited number, so the newest ones come first: they say the most about today.
+    summary: EvidenceSummary | None = None
+
+    def summaries(self, evidence_type: ComparableType) -> tuple[EvidenceSummary, ...]:
+        if self.summary is None or evidence_type is not ComparableType.SOLD:
+            return ()
+        return (self.summary,)
+
+
+def sold_totals(estimate: MarketEstimate, currency: str) -> ComparableEvidenceSet:
+    """Return the sold prices of an estimate in the form the Deal Score reads.
+
+    The score then judges by the same median that the estimate shows: what buyers paid in all, with
+    the owner's adjustments. The conditions and the weak points stay with the estimate.
+    """
+    sold = estimate.sold
+    if sold is None:
+        return _SoldTotals()
+    low, high, median = (
+        Money(Decimal(cents).scaleb(-2), currency)
+        for cents in (sold.low_cents, sold.high_cents, sold.median_cents)
+    )
+    return _SoldTotals(
+        summary=EvidenceSummary(
+            evidence_type=ComparableType.SOLD,
+            currency=currency,
+            count=sold.count,
+            minimum=low,
+            maximum=high,
+            median=median,
+            earliest_event_date=sold.earliest,
+            latest_event_date=sold.latest,
+            unknown_event_dates=sold.undated,
+            condition_counts=(),
+            limitations=(),
+        )
+    )
+
+
+def evidence_set(records: Sequence[ComparableRecord], *, as_of: date) -> ComparableEvidenceSet:
+    """Return the prices that count, as they were entered, to keep in a saved copy.
+
+    It holds a limited number, so the newest ones come first: they say the most about today.
     """
     counted = [record for record in records if not record.excluded]
     counted.sort(key=lambda record: record.event_date or record.observed_on, reverse=True)

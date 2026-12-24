@@ -56,7 +56,7 @@ from web.context import (
 from web.edits import EditForm
 from web.fee_choices import fee_choices, own_fees
 from web.item_page import CORRECTABLE, explain
-from web.price_chart import Mark
+from web.price_chart import Mark, asked
 
 router = APIRouter()
 
@@ -123,10 +123,16 @@ def _subject(prospect: ProspectRecord) -> evidence.Subject:
 
 
 def _marks(plan: BuyingPlan) -> tuple[Mark, ...]:
-    """The seller's price and the owner's limit, to draw beside what similar ones cost."""
-    marks = [Mark("The seller asks", plan.asking_cents)]
+    """The seller's price and the owner's limit, to draw beside what similar ones cost.
+
+    Those are counted with their shipping, so both of these are, too. Their names are short then,
+    because the text of a mark has to fit on a phone.
+    """
+    shipping = plan.shipping_cents
+    asks, limit = ("The seller asks", "Pay at most") if shipping == 0 else ("Asked", "At most")
+    marks = [asked(asks, plan.asking_cents, shipping)]
     if plan.limit is not None and plan.limit.price_cents is not None:
-        marks.append(Mark("Pay at most", plan.limit.price_cents))
+        marks.append(asked(limit, plan.limit.price_cents, shipping))
     return tuple(marks)
 
 

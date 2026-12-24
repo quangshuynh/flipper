@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 
 import web.app as web_app
+from deals.scoring import deal_score_to_payload
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.pricing import ItemPricing
@@ -359,6 +360,33 @@ def test_a_deal_score_explains_itself(browser, store):
     assert "It is no advice to buy." in score
 
 
+def test_shipping_counts_wherever_the_price_is_compared_with_others(browser, store):
+    """Similar ones are counted with their shipping, and so is what the seller asks."""
+    page = _watch(browser, base_price="45", inbound_shipping="10")
+    for price, shipping in (("30", "40"), ("40", "40"), ("50", "45")):
+        _price(browser, page, price, shipping=shipping)
+    # 80.00 less the label and 10.00 to earn leaves 60.00, of which 10.00 is the shipping to you.
+    plan = {"expected_resale": "80", "selling_fees": "0", "outbound_shipping": "10"}
+    _press(browser, f"{page}/plan", **(PLAN | plan | {"travel_cost": "0", "target_profit": "10"}))
+    shown = browser.get(page)
+    text = _text(shown)
+    assert "Pay at most USD 50.00 That leaves you at least USD 10.00." in text
+    assert (
+        "The seller asks USD 55.00 with the shipping to you. "
+        "The median of 3 sold prices is USD 80.00, with shipping and your adjustments."
+    ) in text
+    chart = shown.text.partition('<figure class="price-strip">')[2].partition("</figure>")[0]
+    assert re.findall(r'class="strip-mark-text"[^>]*>([^<]*)', chart) == [
+        "Asked USD 55.00 in all",
+        "At most USD 60.00 in all",
+    ]
+
+    _press(browser, f"{page}/edit", **(SSD | {"base_price": "55"}))
+    chart = browser.get(page).text.partition('<figure class="price-strip">')[2]
+    assert "The seller asks USD 55.00<" in chart
+    assert "Pay at most USD 60.00<" in chart
+
+
 # Deciding
 
 
@@ -486,8 +514,8 @@ def test_the_form_for_a_purchase_that_does_not_exist_is_not_shown(browser, store
 
 
 def test_a_snapshot_keeps_the_saved_plan_and_follows_the_purchase(browser, store):
-    page = _watch(browser)
-    _price(browser, page)
+    page = _watch(browser, base_price="600", inbound_shipping="20")
+    _price(browser, page, "770", shipping="20")
     _press(browser, f"{page}/plan", **PLAN)
     token = re.search(r'name="save_token" value="([0-9a-f]{32})"', browser.get(page).text)[1]
     first = _press(browser, f"{page}/snapshot", save_token=token, expected_resale="9999")
@@ -497,7 +525,14 @@ def test_a_snapshot_keeps_the_saved_plan_and_follows_the_purchase(browser, store
     assert row.opportunity_identity == "manual:P0001"
     payload = store.get_research_snapshot(row.snapshot_id).payload
     assert payload["assumptions"]["expected_resale"]["money"]["amount"] == "790.00"
-    assert payload["derived"]["deal_score"]["value"] is not None
+    # The copy has the score of the page, which counts the shipping on both sides.
+    kept = payload["derived"]["deal_score"]
+    records = Comparables(store).list("P0001")
+    score = BuyingPlans(store).get("P0001").deal_score(records, as_of=date.today())
+    assert kept == deal_score_to_payload(score)
+    compared = "USD 620.00 with the shipping to you. The one sold price is USD 790.00"
+    assert compared in kept["components"][0]["explanation"]
+    assert payload["opportunity"]["base_price"]["amount"] == "600.00"
     assert row.saved_at[:10] in _text(browser.get(page)).partition("Snapshots")[2]
 
     _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560", all_in="yes")

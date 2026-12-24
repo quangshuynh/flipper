@@ -77,11 +77,15 @@ Flipper looks up no route and no gas price. The minutes are for your own judgmen
 
 ## Deal Score
 
-The score weighs the asking price against the sold prices you found, and what you would earn against
-what it would cost you. [How it is
+The score weighs what the seller asks against the sold prices you found, and what you would earn
+against what it would cost you. [How it is
 calculated](../concepts/deal-intelligence.md#explainable-deal-score-v1) is described in full. It
 needs at least one sold price in the currency of the asking price, and every assumption that the
 profit depends on. Until then the page says what is missing. The score is no advice to buy.
+
+What the seller asks counts with the shipping to you, because the prices you found count with
+theirs. The score takes them from **What similar ones sold for**, so your adjustments count as well.
+It names both amounts, such as USD 55.00 with the shipping to you and a median of USD 80.00.
 
 ## Compare several
 

@@ -794,7 +794,7 @@ def test_the_comparables_of_every_prospect_are_read_at_once(store, prospects, co
     assert found["P0001"] == comparables.list("P0001")
 
 
-def test_the_deal_score_gets_the_newest_prices_that_count(prospects, comparables):
+def test_a_saved_copy_gets_the_newest_prices_that_count(prospects, comparables):
     prospects.create(FORM)
     oldest = TODAY - timedelta(days=MAX_COMPARABLES + 1)
     for day in range(MAX_COMPARABLES + 2):

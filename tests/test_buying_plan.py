@@ -23,6 +23,7 @@ from sales.profitability import PurchaseLimit
 
 from tests.schema_helpers import database_at_version
 
+TODAY = date(2026, 12, 22)
 PROSPECT = {
     "source": "ebay",
     "title": "RTX 4080",
@@ -69,6 +70,22 @@ def _saved(store, prospect=None, **fields):
     number = _prospect(store, **(prospect or {}))
     currency = (prospect or {}).get("currency", "USD")
     return BuyingPlans(store).save(number, parse_buying(FORM | fields, currency=currency))
+
+
+def _found(store, number, *prices):
+    """Add what similar ones sold for, each as its price, its shipping, and percent to adjust."""
+    comparables = Comparables(store)
+    for price, shipping, percent in prices:
+        fields = {
+            "evidence_type": "sold",
+            "price": price,
+            "shipping": shipping,
+            "adjustment_percent": percent,
+            "event_date": "2026-12-20",
+            "observed_date": "2026-12-22",
+        }
+        comparables.add(number, parse_comparable(fields, today=TODAY))
+    return comparables.list(number)
 
 
 # The calculation
@@ -214,23 +231,56 @@ def test_the_profit_per_day_follows_the_expected_time_to_sell(store):
 
 
 def test_the_deal_score_uses_the_prices_found_and_the_saved_plan(store):
-    comparables = Comparables(store)
-    today = date(2026, 12, 22)
     unplanned = BuyingPlans(store).get(_prospect(store))
-    for price in ("780", "790", "800"):
-        fields = {
-            "evidence_type": "sold",
-            "price": price,
-            "observed_date": "2026-12-22",
-            "event_date": "2026-12-20",
-        }
-        comparables.add("P0001", parse_comparable(fields, today=today))
-    found = comparables.list("P0001")
-    assert not unplanned.deal_score(found, as_of=today).available
+    found = _found(store, "P0001", ("780", "", ""), ("790", "", ""), ("800", "", ""))
+    assert not unplanned.deal_score(found, as_of=TODAY).available
 
     plan = BuyingPlans(store).save("P0001", parse_buying(FORM, currency="USD"))
-    assert not plan.deal_score([], as_of=today).available
-    assert plan.deal_score(found, as_of=today).available
+    assert not plan.deal_score([], as_of=TODAY).available
+    assert plan.deal_score(found, as_of=TODAY).available
+
+
+def test_the_deal_score_compares_what_is_paid_in_all(store):
+    """Shipping and adjustments count on both sides, as they do in the estimate of the page."""
+    shipped = _saved(store, prospect={"base_price": "600", "inbound_shipping": "20"})
+    found = _found(store, "P0001", ("760", "20", ""), ("740", "50", ""), ("1600", "0", "-50"))
+    score = shipped.deal_score(found, as_of=TODAY)
+
+    in_all = _saved(store, prospect={"base_price": "620", "inbound_shipping": "0"})
+    totals = _found(store, "P0002", ("780", "0", ""), ("790", "0", ""), ("800", "0", ""))
+    same = in_all.deal_score(totals, as_of=TODAY)
+    assert [part.score for part in score.components] == [part.score for part in same.components]
+    assert (score.value, score.confidence) == (same.value, same.confidence)
+
+    # The formula has not changed: 620.00 is 21.5 % below 790.00, on a scale from -25 % to 75 %.
+    discount = Decimal(790 - 620) / 790
+    assert score.components[0].score == 1 + 9 * (discount + Decimal("0.25"))
+    assert score.components[0].explanation == (
+        "The seller asks USD 620.00 with the shipping to you. "
+        "The median of 3 sold prices is USD 790.00, with shipping and your adjustments."
+    )
+    assert same.components[0].explanation.startswith("The seller asks USD 620.00. The median")
+
+
+def test_the_deal_score_judges_by_the_median_that_the_page_shows(store):
+    """The page counts up to a hundred prices, and an even number of them has a mean as median."""
+    plan = _saved(store)
+    prices = [(str(700 + number), "0.01", "") for number in range(30)]
+    found = _found(store, "P0001", *prices)
+    estimate = Comparables(store).estimate("P0001", condition=None, today=TODAY)
+    assert estimate.value_cents == 714_51
+    price, _ = plan.deal_score(found, as_of=TODAY).components
+    assert "The median of 30 sold prices is USD 714.51" in price.explanation
+    assert price.score == 1 + 9 * ((Decimal("714.51") - 620) / Decimal("714.51") + Decimal("0.25"))
+
+    only = plan.deal_score(found[:1], as_of=TODAY).components[0].explanation
+    assert only.endswith("The one sold price is USD 700.01, with shipping and your adjustments.")
+
+
+def test_there_is_no_deal_score_while_the_shipping_is_unknown(store):
+    plan = _saved(store, prospect={"inbound_shipping": ""})
+    found = _found(store, "P0001", ("780", "0", ""))
+    assert not plan.deal_score(found, as_of=TODAY).available
 
 
 def test_part_of_a_trip_is_unknown_and_not_free(store):

@@ -28,14 +28,14 @@ from deals.analysis import (
     expected_sale_time,
     score_deal,
 )
-from deals.models import CostComponent, SourceIdentity, TimeToSale
+from deals.models import CostComponent, Money, SourceIdentity, TimeToSale
 from deals.scoring import DealScore
 from deals.travel import TripEstimate
-from inventory.amounts import format_percent, parse_percent, parse_usd
+from inventory.amounts import format_money, format_percent, parse_percent, parse_usd
 from inventory.errors import InventoryValidationError
 from marketplace.fee_profiles import FeeProfile, profile_in
 from marketplace.pricing import HIGHEST_TARGET_RETURN, PricingInputs, write_pricing
-from research.evidence import ComparableRecord, evidence_set
+from research.evidence import ComparableRecord, estimate_from, sold_totals
 from research.prospects import (
     BOUGHT,
     USD,
@@ -59,6 +59,7 @@ from sales.profitability import (
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
+    from research.estimate import PriceSummary
 
 # What each assumption is called wherever it is missing or refused.
 EXPECTED_PRICE = "expected selling price"
@@ -172,10 +173,15 @@ class BuyingPlan:
         return None if cost is None else ceil(cost.amount * 100)
 
     @property
+    def shipping_cents(self) -> int | None:
+        """The shipping to the owner, which is a part of what the seller's offer costs."""
+        return _in_cents(self.prospect.fields["inbound_shipping"])
+
+    @property
     def buying_costs(self) -> tuple[tuple[str, int | None], ...]:
         """What comes on top of the price and the tax on it."""
         return (
-            (SHIPPING_TO_YOU, _in_cents(self.prospect.fields["inbound_shipping"])),
+            (SHIPPING_TO_YOU, self.shipping_cents),
             (TRIP_COST, self.trip_cents),
             (OTHER_BUYING_COSTS, self._cents("other_acquisition_cost")),
         )
@@ -288,10 +294,36 @@ class BuyingPlan:
         return values
 
     def deal_score(self, records: Sequence[ComparableRecord], *, as_of: date) -> DealScore:
-        """Score the asking price against the prices found for it and against this plan."""
+        """Score what the seller asks against the prices found for it, and against this plan.
+
+        The prices found are what buyers paid in all. What the seller asks therefore counts with
+        the shipping to the owner, and the explanation names both amounts.
+        """
         source = self.prospect.opportunity()
         evaluation, _ = analyze_deal(source.opportunity, source.inbound_shipping, self.deal_values)
-        return score_deal(source.opportunity, evaluation, evidence_set(records, as_of=as_of))
+        estimate = estimate_from(records, condition=None, today=as_of, currency=self.currency)
+        # While the shipping is unknown, the costs are incomplete and there is no score to distort.
+        in_all = self.asking_cents + (self.shipping_cents or 0)
+        asked = replace(source.opportunity, base_price=Money.of(_plain(in_all), self.currency))
+        score = score_deal(asked, evaluation, sold_totals(estimate, self.currency))
+        if not score.available:
+            return score
+        price, *others = score.components
+        compared = self._price_compared(in_all, estimate.sold)
+        return replace(score, components=(replace(price, explanation=compared), *others))
+
+    def _price_compared(self, in_all_cents: int, sold: PriceSummary) -> str:
+        """Name the two amounts that the score compares, as sentences."""
+        asks = f"The seller asks {format_money(in_all_cents, self.currency)}"
+        if self.shipping_cents:
+            asks += " with the shipping to you"
+        median = format_money(sold.median_cents, self.currency)
+        found = (
+            "The one sold price is"
+            if sold.count == 1
+            else f"The median of {sold.count} sold prices is"
+        )
+        return f"{asks}. {found} {median}, with shipping and your adjustments."
 
 
 def _in_cents(text: str) -> int | None:

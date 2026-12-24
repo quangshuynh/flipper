@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from deals.analysis import analyze_deal, assumption_components, score_deal
 from deals.comparables import ComparableEvidenceSet
 from deals.models import CostComponent, DealOpportunity
+from deals.scoring import DealScore
 from deals.snapshots import build_snapshot_payload
 from research.buying_plan import BuyingPlans
 from research.evidence import Comparables, evidence_set
@@ -30,8 +31,12 @@ def research_payload(
     notes: str | None,
     values: Mapping[str, str],
     evidence: ComparableEvidenceSet,
+    score: DealScore | None = None,
 ) -> dict[str, Any]:
-    """Work a deal out, and return what a copy of it keeps. This saves nothing."""
+    """Work a deal out, and return what a copy of it keeps. This saves nothing.
+
+    Without a ``score`` the asking price is weighed against the prices of ``evidence``.
+    """
     evaluation, trip = analyze_deal(opportunity, shipping, values)
     return build_snapshot_payload(
         opportunity=opportunity,
@@ -41,7 +46,7 @@ def research_payload(
         evaluation=evaluation,
         trip=trip,
         evidence=evidence,
-        deal_score=score_deal(opportunity, evaluation, evidence),
+        deal_score=score or score_deal(opportunity, evaluation, evidence),
     )
 
 
@@ -55,9 +60,12 @@ def save_snapshot(
     values: Mapping[str, str],
     evidence: ComparableEvidenceSet,
     save_token: str,
+    score: DealScore | None = None,
 ) -> ResearchSnapshotRecord:
     """Work the deal out once more and keep everything. The same token saves only one copy."""
-    payload = research_payload(opportunity, shipping, notes=notes, values=values, evidence=evidence)
+    payload = research_payload(
+        opportunity, shipping, notes=notes, values=values, evidence=evidence, score=score
+    )
     return store.save_research_snapshot(
         opportunity_identity=key,
         source=opportunity.source.value,
@@ -78,15 +86,18 @@ def save_prospect_snapshot(
     """Keep what is known and assumed about a possible purchase. Its saved plan counts."""
     prospect = Prospects(store).get(prospect_id)
     source = prospect.opportunity()
+    plan = BuyingPlans(store).get(prospect.prospect_id)
+    records = Comparables(store).list(prospect.prospect_id)
     return save_snapshot(
         store,
         prospect.research_key,
         source.opportunity,
         source.inbound_shipping,
         notes=source.notes,
-        values=BuyingPlans(store).get(prospect.prospect_id).deal_values,
-        evidence=evidence_set(Comparables(store).list(prospect.prospect_id), as_of=as_of),
+        values=plan.deal_values,
+        evidence=evidence_set(records, as_of=as_of),
         save_token=save_token,
+        score=plan.deal_score(records, as_of=as_of),
     )
 
 
