@@ -13,6 +13,7 @@ from tests.web_client import local_client
 
 WEB = Path(web_app.__file__).parent
 APP_CSS = (WEB / "static" / "app.css").read_text(encoding="utf-8")
+OPERATIONAL_CSS = (WEB / "static" / "operational.css").read_text(encoding="utf-8")
 PRIMARY_DESTINATIONS = (
     "/",
     "/deals",
@@ -77,8 +78,7 @@ def test_phone_form_controls_use_at_least_16px_text():
     font_rule = re.search(r"([^{}]*)\{font-size:max\(1rem,16px\)\}", rules)
     assert font_rule is not None
     selectors = {selector.strip() for selector in font_rule.group(1).split(",")}
-    # The compact comparable form sets its own textarea font, so it is listed explicitly.
-    assert {"input", "select", "textarea", ".compact-form textarea"} <= selectors
+    assert {"input", "select", "textarea"} <= selectors
     assert "min-height:44px" in rules
     # The Interval C login rule stays at 16px on every viewport.
     assert ".login-panel input{width:100%;box-sizing:border-box;font-size:16px}" in APP_CSS
@@ -194,16 +194,13 @@ def test_long_values_wrap_instead_of_widening_the_page():
     selectors = set(wrap_rule.group(1).split(","))
     for selector in (
         ".attachment-grid h3",
-        ".economics-grid strong",
         ".note-content",
-        ".deal-card h2",  # long unbroken listing titles on Deals cards and deal detail
-        ".deal-hero h2",
+        ".deal-card h2",  # long unbroken listing titles on Deals cards
     ):
         assert selector in selectors
+    assert re.search(r"\.item-header h1\{[^}]*overflow-wrap:anywhere", OPERATIONAL_CSS)
     assert "main{overflow-wrap:break-word}" in APP_CSS
-    assert "main :is(.two-col,.detail-grid,.deal-layout){grid-template-columns:minmax(0,1fr)}" in (
-        APP_CSS
-    )
+    assert "main :is(.two-col,.detail-grid){grid-template-columns:minmax(0,1fr)}" in APP_CSS
     assert ".attachment-grid img{display:block;max-width:100%;height:auto" in APP_CSS
 
 

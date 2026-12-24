@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from uuid import uuid4
 from urllib.parse import urlencode
@@ -25,16 +25,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from acquisition import acquire_opportunity
 from deals.analysis import ASSUMPTION_NAMES, analyze_deal, score_deal
 from deals.categories import DealCategory, normalize_category
-from deals.comparables import (
-    Comparable,
-    ComparableCondition,
-    ComparableEvidenceSet,
-    ComparableType,
-)
 from deals.ebay import EBAY_CATEGORY_MAP, normalize_ebay_item, normalize_search_results
 from deals.listing_state import ListingResearchMode
 from deals.outcomes import build_decision_outcome
-from deals.models import CostComponent, DealOpportunity, Money as DealMoney, SourceIdentity
+from deals.models import CostComponent, DealOpportunity
 from deals.research import EphemeralResearchStore
 from deals.snapshots import SnapshotPayloadError
 from deals.scoring import present_deal_score, present_frozen_deal_score
@@ -54,20 +48,23 @@ from inventory.store import (
     ResearchSnapshotValidationError,
 )
 from reports.csv_export import EXPORTS, ExportError
-from research.buying_plan import BuyingPlans
+from research.buying_plan import BuyingPlans, parse_buying
 from research.evidence import Comparables
 from research.links import search_links
 from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
-from web import ebay_account, security as web_security
+from web import ebay_account, evidence, live_listing, security as web_security
+from web.buying_advice import listed
 from web.context import (
     ROOT,
     STATIC,
     initialize_storage,
+    local_today,
     open_store as _store,
     post_fields as _post_fields,
     redirect as _redirect,
     render as _render,
+    submitted_forms,
     templates,
     today as _today,
 )
@@ -130,6 +127,8 @@ research_store = EphemeralResearchStore()
 # What can keep the owner's own eBay data away: the connection, or the service behind each page.
 _NO_LISTINGS = (SellerOAuthError, ActiveListingsApiError)
 _NO_ORDERS = (SellerOAuthError, FulfillmentApiError)
+_NO_LISTING = (EbayDiscoveryError, ValueError)
+_PRICE_IS_GONE = "That price is no longer here. Prices are kept until Flipper restarts."
 RESEARCH_COOKIE = "flipper_research"
 
 
@@ -185,19 +184,6 @@ def _taxonomy(client) -> tuple[dict[str, tuple[str, ...]], str]:
         return {}, getattr(getattr(client, "config", None), "marketplace_id", "EBAY_US")
 
 
-def _safe_discovery_error(exc: Exception) -> str:
-    if isinstance(exc, ValueError):
-        return "The eBay search filters are invalid. Check the entered values."
-    message = str(exc).casefold()
-    if "not configured" in message or "ebay_discovery_env" in message:
-        return "eBay discovery is not configured. Add matching environment credentials."
-    if "authentication" in message and ("rejected" in message or "malformed" in message):
-        return "eBay discovery authentication was rejected. Check the selected environment."
-    if "http 4" in message:
-        return "eBay discovery access was rejected. Check configuration and search filters."
-    return "eBay discovery is temporarily unavailable. Try again later."
-
-
 def _research_session(request: Request) -> str | None:
     value = request.cookies.get(RESEARCH_COOKIE)
     valid = value and len(value) == 32 and all(char in "0123456789abcdef" for char in value)
@@ -229,24 +215,6 @@ def _deal(request: Request, key: str) -> Callable[..., Candidate]:
         found = research_store.evidence_set(_research_session(request), key, as_of=_today())
         return partial(from_listing, f"/deals/ebay/{identity}", *_ebay_listing(identity), found)
     raise LookupError("no such kind of deal")
-
-
-def _comparable_from_fields(fields: dict[str, str], category: DealCategory) -> Comparable:
-    event_date = date.fromisoformat(fields["event_date"]) if fields.get("event_date") else None
-    return Comparable(
-        evidence_type=ComparableType(fields.get("evidence_type", "")),
-        source=fields.get("source", ""),
-        price=DealMoney.of(fields.get("price", ""), fields.get("currency", "")),
-        observed_date=date.fromisoformat(fields.get("observed_date", "")),
-        condition=ComparableCondition(fields.get("condition", "unknown")),
-        event_date=event_date,
-        source_identity=SourceIdentity(fields.get("source_identity", "other")),
-        source_reference_id=fields.get("source_reference_id"),
-        title=fields.get("title"),
-        source_url=fields.get("source_url"),
-        notes=fields.get("notes"),
-        category=category,
-    )
 
 
 @app.exception_handler(sqlite3.Error)
@@ -428,7 +396,7 @@ def deals_page(
                 )
             )
         except (EbayDiscoveryError, ValueError) as exc:
-            error = _safe_discovery_error(exc)
+            error = live_listing.no_results(exc)
     if listing_mode is ListingResearchMode.ACTIVE:
         if sort in {"price_asc", "price_desc"}:
             results.sort(key=lambda row: row[0].base_price.amount, reverse=sort.endswith("desc"))
@@ -449,8 +417,8 @@ def deals_page(
         presentation = present_frozen_deal_score(frozen.payload) if frozen else None
         if presentation is None:
             evaluation, _ = analyze_deal(opportunity, shipping, {})
-            evidence = research_store.evidence_set(_research_session(request), key, as_of=_today())
-            presentation = present_deal_score(score_deal(opportunity, evaluation, evidence))
+            noted = research_store.evidence_set(_research_session(request), key, as_of=_today())
+            presentation = present_deal_score(score_deal(opportunity, evaluation, noted))
         card_scores[key] = presentation
     purchases = possible_purchases(store, as_of=_today())
     preserved = {
@@ -494,40 +462,79 @@ def deals_page(
 
 @app.get("/deals/ebay/{item_id}", response_class=HTMLResponse)
 def deal_detail(request: Request, item_id: str):
-    values = dict(request.query_params)
+    return _listing_page(request, item_id)
+
+
+def _listing_page(
+    request: Request,
+    item_id: str,
+    found: tuple[DealOpportunity, CostComponent] | None = None,
+    *,
+    status_code: int = 200,
+    **context,
+) -> Response:
+    """Show one active listing. ``found`` is what eBay said about it a moment ago, if it was asked.
+
+    ``context`` brings back a form that was refused, with everything that was typed.
+    """
     try:
-        opportunity, shipping = _ebay_listing(item_id)
-        evaluation, _ = analyze_deal(opportunity, shipping, values)
-    except (EbayDiscoveryError, ValueError):
-        return _render(
-            request,
-            "error.html",
-            section="deals",
-            title="Deal unavailable",
-            message="The eBay opportunity could not be loaded or an assumption was invalid.",
-            status_code=503,
-        )
-    research_rows = research_store.list(_research_session(request), _research_key(item_id))
-    evidence = ComparableEvidenceSet(tuple(row.comparable for row in research_rows), as_of=_today())
+        opportunity, shipping = found or _ebay_listing(item_id)
+    except _NO_LISTING as exc:
+        return _no_listing(request, exc)
+    rows = research_store.list(_research_session(request), _research_key(item_id))
+    page = live_listing.view(
+        opportunity, shipping, rows, _typed_assumptions(request), as_of=_today()
+    )
+    if page["assumption_problem"]:
+        status_code = 400
+    query = request.query_params
     return _render(
         request,
         "deal_detail.html",
         section="deals",
-        title="Deal analysis",
-        opportunity=opportunity,
-        shipping=shipping,
-        evaluation=evaluation,
-        values=values,
+        title=opportunity.title,
         detail_path=f"/deals/ebay/{item_id}",
-        research_rows=research_rows,
-        evidence=evidence,
-        deal_score=score_deal(opportunity, evaluation, evidence),
-        comparable_types=ComparableType,
-        comparable_conditions=ComparableCondition,
-        source_identities=SourceIdentity,
-        today=_today().isoformat(),
         save_token=uuid4().hex,
+        status_code=status_code,
+        **evidence.choices(),
+        **page,
+        **{
+            "message": query.get("message", ""),
+            "error_message": query.get("error_message", ""),
+            "price_message": query.get("price_message", ""),
+            "price": {},
+            "price_problem": "",
+            "edited": "",
+            "bought": {"acquisition_source": "eBay"},
+            "bought_problem": "",
+            **context,
+        },
     )
+
+
+def _no_listing(request: Request, error: Exception) -> Response:
+    """Say why there is no page about this listing. A form that led here has changed nothing."""
+    stop = live_listing.unavailable(error)
+    return _render(
+        request,
+        "deal_unavailable.html",
+        section="deals",
+        title=stop.title,
+        obstacle=stop,
+        was_form=request.method == "POST",
+        status_code=stop.status_code,
+    )
+
+
+def _typed_assumptions(request: Request) -> dict[str, str]:
+    """What the address of the page assumes. It is what the owner typed, checked or not."""
+    query = request.query_params
+    return {name: query[name] for name in ASSUMPTION_NAMES if query.get(name, "").strip()}
+
+
+def _back_to_listing(request: Request, item_id: str, anchor: str, **messages: str) -> Response:
+    """Go back to the page after a form, still with the same assumptions."""
+    return _redirect(f"/deals/ebay/{item_id}#{anchor}", **_typed_assumptions(request) | messages)
 
 
 @app.get("/deals/compare", response_class=HTMLResponse)
@@ -636,24 +643,25 @@ def research_snapshot_detail(request: Request, snapshot_id: str):
 @app.post("/deals/ebay/{item_id}/snapshot")
 async def ebay_snapshot_save(request: Request, item_id: str):
     fields = await _post_fields(request)
-    path = f"/deals/ebay/{item_id}"
     key = _research_key(item_id)
     try:
-        opportunity, shipping = _ebay_listing(item_id)
+        opportunity, shipping = await run_in_threadpool(_ebay_listing, item_id)
+    except _NO_LISTING as exc:
+        return _no_listing(request, exc)
+    try:
+        assumed = parse_buying(fields, currency=opportunity.base_price.currency)
         snapshot = save_snapshot(
             _store(),
             key,
             opportunity,
             shipping,
             notes=None,
-            values={name: fields.get(name, "") for name in ASSUMPTION_NAMES},
+            values=assumed.assumptions,
             evidence=research_store.evidence_set(_research_session(request), key, as_of=_today()),
             save_token=fields.get("save_token", ""),
         )
-    except EbayDiscoveryError:
-        return _redirect(path, error_message="eBay discovery is unavailable.")
     except (LookupError, TypeError, ValueError) as exc:
-        return _redirect(path, error_message=str(exc))
+        return _redirect(f"/deals/ebay/{item_id}#content", error_message=explain(exc))
     return _redirect(f"/deals/history/{snapshot.snapshot_id}", message="Research snapshot saved.")
 
 
@@ -676,14 +684,22 @@ async def comparable_add(request: Request, item_id: str):
     fields = await _post_fields(request)
     session_id = _research_session(request) or uuid4().hex
     try:
-        opportunity, _ = _ebay_listing(item_id)
-        comparable = _comparable_from_fields(fields, opportunity.category)
-        research_store.add(session_id, _research_key(item_id), comparable)
-    except EbayDiscoveryError:
-        return _redirect(f"/deals/ebay/{item_id}", error_message="eBay discovery is unavailable.")
-    except (KeyError, TypeError, ValueError) as exc:
-        return _redirect(f"/deals/ebay/{item_id}", error_message=str(exc))
-    response = _redirect(f"/deals/ebay/{item_id}", message="Comparable added.")
+        found = await run_in_threadpool(_ebay_listing, item_id)
+    except _NO_LISTING as exc:
+        return _no_listing(request, exc)
+    try:
+        price = live_listing.read_price(fields, found[0], today=local_today())
+        research_store.add(session_id, _research_key(item_id), price)
+    except ValueError as exc:
+        return _listing_page(
+            request, item_id, found, price=fields, price_problem=explain(exc), status_code=400
+        )
+    response = _back_to_listing(
+        request,
+        item_id,
+        "prices",
+        price_message="Price added. It is kept until Flipper restarts.",
+    )
     response.set_cookie(
         RESEARCH_COOKIE,
         session_id,
@@ -697,62 +713,76 @@ async def comparable_add(request: Request, item_id: str):
 @app.post("/deals/ebay/{item_id}/comparables/{comparable_id}/edit")
 async def comparable_edit(request: Request, item_id: str, comparable_id: str):
     fields = await _post_fields(request)
-    session_id = _research_session(request)
-    if not session_id:
-        return _redirect(f"/deals/ebay/{item_id}", error_message="Comparable record was not found.")
     try:
-        opportunity, _ = _ebay_listing(item_id)
+        found = await run_in_threadpool(_ebay_listing, item_id)
+    except _NO_LISTING as exc:
+        return _no_listing(request, exc)
+    try:
+        price = live_listing.read_price(fields, found[0], today=local_today())
         research_store.replace(
-            session_id,
-            _research_key(item_id),
-            comparable_id,
-            _comparable_from_fields(fields, opportunity.category),
+            _research_session(request), _research_key(item_id), comparable_id, price
         )
-    except EbayDiscoveryError:
-        return _redirect(f"/deals/ebay/{item_id}", error_message="eBay discovery is unavailable.")
-    except (KeyError, LookupError, TypeError, ValueError) as exc:
-        return _redirect(f"/deals/ebay/{item_id}", error_message=str(exc))
-    return _redirect(f"/deals/ebay/{item_id}", message="Comparable updated.")
+    except LookupError:
+        return _back_to_listing(request, item_id, "prices", price_message=_PRICE_IS_GONE)
+    except ValueError as exc:
+        return _listing_page(
+            request,
+            item_id,
+            found,
+            price=fields,
+            price_problem=explain(exc),
+            edited=comparable_id,
+            status_code=400,
+        )
+    return _back_to_listing(request, item_id, "prices", price_message="Price saved.")
 
 
 @app.post("/deals/ebay/{item_id}/comparables/{comparable_id}/remove")
 async def comparable_remove(request: Request, item_id: str, comparable_id: str):
     await _post_fields(request)
-    session_id = _research_session(request)
     try:
-        if not session_id:
-            raise LookupError("comparable record was not found")
-        research_store.remove(session_id, _research_key(item_id), comparable_id)
-    except LookupError as exc:
-        return _redirect(f"/deals/ebay/{item_id}", error_message=str(exc))
-    return _redirect(f"/deals/ebay/{item_id}", message="Comparable removed.")
+        research_store.remove(_research_session(request), _research_key(item_id), comparable_id)
+    except LookupError:
+        return _back_to_listing(request, item_id, "prices", price_message=_PRICE_IS_GONE)
+    return _back_to_listing(request, item_id, "prices", price_message="Price removed.")
 
 
 @app.post("/deals/ebay/{item_id}/acquire")
 async def deal_acquire(request: Request, item_id: str):
     fields = await _post_fields(request)
-    required = {
-        "acquisition_cost": "actual acquisition cost",
-        "acquired_at": "actual acquisition date",
-        "acquisition_source": "actual acquisition source",
-    }
-    missing = [label for name, label in required.items() if not fields.get(name)]
-    if missing:
-        return _redirect(f"/deals/ebay/{item_id}", error_message=f"Required: {', '.join(missing)}.")
+    if (earlier := submitted_forms.earlier(fields.get("form_token", ""))) is not None:
+        return earlier
     try:
-        opportunity, _ = _ebay_listing(item_id)
-        record = acquire_opportunity(
-            _store(),
-            opportunity,
-            acquisition_cost=fields["acquisition_cost"],
-            acquired_at=fields["acquired_at"],
-            acquisition_source=fields["acquisition_source"],
+        found = await run_in_threadpool(_ebay_listing, item_id)
+    except _NO_LISTING as exc:
+        return _no_listing(request, exc)
+    labels = {
+        "acquisition_cost": "what you paid",
+        "acquired_at": "when you bought it",
+        "acquisition_source": "where you bought it",
+    }
+    problem = ""
+    if missing := [label for name, label in labels.items() if not fields.get(name)]:
+        problem = f"Enter {listed(missing)}."
+    else:
+        try:
+            record = acquire_opportunity(
+                _store(),
+                found[0],
+                acquisition_cost=fields["acquisition_cost"],
+                acquired_at=fields["acquired_at"],
+                acquisition_source=fields["acquisition_source"],
+            )
+        except ValueError as exc:
+            problem = explain(exc)
+    if problem:
+        return _listing_page(
+            request, item_id, found, bought=fields, bought_problem=problem, status_code=400
         )
-    except EbayDiscoveryError:
-        return _redirect(f"/deals/ebay/{item_id}", error_message="eBay discovery is unavailable.")
-    except (InventoryValidationError, ValueError) as exc:
-        return _redirect(f"/deals/ebay/{item_id}", error_message=str(exc))
-    return _redirect(f"/inventory/{record.inventory_id}", message="Acquisition recorded.")
+    return submitted_forms.remember(
+        fields.get("form_token", ""),
+        _redirect(f"/inventory/{record.inventory_id}", message=f"{record.inventory_id} added."),
+    )
 
 
 @app.get("/settings", response_class=HTMLResponse)

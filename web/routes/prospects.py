@@ -71,6 +71,8 @@ _TRIP_PARTS = (
     "additional_travel_cost",
     "round_trip_minutes",
 )
+# What the page of a live listing hands over to the form. A price is never among it.
+_LISTED_FACTS = ("title", "category", "condition", "source", "location_text", "source_url")
 _Fields = Mapping[str, str]
 
 
@@ -236,8 +238,11 @@ def _form(request: Request, fields: _Fields, prospect: ProspectRecord | None, **
 
 @router.get("/deals/opportunities/new", response_class=HTMLResponse)
 def new_prospect_form(request: Request):
+    """Start with what a link to this form says about the listing. Nothing is saved until later."""
     start = {"currency": USD, "category": DealCategory.ELECTRONICS.slug, "condition": "unknown"}
-    return _form(request, start, None)
+    query = request.query_params
+    known = {name: query[name] for name in _LISTED_FACTS if query.get(name)}
+    return _form(request, start | known, None, from_ebay=known.get("source") == "ebay")
 
 
 @router.post("/deals/opportunities")

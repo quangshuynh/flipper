@@ -9,7 +9,7 @@
 <div class="field-row">{{ f.choice('deal', 'category', 'Category', categories, fields.get('category', ''), required=true) }}{{ f.choice('deal', 'condition', 'Condition', conditions, fields.get('condition', ''), required=true) }}</div>
 </fieldset>
 <fieldset><legend>What the seller asks</legend>
-<div class="field-row">{{ f.field('deal', 'base_price', 'Asking price', fields.get('base_price', ''), kind='decimal', required=true) }}
+<div class="field-row">{{ f.field('deal', 'base_price', 'Asking price', fields.get('base_price', ''), 'Flipper does not copy this from eBay. Look at the asking price there and enter it.' if from_ebay else '', kind='decimal', required=true) }}
 <div class="field"><label for="deal-currency">Currency</label>
 <input id="deal-currency" name="currency" value="{{ fields.get('currency', '') }}" required minlength="3" maxlength="3" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
 {{ f.field('deal', 'inbound_shipping', 'Shipping to you', fields.get('inbound_shipping', ''), '0 when you pick it up. Blank means you do not know.', kind='decimal') }}</div>

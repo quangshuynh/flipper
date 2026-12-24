@@ -62,6 +62,7 @@ MAX_COMPARABLES_PER_OWNER = 100
 ADJUSTMENT_NOTE_MAX = 200
 MIN_ADJUSTMENT_BPS = -10_000  # -100 %
 MAX_ADJUSTMENT_BPS = 100_000  # +1000 %
+NO_MARKETPLACE = "Marketplace not recorded"
 EVIDENCE_LABELS: dict[ComparableType, str] = {
     ComparableType.SOLD: "sold price",
     ComparableType.ACTIVE_ASKING: "asking price",
@@ -129,7 +130,7 @@ class ComparableInput:
         """
         return Comparable(
             evidence_type=self.evidence_type,
-            source=self.marketplace or "Marketplace not recorded",
+            source=self.marketplace or NO_MARKETPLACE,
             price=Money(Decimal(self.price_cents).scaleb(-2), self.currency),
             observed_date=self.observed_on,
             condition=self.condition,

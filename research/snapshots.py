@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from deals.analysis import analyze_deal, assumption_components, score_deal
 from deals.comparables import ComparableEvidenceSet
-from deals.models import CostComponent, DealOpportunity, Money
+from deals.models import CostComponent, DealOpportunity
 from deals.snapshots import build_snapshot_payload
 from research.buying_plan import BuyingPlans
 from research.evidence import Comparables, evidence_set
@@ -21,6 +21,28 @@ from research.prospects import Prospects
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore, ResearchSnapshotRecord
+
+
+def research_payload(
+    opportunity: DealOpportunity,
+    shipping: CostComponent,
+    *,
+    notes: str | None,
+    values: Mapping[str, str],
+    evidence: ComparableEvidenceSet,
+) -> dict[str, Any]:
+    """Work a deal out, and return what a copy of it keeps. This saves nothing."""
+    evaluation, trip = analyze_deal(opportunity, shipping, values)
+    return build_snapshot_payload(
+        opportunity=opportunity,
+        shipping=shipping,
+        notes=notes,
+        assumption_components=assumption_components(values, opportunity.base_price.currency),
+        evaluation=evaluation,
+        trip=trip,
+        evidence=evidence,
+        deal_score=score_deal(opportunity, evaluation, evidence),
+    )
 
 
 def save_snapshot(
@@ -35,28 +57,16 @@ def save_snapshot(
     save_token: str,
 ) -> ResearchSnapshotRecord:
     """Work the deal out once more and keep everything. The same token saves only one copy."""
-    evaluation, trip = analyze_deal(opportunity, shipping, values)
-    currency = opportunity.base_price.currency
-    assumptions = assumption_components(values, currency)
-    payload = build_snapshot_payload(
-        opportunity=opportunity,
-        shipping=shipping,
-        notes=notes,
-        assumption_components=assumptions,
-        evaluation=evaluation,
-        trip=trip,
-        evidence=evidence,
-        deal_score=score_deal(opportunity, evaluation, evidence),
-    )
+    payload = research_payload(opportunity, shipping, notes=notes, values=values, evidence=evidence)
     return store.save_research_snapshot(
         opportunity_identity=key,
         source=opportunity.source.value,
         title=opportunity.title,
         category=opportunity.category.slug,
-        currency=currency,
+        currency=opportunity.base_price.currency,
         asking_price=opportunity.base_price.amount,
-        expected_resale=_amount(assumptions["expected_resale"].money),
-        expected_profit=_amount(evaluation.economics.expected_net_profit),
+        expected_resale=_amount(payload["assumptions"]["expected_resale"]["money"]),
+        expected_profit=_amount(payload["derived"]["expected_net_profit"]),
         payload=payload,
         save_token=save_token,
     )
@@ -80,5 +90,6 @@ def save_prospect_snapshot(
     )
 
 
-def _amount(money: Money | None) -> Decimal | None:
-    return None if money is None else money.amount
+def _amount(money: Mapping[str, str] | None) -> Decimal | None:
+    """The exact amount of one that the copy keeps, which is text there."""
+    return None if money is None else Decimal(money["amount"])

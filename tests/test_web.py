@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -1076,7 +1077,8 @@ def test_deals_workspace_search_detail_and_unknown_economics(monkeypatch, tmp_pa
     assert "Sold listings</a>" not in landing.text
     assert "Flipper contacts eBay only when you submit the search." in landing.text
     assert "Used mirrorless camera" in results.text
-    assert "Needs resale estimate" in results.text
+    assert "Shipping to you" in results.text and "USD 5.00" in results.text
+    assert "eBay API" not in results.text and "safe fallback" not in results.text
     assert 'aria-label="Deal Score"' in results.text
     assert "Deal Score" in results.text and "Unavailable" in results.text
     assert "Needs evaluation" in results.text
@@ -1086,11 +1088,10 @@ def test_deals_workspace_search_detail_and_unknown_economics(monkeypatch, tmp_pa
     assert "5.0 / 10" not in results.text
     assert 'href="/deals/ebay/v1|123|0">Evaluate deal</a>' in results.text
     assert 'class="active" href="/deals"' in results.text
-    assert "Profit velocity" in detail.text and "Unavailable" in detail.text
+    assert "It still needs the expected selling price" in detail.text
     assert "USD 20.00" in analyzed.text
-    assert "USD 2.86" in analyzed.text and "USD 5.00/day" in analyzed.text
-    assert "sold comparables" in analyzed.text
-    assert "sold comparable evidence in the asking-price currency is unavailable" in analyzed.text
+    assert "That is USD 2.86 to USD 5.00 a day" in analyzed.text
+    assert "There is no score yet. It still needs a sold price in US dollars." in analyzed.text
 
 
 def test_deal_detail_loads_comparable_rows_once(monkeypatch, tmp_path):
@@ -1170,7 +1171,8 @@ def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, t
     client, store = _client(monkeypatch, tmp_path)
     monkeypatch.setattr(web_app, "_discovery", _Discovery)
     form = client.get("/deals/ebay/v1%7C123%7C0").text
-    assert 'name="acquisition_cost" required inputmode="decimal"' in form
+    paid = re.search(r'<input id="bought-acquisition_cost"[^>]*>', form)[0]
+    assert ' value=""' in paid and " required" in paid and 'inputmode="decimal"' in paid
     missing = client.post(
         "/deals/ebay/v1%7C123%7C0/acquire",
         content="acquisition_cost=",
@@ -1186,8 +1188,8 @@ def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, t
         },
         follow_redirects=False,
     )
-    assert missing.status_code == acquired.status_code == 303
-    assert "Required" in missing.headers["location"]
+    assert (missing.status_code, acquired.status_code) == (400, 303)
+    assert "Enter what you paid, when you bought it and where you bought it." in missing.text
     assert acquired.headers["location"].startswith("/inventory/Q0001")
     record = store.get("Q0001")
     assert record.acquisition_cost == Decimal("47.25")
@@ -1340,15 +1342,16 @@ def test_comparable_add_edit_remove_prg_and_no_url_fetch(monkeypatch, tmp_path):
     }
     added = client.post("/deals/ebay/v1%7C123%7C0/comparables", data=fields, follow_redirects=False)
     assert added.status_code == 303
-    assert added.headers["location"].endswith("message=Comparable+added.")
+    assert added.headers["location"].endswith(
+        "?price_message=Price+added.+It+is+kept+until+Flipper+restarts.#prices"
+    )
     assert (
         "HttpOnly" in added.headers["set-cookie"]
         and "SameSite=strict" in added.headers["set-cookie"]
     )
     detail = client.get(added.headers["location"])
-    assert "Sold evidence" in detail.text and "USD 145.50" in detail.text
-    assert "User research" in detail.text and "Not verified by Flipper" in detail.text
-    assert "Expected profit" in detail.text and "Needs assumptions" in detail.text
+    assert "<strong>USD 145.50</strong> sold 2026-09-10 on Manual eBay research" in detail.text
+    assert "It still needs the expected selling price" in detail.text
     rows = next(iter(web_app.research_store._sessions.values()))["ebay:v1|123|0"]
     comparable_id = rows[0].comparable_id
     edited = client.post(
@@ -1358,7 +1361,7 @@ def test_comparable_add_edit_remove_prg_and_no_url_fetch(monkeypatch, tmp_path):
     )
     assert edited.status_code == 303
     changed = client.get(edited.headers["location"])
-    assert "Active asking evidence" in changed.text and "USD 150.00" in changed.text
+    assert "<strong>USD 150.00</strong> asking price, seen 2026-09-17" in changed.text
     removed = client.post(
         f"/deals/ebay/v1%7C123%7C0/comparables/{comparable_id}/remove",
         content="confirm=1",
@@ -1366,7 +1369,8 @@ def test_comparable_add_edit_remove_prg_and_no_url_fetch(monkeypatch, tmp_path):
         follow_redirects=False,
     )
     assert removed.status_code == 303
-    assert "No sold evidence" in client.get(removed.headers["location"]).text
+    emptied = client.get(removed.headers["location"]).text
+    assert "Price removed." in emptied and "Enter what similar ones sold for." in emptied
 
 
 def test_comparable_validation_cross_origin_and_independent_comparison(monkeypatch, tmp_path):
@@ -1397,8 +1401,8 @@ def test_comparable_validation_cross_origin_and_independent_comparison(monkeypat
         params=[("item_id", "v1|10|0"), ("item_id", "v1|20|0")],
     )
     assert rejected.status_code == 403
-    assert unsafe.status_code == added.status_code == 303
-    assert "source+URL+must+be+an+HTTPS" in unsafe.headers["location"]
+    assert (unsafe.status_code, added.status_code) == (400, 303)
+    assert "The link must start with https://" in unsafe.text
     assert compared.text.count(">USD 75.00</span>") == 1 and "1 sold" in compared.text
     assert "says nothing about how long yours will take" in compared.text
     assert "Only worked out for the possible purchases that you added." in compared.text
@@ -1438,16 +1442,31 @@ def test_a_possible_purchase_is_compared_with_a_live_listing(monkeypatch, tmp_pa
     assert "50 minutes" in compared.text
 
 
-def test_discovery_failures_are_distinct_and_sanitized():
-    assert "filters are invalid" in web_app._safe_discovery_error(ValueError("bad decimal"))
-    assert "not configured" in web_app._safe_discovery_error(
-        web_app.EbayDiscoveryError("eBay discovery is not configured")
-    )
-    rejected = web_app._safe_discovery_error(
-        web_app.EbayDiscoveryError("authentication rejected secret-token-value")
-    )
-    assert "authentication was rejected" in rejected
-    assert "secret-token-value" not in rejected
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (ValueError("bad decimal secret-token-value"), "Use at most 100 characters, and prices"),
+        ("eBay discovery failed (HTTP 400) secret-token-value", "eBay cannot search for that."),
+        ("eBay discovery is not configured", "eBay search is not set up."),
+        ("authentication rejected secret-token-value", "does not accept your developer keys"),
+        ("eBay discovery failed (HTTP 403)", "does not accept your developer keys"),
+        ("eBay discovery is temporarily unavailable", "Try again in a few minutes."),
+        ("eBay discovery authentication is temporarily unavailable", "Try again in a few minutes."),
+    ],
+)
+def test_a_failed_search_says_what_to_do_and_keeps_the_form(monkeypatch, tmp_path, error, text):
+    client, _ = _client(monkeypatch, tmp_path)
+    for name in ("EBAY_DISCOVERY_CLIENT_ID", "EBAY_DISCOVERY_CLIENT_SECRET"):
+        monkeypatch.setenv(name, "example")
+
+    def broken():
+        raise error if isinstance(error, ValueError) else web_app.EbayDiscoveryError(error)
+
+    monkeypatch.setattr(web_app, "_discovery", broken)
+    page = client.get("/deals", params={"q": "camera", "minimum_price": "12.5x"})
+    assert page.status_code == 200
+    assert text in page.text and 'value="12.5x"' in page.text
+    assert "secret-token-value" not in page.text and "eBay discovery" not in page.text
 
 
 def test_research_snapshot_history_detail_immutability_and_link(monkeypatch, tmp_path):
@@ -1619,4 +1638,4 @@ def test_ebay_snapshot_captures_normalized_api_facts_without_raw_secrets(monkeyp
     assert "oauth" not in serialized.casefold()
     assert "raw_response" not in serialized.casefold()
     results = client.get("/deals?q=camera")
-    assert "From latest saved evaluation" in results.text
+    assert "From your latest snapshot" in results.text

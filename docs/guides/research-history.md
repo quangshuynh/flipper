@@ -9,7 +9,7 @@ underestimate how long things take to sell.
 | Where | Button | What it keeps |
 | --- | --- | --- |
 | On a [possible purchase](possible-purchases.md) | **Save snapshot** | What the seller asks, your assumptions, the prices you found, the trip, and every result |
-| On an [eBay listing](ebay-discovery.md) you opened from the search | **Save research snapshot** | The same for that listing, as eBay reported it at that moment |
+| On an [eBay listing](ebay-discovery.md) you opened from the search | **Save snapshot** | The same for that listing, as eBay reported it at that moment |
 
 A possible purchase stays in your database anyway, together with its prices and its plan. The
 snapshot freezes them, so that it still shows the plan as it was when you change your mind. An eBay

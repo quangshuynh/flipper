@@ -103,7 +103,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .deal-search{display:grid;grid-template-columns:2fr repeat(5,1fr) auto;gap:.7rem;align-items:end;padding:1rem;margin-bottom:1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
 .deal-search label{display:grid;gap:.3rem;color:var(--ink-2);font-size:.75rem;font-weight:750}
 .deal-search input{min-width:0}
-.result-head,.deal-card-head,.card-actions{display:flex;justify-content:space-between;align-items:center;gap:.7rem}
+.result-head,.card-actions{display:flex;justify-content:space-between;align-items:center;gap:.7rem}
 .card-actions{flex-wrap:wrap;justify-content:flex-start}
 .result-head{flex-wrap:wrap;margin:1.2rem 0 .8rem}
 .result-head strong{font:900 1.2rem/1.2 var(--font-display)}
@@ -113,7 +113,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .deal-card:hover{box-shadow:var(--shadow-lift)}
 .deal-card h2{margin:.7rem 0 .6rem;min-height:2.6em;font-size:1.05rem;line-height:1.3}
 .deal-card h2 a{color:var(--ink);text-decoration:none}.deal-card h2 a:hover{text-decoration:underline}
-.deal-card-head{color:var(--ink-2);font-size:.76rem;font-weight:700}
+.deal-card-head{margin:0;color:var(--ink-2);font-size:.76rem;font-weight:700}
 .deal-price{display:flex;align-items:baseline;flex-wrap:wrap;gap:.2rem .5rem;margin:0 0 .6rem}
 .deal-price strong{display:inline-flex;align-items:center;gap:.4rem;padding:.15rem .7rem .15rem .55rem;border:var(--stroke) solid var(--line);border-radius:var(--pill) 8px 8px var(--pill);border-color:var(--accent-edge);background:var(--yellow);color:var(--on-accent);font:900 1.3rem/1.2 var(--font-display);font-variant-numeric:tabular-nums}
 .deal-price strong::before{content:"";width:.45rem;height:.45rem;border:var(--stroke) solid var(--on-accent);border-radius:50%;background:var(--paper)}
@@ -122,22 +122,8 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .deal-facts div{display:flex;justify-content:space-between;gap:1rem;padding:.4rem 0;border-top:1px solid var(--line-soft)}
 .deal-facts dt{color:var(--muted)}
 .deal-facts dd{margin:0;text-align:right;font-weight:700}
-.evidence-strip{display:grid;gap:.1rem;margin:auto 0 .8rem;padding:.7rem .85rem;border:var(--stroke) dashed var(--warning-ink);border-radius:var(--radius-sm);background:var(--warning-soft)}
-.evidence-strip.saved{border-style:solid;border-color:var(--provisional-ink);background:var(--provisional-soft)}
-.evidence-strip span{color:var(--ink-2);font-size:.78rem}
 .deal-card .deal-score-card{margin-bottom:.8rem}
 .deal-score-card.is-available{background:var(--sky)}.deal-score-card.is-unavailable{border-style:dashed;background:var(--unknown-soft)}
-.deal-hero,.deal-layout,.economics-grid{display:grid;gap:1rem}
-.deal-hero{grid-template-columns:1fr auto;align-items:center}
-.asking{display:grid;justify-items:end;text-align:right}
-.asking strong{padding:.15rem .8rem;border:var(--stroke) solid var(--accent-edge);border-radius:var(--pill);background:var(--yellow);color:var(--on-accent);font:900 1.8rem/1.2 var(--font-display)}
-.asking small,.asking span{color:var(--muted)}
-.deal-layout{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}
-.economics-grid{grid-template-columns:repeat(3,1fr)}
-.economics-grid article{padding:.85rem;border:var(--stroke) solid var(--line-soft);border-radius:var(--radius-sm);background:var(--paper-2)}
-.economics-grid span,.economics-grid strong{display:block}
-.economics-grid span{color:var(--muted);font-size:.75rem;font-weight:700}
-.economics-grid strong{margin-top:.2rem;font-size:1.08rem}
 
 /* Sales and reconciliation */
 .recon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
@@ -219,10 +205,11 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 /* What the seller says about something you may buy */
 .seller-facts{margin-bottom:1rem;overflow:hidden;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
 .seller-facts dl{display:flex;flex-wrap:wrap;gap:1px;margin:0;background:var(--line-soft)}
-.seller-facts dl>div{flex:1 1 150px;display:grid;align-content:start;gap:.2rem;min-width:0;padding:.95rem 1.35rem 1rem;background:var(--paper)}
+.seller-facts dl>div{flex:1 1 140px;display:grid;align-content:start;gap:.2rem;min-width:0;padding:.95rem 1.35rem 1rem;background:var(--paper)}
+.seller-facts dl>div:first-child{min-width:max-content}
 .seller-facts dt{color:var(--muted)}
 .seller-facts dd{margin:0;font-weight:700;overflow-wrap:anywhere}
-.seller-facts dd strong{font:900 clamp(1.3rem,2vw,1.7rem)/1.15 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.seller-facts dd strong{white-space:nowrap;font:900 clamp(1.3rem,2vw,1.7rem)/1.15 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .seller-facts>p{margin:0;padding:.9rem 1.35rem 1rem;border-top:1px solid var(--line-soft);color:var(--ink-2)}
 .score-value strong{font:900 1.5rem/1.2 var(--font-display)}
 .put-away>summary{font-weight:700}
@@ -260,6 +247,8 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .selling>.panel{margin:0}
 .stack>.panel>details:not(:first-child){margin-top:.6rem;padding-top:.7rem;border-top:1px solid var(--line-soft)}
 .stack>.panel>details>.form{margin-top:.8rem}
+.found-price summary{font-weight:500}
+.found-price summary small{display:block;margin:.1rem 0 0 1.15rem;color:var(--muted);font-weight:500;overflow-wrap:anywhere}
 .ledger .card-actions{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
 
 /* Every price that matters, from the lowest to the highest, with what it would leave */
@@ -371,8 +360,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(max-width:520px){.item-header h1{max-width:none}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
 @media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:900px){.deal-layout{grid-template-columns:1fr}}
-@media(max-width:650px){.deal-search,.deal-grid,.economics-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.deal-hero{grid-template-columns:1fr}.asking{justify-items:start;text-align:left}.card-actions{align-items:stretch;flex-direction:column}}
+@media(max-width:650px){.deal-search,.deal-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.card-actions{align-items:stretch;flex-direction:column}}
 @media(min-width:1280px){.months td:nth-child(4){white-space:nowrap}}
 @media(max-width:1280px){.report :is(th,td){padding-inline:.6rem}}
 @media(max-width:1060px){.report :where(.table-rows) :is(th,td){padding-inline:.35rem}}

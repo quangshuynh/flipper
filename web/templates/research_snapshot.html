@@ -38,7 +38,7 @@
 <div class="with-receipt">
 <section class="receipt" aria-labelledby="expected-title"><h2 id="expected-title">What you expected</h2>
 <dl>{% for line in research.lines %}<div{% if line.kind %} class="{{ line.kind }}"{% endif %}><dt>{{ line.label }}</dt><dd>{% if line.text is none %}{{ v.unknown() }}{% else %}{{ line.text }}{% endif %}</dd></div>{% endfor %}</dl>
-{% if research.expected_return %}<p>A return of {{ research.expected_return }} on what it would cost you.</p>{% endif %}
+{% if research.expected_return %}<p>A return of {{ research.expected_return }} on what it would cost you.{% if research.per_day %} {{ research.per_day }}{% endif %}</p>{% endif %}
 {% if research.problems %}<p>It could not be worked out, because {{ research.problems|join(', and ') }}.</p>{% endif %}
 {% if research.trip %}<p>{{ research.trip }}</p>{% endif %}
 <p>These were estimates, and none of them is part of your accounts.</p></section>

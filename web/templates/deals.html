@@ -11,7 +11,7 @@
   <strong>Unavailable</strong>
   <small>{{ score.unavailable_reason }}</small>
   {% endif %}
-  {% if score.frozen %}<small>From latest saved evaluation</small>{% endif %}
+  {% if score.frozen %}<small>From your latest snapshot</small>{% endif %}
 </section>
 {% endmacro %}
 {% macro most_to_pay(row) %}{% set advice = row.advice %}
@@ -88,19 +88,14 @@
     {% set key = 'ebay:' ~ opportunity.source_listing_id %}
     <article class="deal-card">
       <label class="compare-select"><input type="checkbox" name="opportunity_key" value="{{ key }}"> Add to comparison</label>
-      <div class="deal-card-head"><span class="badge source">eBay API</span><span>{{ opportunity.category.label }}</span></div>
+      <p class="deal-card-head">{{ opportunity.category.label }}</p>
       <h2><a href="/deals/ebay/{{ opportunity.source_listing_id }}">{{ opportunity.title }}</a></h2>
       <p class="deal-price"><strong>{{ opportunity.base_price.amount|money(opportunity.base_price.currency) }}</strong><small>Asking price</small></p>
       <dl class="deal-facts">
-        <div><dt>Inbound shipping</dt><dd>{% if shipping.money %}{{ shipping.money.amount|money(shipping.money.currency) }}{% else %}Unknown{% endif %}</dd></div>
-        <div><dt>Condition</dt><dd>{{ opportunity.condition or 'Unknown' }}</dd></div>
-        <div><dt>Source location</dt><dd>{{ opportunity.location_text or 'Unknown' }}</dd></div>
+        <div><dt>Shipping to you</dt><dd>{% if shipping.money %}{{ shipping.money.amount|money(shipping.money.currency) }}{% else %}Unknown{% endif %}</dd></div>
+        <div><dt>Condition</dt><dd>{{ opportunity.condition or 'Not stated' }}</dd></div>
+        <div><dt>Location</dt><dd>{{ opportunity.location_text or 'Not stated' }}</dd></div>
       </dl>
-      {% if card_scores[key].frozen %}
-      <div class="evidence-strip saved"><strong>Saved evaluation available</strong><span>Latest immutable research snapshot</span></div>
-      {% else %}
-      <div class="evidence-strip"><strong>Needs resale estimate</strong><span>{{ opportunity.category_provenance.label }}</span></div>
-      {% endif %}
       {{ score_card(card_scores[key]) }}
       <div class="card-actions"><a class="button" href="/deals/ebay/{{ opportunity.source_listing_id }}">Evaluate deal</a>{% if opportunity.url %}<a class="button secondary" href="{{ opportunity.url }}" target="_blank" rel="noopener noreferrer">View on eBay</a>{% endif %}</div>
     </article>

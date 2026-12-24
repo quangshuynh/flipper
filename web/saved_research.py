@@ -1,7 +1,7 @@
-"""A saved copy of the research on a purchase, prepared for its page.
+"""The research on one deal, prepared for a page: as it is right now, or as a copy kept it.
 
-The copy never changes. What became of the item is looked up each time the page is opened and set
-beside what was expected. Amounts are rounded to cents here, and the copy keeps them exactly.
+A saved copy never changes. What became of the item is looked up each time its page is opened and
+set beside what was expected. Amounts are rounded to cents here, and the copy keeps them exactly.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from deals.outcomes import DecisionOutcome, OutcomeMetric
 from inventory.amounts import format_exact
 from inventory.store import ResearchSnapshotRecord
 from reports.service import ProfitState
+from research.evidence import NO_MARKETPLACE
 from research.prospects import PROSPECT_SOURCES
 from web.context import money_to_cents, percent
 from web.evidence import CONDITION_CHOICES
@@ -59,7 +60,7 @@ class SavedPrice:
 
 @dataclass(frozen=True)
 class SavedResearch:
-    """What was known and assumed on the day the copy was saved."""
+    """What was known and assumed, on the day a copy was saved or right now."""
 
     source: str
     condition: str
@@ -70,6 +71,7 @@ class SavedResearch:
     category_match: str
     lines: tuple[Line, ...]
     expected_return: str
+    per_day: str  # what a profit comes to per day, as a sentence
     problems: tuple[str, ...]
     trip: str
     prices: tuple[SavedPrice, ...]
@@ -121,8 +123,13 @@ def _counted(count: int, unit: str) -> str:
 
 
 def saved_research(snapshot: ResearchSnapshotRecord) -> SavedResearch:
-    payload = snapshot.payload or {}
-    source = _text(payload, "opportunity", "source") or snapshot.source
+    asking = Money(snapshot.asking_price, snapshot.currency)
+    return described(snapshot.payload or {}, asking, snapshot.source)
+
+
+def described(payload: Mapping[str, Any], asking: Money, source: str) -> SavedResearch:
+    """Put what a copy keeps into words. ``source`` counts where the payload names none."""
+    source = _text(payload, "opportunity", "source") or source
     condition = _text(payload, "opportunity", "condition") or "unknown"
     roi = _number(payload, "derived", "roi")
     score = _at(payload, "derived", "deal_score")
@@ -134,8 +141,9 @@ def saved_research(snapshot: ResearchSnapshotRecord) -> SavedResearch:
         notes=_text(payload, "opportunity", "notes"),
         url=_text(payload, "opportunity", "url"),
         category_match=_text(payload, "derived", "confidence", "category_match"),
-        lines=tuple(_lines(snapshot, payload)),
+        lines=tuple(_lines(asking, payload)),
         expected_return="" if roi is None else percent(roi),
+        per_day=_pace(payload),
         problems=tuple(_listed(payload, "derived", "unavailable_reasons")),
         trip=_trip_text(payload),
         prices=tuple(_price(entry) for entry in _listed(payload, "comparables")),
@@ -155,10 +163,10 @@ def _line(label: str, component: Any, *, is_paid: bool = False) -> Line | None:
     return Line(label, _shown(Money(-money.amount, money.currency) if is_paid else money))
 
 
-def _lines(snapshot: ResearchSnapshotRecord, payload: Mapping[str, Any]) -> Iterator[Line]:
+def _lines(asking: Money, payload: Mapping[str, Any]) -> Iterator[Line]:
     """How the expected result added up. Costs known to be zero are left out."""
     assumed = _at(payload, "assumptions")
-    yield Line("Asking price", money_to_cents(snapshot.asking_price, snapshot.currency))
+    yield Line("Asking price", _shown(asking))
     for line in (
         _line("Shipping to you", _at(payload, "source_facts", "inbound_shipping")),
         _line("Tax on the purchase", _at(assumed, "tax")),
@@ -184,6 +192,20 @@ def _lines(snapshot: ResearchSnapshotRecord, payload: Mapping[str, Any]) -> Iter
     is_loss = profit is not None and profit.amount < 0
     result = Money(-profit.amount, profit.currency) if is_loss else profit
     yield Line("Loss" if is_loss else "Profit", _shown(result), "receipt-total")
+
+
+def _pace(payload: Mapping[str, Any]) -> str:
+    """What the profit comes to per day. A loss has no pace worth knowing."""
+    profit = _money(payload, "derived", "expected_net_profit")
+    pace = _at(payload, "derived", "profit_velocity")
+    slow = _shown(_money(pace, "conservative_profit_per_day"))
+    fast = _shown(_money(pace, "optimistic_profit_per_day"))
+    low, high = (_at(payload, "time_to_sale", f"{name}_days") for name in ("minimum", "maximum"))
+    if None in (profit, slow, fast, low, high) or profit.amount <= 0:
+        return ""
+    amounts = slow if slow == fast else f"{slow} to {fast}"
+    days = _counted(high, "day") if low == high else f"{low} to {high} days"
+    return f"That is {amounts} a day if it sells within {days}."
 
 
 def _trip_text(payload: Mapping[str, Any]) -> str:
@@ -218,7 +240,7 @@ def _price(entry: Mapping[str, Any]) -> SavedPrice:
     condition = _text(entry, "condition") or "unknown"
     return SavedPrice(
         amount=_shown(_money(entry, "price")) or "Unknown",
-        when=f"{when} on {source}" if source else when,
+        when=f"{when} on {source}" if source and source != NO_MARKETPLACE else when,
         condition=(
             "Condition not stated"
             if condition == "unknown"

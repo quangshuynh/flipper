@@ -203,10 +203,7 @@ def from_listing(
     values = parse_buying(changes or {}, currency=currency).assumptions
     evaluation, _ = analyze_deal(opportunity, shipping, values)
     trip_cost, trip = analyze_trip(values, currency)
-    known = {name for name, value in values.items() if value}
-    if trip_cost.money is not None:
-        known.add("travel_cost")
-    missing = [label for name, label in AMOUNT_NAMES.items() if name not in known]
+    missing = missing_amounts(values, currency)
     if shipping.money is None:
         missing.append(SHIPPING_TO_YOU)
     condition = (opportunity.condition or "").replace("_", " ").lower()
@@ -236,6 +233,14 @@ def from_listing(
         ),
         fields=values,
     )
+
+
+def missing_amounts(values: Mapping[str, str], currency: str) -> list[str]:
+    """What nobody has said yet of what buying one thing and selling it again takes."""
+    known = {name for name, value in values.items() if value}
+    if analyze_trip(values, currency)[0].money is not None:
+        known.add("travel_cost")
+    return [label for name, label in AMOUNT_NAMES.items() if name not in known]
 
 
 # The answers

@@ -163,9 +163,9 @@ in `web/security.py`:
 
 Every other route is private, including routes added later: dashboard, Deals, Research History,
 inventory and attachments, sales and accounting, Insights, Analyze, Settings, the page for backups
-and exports, eBay Listings and Sales, and every mutation. Unauthenticated private `GET`s redirect to
-login. Unauthenticated mutations get `401 Sign in required. No changes were made.` before any route
-or domain code runs; they are never redirected. The tests keep a classification table of every
+and exports, the eBay pages, and every mutation. Unauthenticated private `GET`s redirect to login.
+Unauthenticated mutations get `401 Sign in required. No changes were made.` before any route or
+domain code runs; they are never redirected. The tests keep a classification table of every
 registered route and fail when a new route is not classified. FastAPI's generated `/docs`, `/redoc`,
 and `/openapi.json` are not served by the private app.
 

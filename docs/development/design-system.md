@@ -98,7 +98,7 @@ they work without a script:
 - The words on a page are the ones in the guides. A button says exactly what happens, and the
   confirmation uses the same words: **Save purchase costs**, then "Purchase costs saved."
 - Sentence case and full words: "prices you found" instead of "comps", and "Marketplace fees"
-  instead of `marketplace_fee`. The pages about live eBay data still have a few older labels.
+  instead of `marketplace_fee`.
 - Amounts read `USD 1,234.56`, a loss says so in words, and dates are `2026-12-22`. Filters in
   `web/context.py` do this. `unbroken` keeps an amount or a date on one line.
 - An accepted form redirects to `#content`, so the confirmation is the first thing on the screen. A
