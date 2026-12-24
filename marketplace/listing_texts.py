@@ -161,11 +161,11 @@ class ListingTexts:
             at = self._store.now()
             draft = _draft(connection, item["internal_id"])
             before = draft["defects"] if draft is not None else ""
+            # The time of the row stays: it says when the text of an earlier version was saved.
             connection.execute(
                 """INSERT INTO listing_drafts (inventory_internal_id, defects, updated_at)
                 VALUES (?, ?, ?)
-                ON CONFLICT (inventory_internal_id) DO UPDATE SET
-                    defects = excluded.defects, updated_at = excluded.updated_at""",
+                ON CONFLICT (inventory_internal_id) DO UPDATE SET defects = excluded.defects""",
                 (item["internal_id"], flaws, at),
             )
             if flaws != before:

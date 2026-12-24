@@ -273,6 +273,7 @@ def write_pricing(
     connection: sqlite3.Connection, inventory_internal_id: int, inputs: PricingInputs, *, at: str
 ) -> None:
     """Store an item's assumptions inside the caller's transaction."""
+    # The row can hold the text of an earlier version, and its time is when that was saved.
     connection.execute(
         """INSERT INTO listing_drafts (
             inventory_internal_id, asking_price_cents, minimum_offer_cents, fee_rate_bps,
@@ -283,8 +284,7 @@ def write_pricing(
             minimum_offer_cents = excluded.minimum_offer_cents,
             fee_rate_bps = excluded.fee_rate_bps,
             fixed_fee_cents = excluded.fixed_fee_cents,
-            shipping_cost_cents = excluded.shipping_cost_cents,
-            updated_at = excluded.updated_at""",
+            shipping_cost_cents = excluded.shipping_cost_cents""",
         (
             inventory_internal_id,
             inputs.asking_price_cents,

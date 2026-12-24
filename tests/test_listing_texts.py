@@ -128,6 +128,13 @@ def test_text_from_before_belongs_to_ebay_until_it_is_replaced(store, texts):
     assert ItemPricing(store).inputs("Q0001").asking_price_cents == 75_000
 
 
+def test_text_from_before_keeps_the_day_it_was_saved_on(store, texts):
+    _old_draft(store, title="Old title", description="Old text", saved="2026-09-05")
+    ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "750"}))
+    texts.save_flaws("Q0001", "Scuff")
+    assert texts.by_platform("Q0001")["ebay"].saved_at == "2026-09-05T10:00:00Z"
+
+
 def test_draft_without_a_text_is_not_a_saved_text(store, texts):
     _old_draft(store, defects="Scuff", asking=75_000)
     assert texts.by_platform("Q0001") == {}

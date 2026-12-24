@@ -78,5 +78,5 @@ as your eBay text, and its flaws, prices, and shipping were kept as well.
 
 The condition that you chose for the draft is only offered, because it could say **Used** without
 saying whether you had tested the item. As long as the item has no condition of its own, its
-**Listing text** and **Details** tabs name the one from the draft. **Take it over** fills it into the
-form, and it counts once you save the details.
+**Listing text** and **Details** tabs name the one from the draft. **Take it over** fills it into
+the form, and it counts once you save the details.
