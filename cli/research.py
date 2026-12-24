@@ -89,7 +89,8 @@ def add_prospect_commands(prospects) -> None:
         "add",
         _add_prospect,
         "keep something that you may buy",
-        more="Nothing is bought yet, and the asking price is no cost.",
+        more="Nothing is bought yet, and the asking price is no cost. What you leave out stays "
+        "unknown.",
     )
     _add_prospect_options(add, required=True)
 
@@ -122,8 +123,10 @@ def add_prospect_commands(prospects) -> None:
 
 
 def _add_prospect_options(parser: argparse.ArgumentParser, *, required: bool) -> None:
-    parser.add_argument("--title", required=required)
-    parser.add_argument("--asking-price", dest="base_price", required=required)
+    parser.add_argument("--title", required=required, help="what it is")
+    parser.add_argument(
+        "--asking-price", dest="base_price", required=required, help="what the seller asks"
+    )
     parser.add_argument(
         "--source",
         type=_source,
@@ -132,15 +135,17 @@ def _add_prospect_options(parser: argparse.ArgumentParser, *, required: bool) ->
         help="where it is offered, facebook for short",
     )
     parser.add_argument("--inbound-shipping", help="shipping you would pay, 0 for none")
-    parser.add_argument("--condition", choices=_CONDITIONS)
+    parser.add_argument(
+        "--condition", choices=_CONDITIONS, help="its condition, as far as you know it"
+    )
     parser.add_argument(
         "--category",
         help="such as gpu, see: inventory categories (for a new one: electronics)",
     )
     parser.add_argument("--currency", help="three-letter code (for a new one: USD)")
-    parser.add_argument("--url", dest="source_url")
-    parser.add_argument("--location", dest="location_text")
-    parser.add_argument("--notes")
+    parser.add_argument("--url", dest="source_url", help="link to the offer")
+    parser.add_argument("--location", dest="location_text", help="where to pick it up")
+    parser.add_argument("--notes", help="notes for yourself")
 
 
 def _source(text: str) -> str:
@@ -268,7 +273,8 @@ def add_comparable_commands(comparables) -> None:
         "add",
         _add_comparable,
         "record what a similar item sold for, or what a seller asks",
-        more="Only sold prices form an estimate. Asking prices are shown beside it.",
+        more="Only sold prices form an estimate. Asking prices are shown beside it. What you leave "
+        "out stays unknown.",
     )
     _add_owner(add)
     _add_comparable_options(add, required=True)
@@ -340,11 +346,11 @@ def _add_comparable_options(parser: argparse.ArgumentParser, *, required: bool) 
     price.add_argument("--asking", metavar="PRICE", help="what a seller asks")
     parser.add_argument("--shipping", help="shipping the buyer pays on top, 0 for none")
     parser.add_argument("--date", dest="event_date", help="day it was sold or listed (YYYY-MM-DD)")
-    parser.add_argument("--condition", choices=_CONDITIONS)
+    parser.add_argument("--condition", choices=_CONDITIONS, help="the condition it was in")
     parser.add_argument("--marketplace", dest="source", help=MARKETPLACES)
-    parser.add_argument("--title")
-    parser.add_argument("--url", dest="source_url")
-    parser.add_argument("--notes")
+    parser.add_argument("--title", help="title of the listing")
+    parser.add_argument("--url", dest="source_url", help="link to the listing")
+    parser.add_argument("--notes", help="notes for yourself")
     parser.add_argument(
         "--adjust-percent",
         dest="adjustment_percent",
@@ -355,7 +361,7 @@ def _add_comparable_options(parser: argparse.ArgumentParser, *, required: bool) 
         "--adjust-amount",
         dest="adjustment_amount",
         metavar="AMOUNT",
-        help="the same in USD, such as -15 for a missing cooler",
+        help="the same as an amount, such as -15 for a missing cooler",
     )
     parser.add_argument("--adjust-note", dest="adjustment_note", metavar="TEXT", help="the reason")
     parser.add_argument(
@@ -563,7 +569,7 @@ def add_value_command(inventory) -> None:
     value.add_argument("--low", help="lowest price you expect, with --set")
     value.add_argument("--high", help="highest price you expect, with --set")
     value.add_argument("--date", help="day of your judgment, with --set (default today)")
-    value.add_argument("--note")
+    value.add_argument("--note", help="a note for yourself, such as why you think so")
 
 
 def value_line(value: ValueRecord) -> str:

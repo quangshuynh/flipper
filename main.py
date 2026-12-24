@@ -436,16 +436,38 @@ def _order_date_range(
     return start_utc, inclusive_end
 
 
+def _add_order_days(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--from",
+        dest="start",
+        type=_parse_date,
+        help="first day (YYYY-MM-DD, default 30 days before the last)",
+    )
+    command.add_argument(
+        "--to", dest="end", type=_parse_date, help="last day (YYYY-MM-DD, default today)"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = cli.Parser(description="Flipper resale analysis CLI")
     commands = parser.add_subparsers(dest="command")
     acquire = commands.add_parser(
-        "acquire", help="explicitly analyze and record one exported listing as acquired"
+        "acquire",
+        help="record one listing of an exported feed as bought",
+        description="Record one listing of an exported feed as bought, and keep what Flipper "
+        "estimates it to be worth.",
     )
-    acquire.add_argument("--listing-id", required=True)
-    acquire.add_argument("--feed", type=Path, default=DEFAULT_JSON_PATH)
     acquire.add_argument(
-        "--cost", type=exact_number, required=True, help="actual acquisition cost in USD"
+        "--listing-id", required=True, help="ID of the listing in the feed, such as fb_101"
+    )
+    acquire.add_argument(
+        "--feed",
+        type=Path,
+        default=DEFAULT_JSON_PATH,
+        help="file that holds the listing (default: data/listings.json)",
+    )
+    acquire.add_argument(
+        "--cost", type=exact_number, required=True, help="what you paid in USD, in total"
     )
     acquire.add_argument(
         "--acquired-at",
@@ -454,84 +476,107 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="day you bought it (YYYY-MM-DD)",
     )
-    acquire.add_argument("--source", help="actual acquisition source; defaults to listing source")
-    acquire.add_argument("--notes", default="")
+    acquire.add_argument("--source", help="where you bought it (default: where it was listed)")
+    acquire.add_argument("--notes", default="", help="notes for yourself")
     acquire.add_argument("--database", default=None, help=argparse.SUPPRESS)
     deals = commands.add_parser("deals", help="analyze source-neutral deal economics")
     deal_commands = deals.add_subparsers(dest="deals_command", required=True)
     deal_analyze = deal_commands.add_parser(
-        "analyze", help="analyze one explicitly supplied synthetic or manual opportunity"
+        "analyze",
+        help="work out one deal from numbers that you type",
+        description="Work out one deal from numbers that you type. Nothing is looked up or stored. "
+        "A cost that you leave out is not counted, and the answer names it.",
     )
-    deal_analyze.add_argument("--title", required=True)
+    deal_analyze.add_argument("--title", required=True, help="what it is")
     deal_analyze.add_argument(
-        "--source", choices=[source.value for source in SourceIdentity], required=True
+        "--source",
+        choices=[source.value for source in SourceIdentity],
+        required=True,
+        help="where it is offered",
     )
     deal_analyze.add_argument(
         "--category",
         required=True,
         help=f"one of: {', '.join(category.slug for category in DealCategory)}",
     )
-    deal_analyze.add_argument("--currency", default="USD")
-    deal_analyze.add_argument("--base-price", type=exact_number, required=True)
+    deal_analyze.add_argument(
+        "--currency", default="USD", help="three-letter code for every amount (default USD)"
+    )
+    deal_analyze.add_argument(
+        "--base-price", type=exact_number, required=True, help="what the seller asks"
+    )
     deal_analyze.add_argument(
         "--sold-comparable",
         action="append",
         type=exact_number,
         default=[],
-        help="sold comparable price in --currency; repeat for each comparable",
+        help="what a similar one sold for; repeat it for each price. The score needs at least one",
     )
-    deal_analyze.add_argument("--condition", help="recorded source condition text")
-    deal_analyze.add_argument("--tax", type=exact_number)
-    deal_analyze.add_argument("--inbound-shipping", type=exact_number)
-    deal_analyze.add_argument("--travel-cost", type=exact_number)
-    deal_analyze.add_argument("--one-way-distance", type=exact_number, dest="one_way_miles")
-    deal_analyze.add_argument("--vehicle-mpg", type=exact_number)
-    deal_analyze.add_argument("--gas-price", type=exact_number)
     deal_analyze.add_argument(
-        "--additional-travel-cost", type=exact_number, help="tolls and parking, 0 for none"
+        "--condition", help="its condition; the score is more certain when you know it"
     )
-    deal_analyze.add_argument("--travel-minutes", type=whole_number, dest="round_trip_minutes")
-    deal_analyze.add_argument("--other-acquisition-cost", type=exact_number)
-    deal_analyze.add_argument("--expected-resale", type=exact_number)
-    deal_analyze.add_argument("--selling-fees", type=exact_number)
-    deal_analyze.add_argument("--outbound-shipping", type=exact_number)
-    deal_analyze.add_argument("--other-selling-cost", type=exact_number)
-    deal_analyze.add_argument("--minimum-sale-days", type=whole_number)
-    deal_analyze.add_argument("--maximum-sale-days", type=whole_number)
+    for option, help_text in (
+        ("--tax", "purchase tax on top of the price"),
+        ("--inbound-shipping", "shipping to you"),
+        ("--travel-cost", "what the trip to pick it up costs in all"),
+        ("--other-acquisition-cost", "any other cost of buying it"),
+        ("--expected-resale", "what you expect to sell it for; the profit is unknown without it"),
+        ("--selling-fees", "what the marketplace will charge you"),
+        ("--outbound-shipping", "what shipping it to the buyer will cost you"),
+        ("--other-selling-cost", "any other cost of selling it"),
+    ):
+        deal_analyze.add_argument(option, type=exact_number, help=help_text)
+    deal_analyze.add_argument(
+        "--travel-minutes",
+        type=whole_number,
+        dest="round_trip_minutes",
+        help="minutes there and back; they are only shown",
+    )
+    deal_analyze.add_argument(
+        "--minimum-sale-days",
+        type=whole_number,
+        help="fewest days until it sells, together with --maximum-sale-days",
+    )
+    deal_analyze.add_argument(
+        "--maximum-sale-days",
+        type=whole_number,
+        help="most days until it sells; both together give a profit per day",
+    )
+    trip = deal_analyze.add_argument_group(
+        "the trip in parts", "Name all four in place of --travel-cost."
+    )
+    for option, name, help_text in (
+        ("--one-way-distance", "one_way_miles", "miles to the seller, one way"),
+        ("--vehicle-mpg", "vehicle_mpg", "miles your vehicle drives on a gallon"),
+        ("--gas-price", "gas_price", "price of a gallon"),
+        ("--additional-travel-cost", "additional_travel_cost", "tolls and parking, 0 for none"),
+    ):
+        trip.add_argument(option, type=exact_number, dest=name, help=help_text)
     ebay = commands.add_parser("ebay", help="eBay seller integration")
     ebay_commands = ebay.add_subparsers(dest="ebay_command", required=True)
     ebay_commands.add_parser("connect", help="authorize a seller account")
     ebay_commands.add_parser("disconnect", help="remove local seller authorization")
     orders = ebay_commands.add_parser("orders", help="show recent seller orders")
-    orders.add_argument("--from", dest="start", type=_parse_date, help="start date (YYYY-MM-DD)")
-    orders.add_argument("--to", dest="end", type=_parse_date, help="end date (YYYY-MM-DD)")
+    _add_order_days(orders)
     reconcile = ebay_commands.add_parser(
         "reconcile", help="match seller order lines to local inventory"
     )
-    reconcile.add_argument("--from", dest="start", type=_parse_date, help="start date (YYYY-MM-DD)")
-    reconcile.add_argument("--to", dest="end", type=_parse_date, help="end date (YYYY-MM-DD)")
+    _add_order_days(reconcile)
     reconcile.add_argument("--database", default=None, help=argparse.SUPPRESS)
     import_sales = ebay_commands.add_parser(
         "import-sales", help="persist deterministically matched order lines as sales"
     )
-    import_sales.add_argument(
-        "--from", dest="start", type=_parse_date, help="start date (YYYY-MM-DD)"
-    )
-    import_sales.add_argument("--to", dest="end", type=_parse_date, help="end date (YYYY-MM-DD)")
+    _add_order_days(import_sales)
     import_sales.add_argument("--database", default=None, help=argparse.SUPPRESS)
     finances = ebay_commands.add_parser(
         "finances", help="show read-only seller financial transactions"
     )
-    finances.add_argument("--from", dest="start", type=_parse_date, help="start date (YYYY-MM-DD)")
-    finances.add_argument("--to", dest="end", type=_parse_date, help="end date (YYYY-MM-DD)")
+    _add_order_days(finances)
     finances.add_argument("--database", default=None, help=argparse.SUPPRESS)
     import_finances = ebay_commands.add_parser(
         "import-finances", help="import supported matched Finances costs into local sales"
     )
-    import_finances.add_argument(
-        "--from", dest="start", type=_parse_date, help="start date (YYYY-MM-DD)"
-    )
-    import_finances.add_argument("--to", dest="end", type=_parse_date, help="end date (YYYY-MM-DD)")
+    _add_order_days(import_finances)
     import_finances.add_argument("--database", default=None, help=argparse.SUPPRESS)
     listings = ebay_commands.add_parser(
         "listings", help="show active seller listings and local reconciliation"
@@ -564,9 +609,14 @@ def build_parser() -> argparse.ArgumentParser:
     inventory_commands.add_parser("list", help="list inventory")
     show = inventory_commands.add_parser("show", help="show one inventory record")
     show.add_argument("inventory_id")
-    update = inventory_commands.add_parser("update", help="update an inventory record")
+    update = inventory_commands.add_parser(
+        "update",
+        help="correct what is recorded about an item",
+        description="Correct what is recorded about an item. What you do not name stays as it is. "
+        "An empty answer, such as --notes=, clears the notes or what is said about a listing.",
+    )
     update.add_argument("inventory_id")
-    update.add_argument("--title")
+    update.add_argument("--title", help="what it is")
     update.add_argument("--source", help="where you bought it, or unknown")
     update.add_argument(
         "--acquired-at",
@@ -575,13 +625,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="day you bought it (YYYY-MM-DD), or unknown",
     )
     update.add_argument(
-        "--cost", dest="acquisition_cost", type=exact_number, help="acquisition cost in USD"
+        "--cost",
+        dest="acquisition_cost",
+        type=exact_number,
+        help="the price you paid in USD. Tax and shipping that are recorded stay",
     )
-    update.add_argument("--quantity", type=whole_number)
-    update.add_argument("--notes")
-    update.add_argument("--marketplace")
-    update.add_argument("--marketplace-item-id")
-    update.add_argument("--marketplace-sku")
+    update.add_argument("--quantity", type=whole_number, help="how many of them")
+    update.add_argument("--notes", help="notes for yourself, in place of those there are")
+    cli.add_listing_link_options(update)
     status = inventory_commands.add_parser("status", help="transition inventory lifecycle status")
     status.add_argument("inventory_id")
     status.add_argument("status", choices=VALID_STATUSES)
@@ -607,19 +658,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     valuation.add_argument("inventory_id")
     attach_valuation = inventory_commands.add_parser(
-        "attach-valuation", help="attach exact typed analyzer outputs to a Q-number"
+        "attach-valuation",
+        help="keep an estimate with an item, as acquire does",
+        description="Keep an estimate with an item, as acquire does. It cannot be changed later. "
+        "The first one of an item is what reports valuation compares with its sale.",
     )
     attach_valuation.add_argument("inventory_id")
-    attach_valuation.add_argument("--analyzed-at", type=_parse_date)
-    attach_valuation.add_argument("--currency", default="USD")
-    attach_valuation.add_argument("--market-value", type=exact_number, required=True)
-    attach_valuation.add_argument("--estimated-resale", type=exact_number, required=True)
-    attach_valuation.add_argument("--asking-price", type=exact_number, required=True)
-    attach_valuation.add_argument("--ideal-buy-price", type=exact_number, required=True)
-    attach_valuation.add_argument("--estimated-profit", type=exact_number, required=True)
-    attach_valuation.add_argument("--estimated-roi", type=exact_number)
-    attach_valuation.add_argument("--deal-score", type=whole_number, required=True)
-    attach_valuation.add_argument("--pricing-method", default="component-estimator")
+    attach_valuation.add_argument(
+        "--analyzed-at", type=_parse_date, help="day of the estimate (YYYY-MM-DD, default now)"
+    )
+    attach_valuation.add_argument(
+        "--currency", default="USD", help="three-letter code for every amount (default USD)"
+    )
+    for option, help_text in (
+        ("--market-value", "what it is worth"),
+        ("--estimated-resale", "what you expect to sell it for"),
+        ("--asking-price", "what the seller asked"),
+        ("--ideal-buy-price", "what it should cost to be a good buy"),
+        ("--estimated-profit", "what you expect to sell it for, less the asking price"),
+    ):
+        attach_valuation.add_argument(option, type=exact_number, required=True, help=help_text)
+    attach_valuation.add_argument(
+        "--estimated-roi",
+        type=exact_number,
+        help="that profit as a fraction of the asking price, so 0.15 for 15 percent (default: "
+        "unknown)",
+    )
+    attach_valuation.add_argument(
+        "--deal-score",
+        type=whole_number,
+        required=True,
+        help="a whole number; the analysis of a feed gives 0 to 100",
+    )
+    attach_valuation.add_argument(
+        "--pricing-method",
+        default="component-estimator",
+        help="how it was estimated (default component-estimator, which is the analysis of a feed)",
+    )
     cli.add_commands(commands, inventory_commands)
     auth = commands.add_parser(
         "auth", help="generate web sign-in configuration values (never stored by Flipper)"

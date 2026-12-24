@@ -71,8 +71,12 @@ def add_report_commands(reports) -> None:
         ("sales", _sales, "list every sale with what it earned", "sold"),
     ):
         report = add_command(reports, name, run, help_text)
-        report.add_argument("--from", dest="start", help=f"first day {done} (YYYY-MM-DD)")
-        report.add_argument("--to", dest="end", help=f"last day {done} (YYYY-MM-DD)")
+        report.add_argument(
+            "--from", dest="start", help=f"first day {done} (YYYY-MM-DD, default no limit)"
+        )
+        report.add_argument(
+            "--to", dest="end", help=f"last day {done} (YYYY-MM-DD, default no limit)"
+        )
     add_command(
         reports, "portfolio", _portfolio, "show what is in stock, what it cost, and its value"
     )

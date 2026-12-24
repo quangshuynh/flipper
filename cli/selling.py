@@ -54,6 +54,7 @@ from sales.bounds import share_with_limit
 
 _FEES = "selling fees"
 _BUYER_PAYS_SHIPPING = "shipping the buyer pays"
+_NOTE_ON_AN_OFFER = "about the offer, without names, contact details, or addresses"
 # How to enter what an estimate still needs. The names come from sales/profitability.py.
 _ENTERED_WITH = {
     _FEES: "--fee-profile, or --fee-rate and --fixed-fee",
@@ -78,7 +79,7 @@ def add_price_command(inventory) -> None:
         "buyer pays and for other costs.",
     )
     price.add_argument("inventory_id")
-    price.add_argument("--asking-price")
+    price.add_argument("--asking-price", help="what you want to ask")
     price.add_argument("--minimum-offer", help="the lowest offer you would accept")
     price.add_argument("--fee-profile", help="number or name, see: fees list")
     price.add_argument(
@@ -229,15 +230,19 @@ def print_listed_nowhere(store: InventoryStore, inventory_id: str | None = None)
 
 def add_listing_commands(listings) -> None:
     add = add_command(
-        listings, "add", _add_listing, "note that an item is listed", more="Nothing is published."
+        listings,
+        "add",
+        _add_listing,
+        "note that an item is listed",
+        more="Nothing is published. What you leave out stays unknown.",
     )
     add.add_argument("inventory_id")
     add.add_argument("--marketplace", required=True, help=MARKETPLACES)
-    add.add_argument("--asking-price", required=True)
+    add.add_argument("--asking-price", required=True, help="what you ask there")
     add.add_argument("--buyer-shipping", help="shipping the buyer pays on top, 0 for none")
     add.add_argument("--date", help=f"listing date ({DATE})")
-    add.add_argument("--url", default="")
-    add.add_argument("--note", default="")
+    add.add_argument("--url", default="", help="link to the listing")
+    add.add_argument("--note", default="", help="a note for yourself")
 
     listed = add_command(listings, "list", _list_listings, "list what is online")
     listed.add_argument("inventory_id", nargs="?")
@@ -260,12 +265,19 @@ def add_listing_commands(listings) -> None:
     reopen = add_command(listings, "reopen", _reopen_listing, "take back an end")
     reopen.add_argument("listing_id")
 
-    edit = add_command(listings, "edit", _edit_listing, "correct what was noted about a listing")
+    edit = add_command(
+        listings,
+        "edit",
+        _edit_listing,
+        "correct what was noted about a listing",
+        more="What you do not name stays as it is. The word unknown clears the shipping, the link, "
+        "or the note.",
+    )
     edit.add_argument("listing_id")
     edit.add_argument("--buyer-shipping", help="shipping the buyer pays on top, 0 for none")
     edit.add_argument("--date", dest="listed_on", help="listing date (YYYY-MM-DD)")
-    edit.add_argument("--url")
-    edit.add_argument("--note")
+    edit.add_argument("--url", help="link to the listing")
+    edit.add_argument("--note", help="a note for yourself")
 
 
 def _add_listing(store: InventoryStore, args: argparse.Namespace) -> None:
@@ -381,14 +393,12 @@ def offer_line(offer: OfferRecord) -> str:
 def add_offer_commands(offers) -> None:
     add = add_command(offers, "add", _add_offer, "note an offer on an item")
     add.add_argument("inventory_id")
-    add.add_argument("--amount", required=True)
+    add.add_argument("--amount", required=True, help="what the buyer offers for the item")
     where = add.add_mutually_exclusive_group()
     where.add_argument("--listing", help="L-number, default the only active listing of the item")
     where.add_argument("--marketplace", help=MARKETPLACES)
     add.add_argument("--date", help=f"day it was received ({DATE})")
-    add.add_argument(
-        "--note", default="", help="about the offer, without names, contact details, or addresses"
-    )
+    add.add_argument("--note", default="", help=_NOTE_ON_AN_OFFER)
 
     listed = add_command(
         offers, "list", _list_offers, "list offers that wait for an answer or for the sale"
@@ -415,11 +425,17 @@ def add_offer_commands(offers) -> None:
     reopen = add_command(offers, "reopen", _reopen_offer, "take back a decision or counter-offer")
     reopen.add_argument("offer_id")
 
-    edit = add_command(offers, "edit", _edit_offer, "correct an offer that is not decided yet")
+    edit = add_command(
+        offers,
+        "edit",
+        _edit_offer,
+        "correct an offer that is not decided yet",
+        more="What you do not name stays as it is. The word unknown clears the note.",
+    )
     edit.add_argument("offer_id")
-    edit.add_argument("--amount")
+    edit.add_argument("--amount", help="what the buyer offers for the item")
     edit.add_argument("--date", dest="received_on", help="day it was received (YYYY-MM-DD)")
-    edit.add_argument("--note")
+    edit.add_argument("--note", help=_NOTE_ON_AN_OFFER)
 
 
 def listing_behind(
@@ -542,7 +558,7 @@ def add_fee_commands(fees) -> None:
     add = add_command(
         fees, "add", _add_profile, "add a fee profile", more="Fees that you leave out are 0."
     )
-    add.add_argument("--name", required=True)
+    add.add_argument("--name", required=True, help="what you want to call it")
     add.add_argument("--marketplace", dest="platform", required=True, help=MARKETPLACES)
     add.add_argument("--percent", required=True, help="marketplace percentage, such as 13.6")
     add.add_argument("--fixed", required=True, help="fixed fee per order in USD, 0 for none")
@@ -553,10 +569,11 @@ def add_fee_commands(fees) -> None:
         "update",
         _update_profile,
         "change a fee profile",
-        more="Estimates of every item that uses it follow at once. Recorded sales do not change.",
+        more="What you do not name stays as it is. Estimates of every item that uses it follow at "
+        "once. Recorded sales do not change.",
     )
     update.add_argument("profile", help="number or name")
-    update.add_argument("--name")
+    update.add_argument("--name", help="what you want to call it")
     update.add_argument("--marketplace", dest="platform", help=MARKETPLACES)
     update.add_argument("--percent", help="marketplace percentage, such as 13.6")
     update.add_argument("--fixed", help="fixed fee per order in USD, 0 for none")
@@ -589,7 +606,7 @@ def _add_fee_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--buyer-tax", help="sales tax rate to assume, in percent")
     parser.add_argument("--source-url", help="page that states the fees")
     parser.add_argument("--checked-on", help="day you checked them (YYYY-MM-DD)")
-    parser.add_argument("--note")
+    parser.add_argument("--note", help="what else to remember about these fees")
 
 
 def _profile(store: InventoryStore, text: str) -> FeeProfile:

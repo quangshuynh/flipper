@@ -62,12 +62,14 @@ def add_cost_commands(inventory) -> None:
     add = add_command(expense, "add", _add_expense, "record a cost, or money you got back")
     add.add_argument("inventory_id")
     add.add_argument("--category", required=True, help=", ".join(EXPENSE_CATEGORIES))
-    add.add_argument("--amount", required=True)
+    add.add_argument(
+        "--amount", required=True, help="how much in USD, without a minus for money you got back"
+    )
     add.add_argument("--date", help="day of the cost (YYYY-MM-DD, default today)")
-    add.add_argument("--note", default="")
+    add.add_argument("--note", default="", help="what it was for")
     void = add_command(expense, "void", _void_expense, "stop counting a cost, but keep it")
     void.add_argument("expense_id")
-    void.add_argument("--reason", default="")
+    void.add_argument("--reason", default="", help="why it does not count")
     restore = add_command(expense, "restore", _restore_expense, "count a voided cost again")
     restore.add_argument("expense_id")
 
@@ -89,7 +91,7 @@ def add_cost_commands(inventory) -> None:
         ("--minutes", "travel_minutes", minutes, "minutes there and back"),
     ):
         travel.add_argument(option, dest=name, type=read, help=help_text)
-    travel.add_argument("--note")
+    travel.add_argument("--note", help="a note for yourself")
     travel.add_argument("--clear", action="store_true", help="erase everything about the trip")
 
 

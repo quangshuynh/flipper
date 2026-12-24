@@ -35,6 +35,15 @@ def commands(parser=None, path=()):
             yield from commands(command, (*path, name))
 
 
+def options(parser):
+    """The options of a command that its help shows. Those that ``main.py`` fills in are hidden."""
+    return [
+        action
+        for action in parser._actions
+        if action.option_strings and action.dest != "help" and action.help != argparse.SUPPRESS
+    ]
+
+
 def test_every_command_can_explain_itself():
     found = dict(commands())
     assert {"inventory serial add", "prospects buy", "reports monthly"} <= found.keys()
@@ -43,6 +52,16 @@ def test_every_command_can_explain_itself():
         if parser.get_default("handler"):
             assert "\N{EM DASH}" not in text, name
             assert parser.description, name
+
+
+def test_every_option_says_what_to_type():
+    silent = [
+        f"{name} {action.option_strings[0]}"
+        for name, parser in commands()
+        for action in options(parser)
+        if not (action.help or "").strip()
+    ]
+    assert silent == []
 
 
 def test_no_option_ends_in_an_error_of_python_when_it_is_no_number():
@@ -76,6 +95,25 @@ def test_a_database_that_cannot_be_used_is_an_error_like_any_other(flipper, comm
 def test_the_reference_names_every_command_in_full():
     page = PAGE.read_text("utf-8")
     missing = [name for name, _ in commands() if not re.search(rf"python main\.py {name}\b", page)]
+    assert missing == []
+
+
+def _explanations():
+    """Each part of the page, together with what its section says before the first part."""
+    for section in re.split(r"^(?=## )", PAGE.read_text("utf-8"), flags=re.MULTILINE):
+        introduction, *parts = re.split(r"^(?=### )", section, flags=re.MULTILINE)
+        yield from (introduction + part for part in parts or [""])
+
+
+def test_the_reference_names_every_option_where_it_explains_the_command():
+    explanations, missing = list(_explanations()), []
+    for name, parser in commands():
+        about = " ".join(
+            text for text in explanations if re.search(rf"python main\.py {name}(?![\w-])", text)
+        )
+        for action in options(parser):
+            if not re.search(rf"({'|'.join(action.option_strings)})(?![\w-])", about):
+                missing.append(f"{name} {action.option_strings[0]}")
     assert missing == []
 
 

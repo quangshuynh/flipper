@@ -33,15 +33,22 @@ def add_new_item_command(inventory) -> None:
         "record an acquired item",
         more="What you leave out stays unknown until you enter it.",
     )
-    add.add_argument("--title", required=True)
+    add.add_argument("--title", required=True, help="what it is, such as Ryzen 7 7700X")
     add.add_argument("--source", help="where you bought it")
     add.add_argument(
         "--acquired-at", "--date", metavar="DATE", help="day you bought it (YYYY-MM-DD)"
     )
     _add_purchase_options(add, cost_required=False)
-    add.add_argument("--marketplace")
-    add.add_argument("--marketplace-item-id")
-    add.add_argument("--marketplace-sku")
+    add_listing_link_options(add)
+
+
+def add_listing_link_options(parser: argparse.ArgumentParser) -> None:
+    """Add what ties an item to a listing on eBay. ``inventory update`` takes the same."""
+    parser.add_argument("--marketplace", help="ebay, for an item with a listing there")
+    parser.add_argument("--marketplace-item-id", help="number of that listing")
+    parser.add_argument(
+        "--marketplace-sku", help="its SKU, which ties an order on eBay to this item"
+    )
 
 
 def add_buy_command(prospects) -> None:
@@ -55,7 +62,7 @@ def add_buy_command(prospects) -> None:
         "be taken back.",
     )
     buy.add_argument("prospect_id")
-    buy.add_argument("--title")
+    buy.add_argument("--title", help="what it is")
     buy.add_argument("--source", help="where you bought it")
     buy.add_argument(
         "--acquired-at",
@@ -79,7 +86,7 @@ def _add_purchase_options(parser: argparse.ArgumentParser, *, cost_required: boo
     parser.add_argument("--quantity", help="how many of them (default 1)")
     parser.add_argument("--category", help="see: inventory categories")
     parser.add_argument("--condition", help=", ".join(CONDITIONS))
-    parser.add_argument("--notes", default="")
+    parser.add_argument("--notes", default="", help="notes for yourself")
 
 
 def _new_item(store: InventoryStore, args: argparse.Namespace, **chosen: str | None) -> NewItem:

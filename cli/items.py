@@ -117,14 +117,21 @@ def add_commands(inventory) -> None:
     _add_serial_commands(inventory)
 
     archive = add_command(
-        inventory, "archive", _archive, "take an item out of stock without selling it"
+        inventory,
+        "archive",
+        _archive,
+        "take an item out of stock without selling it",
+        more="For an item that is archived already it corrects the reason, and the day or the note "
+        "if you name them.",
     )
     archive.add_argument("inventory_id")
     archive.add_argument("--reason", required=True, help=", ".join(ARCHIVE_REASONS))
     archive.add_argument("--date", help="day it left your stock (YYYY-MM-DD, default today)")
-    archive.add_argument("--refund", help="what the seller paid back, 0 for nothing")
+    archive.add_argument(
+        "--refund", help="what the seller paid back, 0 for nothing. sent_back needs it"
+    )
     archive.add_argument("--return-shipping", help="what sending it back to the seller cost you")
-    archive.add_argument("--note")
+    archive.add_argument("--note", help="a note for yourself")
     back = add_command(inventory, "bring-back", _bring_back, "return an archived item to stock")
     back.add_argument("inventory_id")
 

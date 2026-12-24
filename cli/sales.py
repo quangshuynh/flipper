@@ -63,6 +63,7 @@ from sales.recording import (
 )
 
 _COST_OPTIONS = ("fees", "fee_credit", "shipping_cost", "refund", "other_costs")
+_NOTE_ON_A_SALE = "about the sale, without names, contact details, or addresses"
 
 
 def add_sale_commands(sales) -> None:
@@ -89,7 +90,7 @@ def add_sale_commands(sales) -> None:
     where.add_argument("--marketplace", help=MARKETPLACES)
     record.add_argument("--date", help=f"day it was sold ({DATE})")
     _add_cost_options(record)
-    record.add_argument("--note", default="", help="without names, contact details, or addresses")
+    record.add_argument("--note", default="", help=_NOTE_ON_A_SALE)
 
     costs = add_command(
         sales,
@@ -104,19 +105,25 @@ def add_sale_commands(sales) -> None:
     _add_cost_options(costs)
     add_asking_options(costs)
 
-    edit = add_command(sales, "edit", _edit_sale, "correct a sale that was recorded by hand")
+    edit = add_command(
+        sales,
+        "edit",
+        _edit_sale,
+        "correct a sale that was recorded by hand",
+        more="What you do not name stays as it is. The word unknown clears the note.",
+    )
     edit.add_argument("sale_id")
     edit.add_argument("--price", help="what the buyer paid for the item")
     edit.add_argument("--buyer-shipping", help="what the buyer paid for shipping, 0 for none")
     edit.add_argument("--marketplace", help=MARKETPLACES)
     edit.add_argument("--date", dest="sold_on", help="day it was sold (YYYY-MM-DD)")
-    edit.add_argument("--note")
+    edit.add_argument("--note", help=_NOTE_ON_A_SALE)
 
     void = add_command(
         sales, "void", _void_sale, "take a sale that never happened out of the books"
     )
     void.add_argument("sale_id")
-    void.add_argument("--reason", default="")
+    void.add_argument("--reason", default="", help="why it does not count")
     restore = add_command(sales, "restore", _restore_sale, "bring a voided sale back")
     restore.add_argument("sale_id")
 
@@ -132,7 +139,11 @@ def add_sale_commands(sales) -> None:
     returned.add_argument("--refund", help="what you paid back, 0 for nothing")
     returned.add_argument("--fee-credit", help="fees you got back, 0 for nothing")
     returned.add_argument("--return-shipping", help="what the return cost you, 0 for nothing")
-    returned.add_argument("--reason", default="")
+    returned.add_argument(
+        "--reason",
+        default="",
+        help="why it came back, without names, contact details, or addresses",
+    )
     cancel = add_command(sales, "cancel-return", _cancel_return, "take back a return")
     cancel.add_argument("return_id")
 
@@ -144,10 +155,16 @@ def add_sale_commands(sales) -> None:
         more="It does not say that the amount is the last one of its kind: sales confirm does.",
     )
     add.add_argument("sale_id")
-    add.add_argument("--type", dest="category", choices=SALE_COST_TYPES, required=True)
-    add.add_argument("--amount", type=exact_number, required=True)
-    add.add_argument("--currency", help="defaults to the sale currency")
-    add.add_argument("--note", default="")
+    add.add_argument(
+        "--type",
+        dest="category",
+        choices=SALE_COST_TYPES,
+        required=True,
+        help="what kind of cost it is",
+    )
+    add.add_argument("--amount", type=exact_number, required=True, help="how much, without a minus")
+    add.add_argument("--currency", help="has to be the currency of the sale, which is the default")
+    add.add_argument("--note", default="", help="what it was for")
     add.add_argument(
         "--effect",
         choices=("reduce", "increase"),
@@ -159,12 +176,13 @@ def add_sale_commands(sales) -> None:
         "change-cost",
         _change_cost,
         "correct a selling cost that you entered",
-        more="sales show lists the C-numbers. The history of the item keeps the old amount.",
+        more="What you do not name stays as it is. sales show lists the C-numbers. The history of "
+        "the item keeps the old amount.",
     )
     change.add_argument("cost_id")
-    change.add_argument("--amount", type=exact_number)
+    change.add_argument("--amount", type=exact_number, help="how much, without a minus")
     change.add_argument("--effect", choices=("reduce", "increase"), help="as for sales add-cost")
-    change.add_argument("--note")
+    change.add_argument("--note", help="what it was for, --note= for nothing")
     remove = add_command(sales, "remove-cost", _remove_cost, "remove a selling cost")
     remove.add_argument("cost_id")
     for name, run, help_text in (
@@ -174,7 +192,12 @@ def add_sale_commands(sales) -> None:
         one = add_command(sales, name, run, help_text)
         one.set_defaults(confirmed=name == "confirm")
         one.add_argument("sale_id")
-        one.add_argument("--category", choices=RECONCILIATION_CATEGORIES, required=True)
+        one.add_argument(
+            "--category",
+            choices=RECONCILIATION_CATEGORIES,
+            required=True,
+            help="the kind of cost",
+        )
 
 
 def _add_cost_options(parser: argparse.ArgumentParser) -> None:

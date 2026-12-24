@@ -20,11 +20,12 @@ from cli import (
 )
 from cli.common import Parser, add_group, check_numbers
 from cli.items import print_known
-from cli.purchases import add_new_item_command
+from cli.purchases import add_listing_link_options, add_new_item_command
 
 __all__ = [
     "Parser",
     "add_commands",
+    "add_listing_link_options",
     "add_new_item_command",
     "check_numbers",
     "print_known",
