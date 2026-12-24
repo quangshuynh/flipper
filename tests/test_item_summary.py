@@ -204,13 +204,35 @@ def test_an_item_listed_elsewhere_is_judged_by_the_fees_that_are_charged_there(s
     assert _figure(store, "You would earn").amount == "USD 36.78"
 
     listings = MarketplaceListings(store)
-    listings.start("Q0001", platform="local", asking_price="700", listed_on="2026-12-21")
+    noted = {"asking_price": "700", "buyer_shipping": "0", "listed_on": "2026-12-21"}
+    listings.start("Q0001", platform="local", **noted)
     assert _figure(store, "You would earn").amount == "USD 140.00"
 
     # Nobody entered what Mercari charges, so there is no result to show.
     listings.end("L000001", reason="ended", ended_on="2026-12-21")
-    listings.start("Q0001", platform="mercari", asking_price="700", listed_on="2026-12-21")
-    assert _figure(store, "You would earn").missing == "Not known yet"
+    listings.start("Q0001", platform="mercari", **noted)
+    earn = _figure(store, "You would earn")
+    assert (earn.missing, earn.note) == ("Not known yet", "Needs selling fees")
+    assert earn.path == "/inventory/Q0001/pricing"
+
+
+def test_an_item_is_judged_by_the_shipping_that_is_noted_with_its_listing(store):
+    _add(store)
+    fees = {"fee_rate_percent": "10", "fixed_fee": "0", "shipping_cost": "15", "other_costs": "0"}
+    ItemPricing(store).save(
+        "Q0001", parse_pricing({**fees, "asking_price": "700", "buyer_shipping": "15"})
+    )
+    assert _figure(store, "You would earn").amount == "USD 68.50"
+
+    listings = MarketplaceListings(store)
+    listed = {"asking_price": "700", "listed_on": "2026-12-21"}
+    listings.start("Q0001", platform="ebay", buyer_shipping="0", **listed)
+    assert _figure(store, "You would earn").amount == "USD 55.00"
+
+    listings.edit("L000001", url="", buyer_shipping="", note="", listed_on="2026-12-21")
+    earn = _figure(store, "You would earn")
+    assert (earn.missing, earn.note) == ("Not known yet", "Needs shipping charged to the buyer")
+    assert earn.path == "/inventory/Q0001/listings/L000001"
 
 
 def test_what_was_paid_says_which_way_later_costs_and_refunds_moved_it(store):

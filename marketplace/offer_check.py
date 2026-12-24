@@ -10,7 +10,7 @@ from inventory.amounts import format_money
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.offers import OfferRecord
-from marketplace.price_ladder import whose_fees
+from marketplace.price_ladder import listing_of, plan_there, whose_fees
 from marketplace.pricing import Outcome, PricingPlan
 
 
@@ -19,6 +19,7 @@ class OfferCheck:
     """One offer with its estimate. Nothing here says that a sale has happened."""
 
     offer: OfferRecord
+    listing: ListingRecord | None  # where it was made
     outcome: Outcome  # at the counter-offer, once there is one
     fees: str  # whose fees count, where they are not the ones planned for the item
     remarks: tuple[str, ...]
@@ -31,18 +32,18 @@ def check_offer(
     listings: Sequence[ListingRecord],
     profiles: Sequence[FeeProfile],
 ) -> OfferCheck:
-    """Work out one offer with the fees of the marketplace it came from."""
+    """Work out one offer with the fees and the shipping of the listing it came from."""
     price = offer.amount_cents if offer.counter_cents is None else offer.counter_cents
-    there = plan.on_marketplace(offer.platform, profiles)
+    listing = listing_of(offer, listings)
+    there = plan_there(plan, offer.platform, listing, profiles)
     outcome = there.at(price)
     assert outcome is not None  # an offer always has an amount
     return OfferCheck(
         offer,
+        listing,
         outcome,
-        "" if there is plan else whose_fees(there, offer.platform),
-        tuple(
-            filter(None, (_against_lowest(plan, price), _against_asking(offer, price, listings)))
-        ),
+        whose_fees(plan, there, offer.platform),
+        tuple(filter(None, (_against_lowest(plan, price), _against_asking(price, listing)))),
     )
 
 
@@ -57,8 +58,7 @@ def _against_lowest(plan: PricingPlan, price: int) -> str:
     return f"{format_money(price - lowest)} above the lowest you accept"
 
 
-def _against_asking(offer: OfferRecord, price: int, listings: Sequence[ListingRecord]) -> str:
-    listing = next((one for one in listings if one.listing_id == offer.listing_id), None)
+def _against_asking(price: int, listing: ListingRecord | None) -> str:
     if listing is None or not listing.asking_price_cents:
         return ""
     share = Decimal(price) / listing.asking_price_cents

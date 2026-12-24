@@ -40,7 +40,7 @@ are the price and 8% of tax, which is an assumption that you can change.
 | **Lowest offer you accept** | A note to yourself. It never appears in a listing text |
 | **Where you sell it** | The fees to use. Published ones are in the list too, and choosing one adds it to yours |
 | **Your own fee rate** and **fixed fee** | For this item only, instead of the fees above |
-| **Shipping the buyer pays** | On top of the price. 0 for free shipping or pickup |
+| **Shipping the buyer pays** | On top of the price. 0 for free shipping or pickup. A real listing keeps its own |
 | **Shipping you pay** | Label, box, and packing |
 | **Other selling costs** | Anything else that this sale would cost you, such as a drive to the buyer |
 | **What you want to earn** | A profit, a return on its cost, or both |
@@ -58,6 +58,9 @@ that high. Enter it on the **Costs** tab to get rid of these words.
 You plan an item for one marketplace, but listings and offers can come from several. Each of them is
 calculated with the fees of its own marketplace, and the line says which ones. When you have not set
 up any for that place, its result is unknown instead of wrong.
+
+A listing and its offers also count with the shipping that you
+[noted for that listing](listings-and-offers.md#note-where-it-is-listed), not with the one above.
 
 ## Set up your fees
 

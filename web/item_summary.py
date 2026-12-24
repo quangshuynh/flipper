@@ -16,6 +16,7 @@ from inventory.costs import CostBasis
 from inventory.store import InventoryRecord
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
+from marketplace.price_ladder import plan_there
 from marketplace.pricing import PricingPlan
 from reports.item_sales import Result, over_all
 from reports.portfolio import STALE_VALUE_DAYS
@@ -63,14 +64,15 @@ def item_figures(
         return (paid, *_archived(record, page), *earlier)
     active = [listing for listing in listings if listing.active]
     price = plan.inputs.asking_price_cents
-    if active:
-        price = active[0].asking_price_cents
-        plan = plan.on_marketplace(active[0].platform, profiles)
+    listing = active[0] if active else None
+    if listing is not None:
+        price = listing.asking_price_cents
+        plan = plan_there(plan, listing.platform, listing, profiles)
     return (
         paid,
         _worth(value, page, today),
         _asking(active, price, page),
-        _would_earn(plan, price, page),
+        _would_earn(plan, price, page, listing),
         *earlier,
     )
 
@@ -120,13 +122,17 @@ def _asking(active: Sequence[ListingRecord], price: int | None, page: str) -> Fi
     return Figure("You plan to ask", format_money(price), "Not listed yet", f"{page}/pricing")
 
 
-def _would_earn(plan: PricingPlan, price: int | None, page: str) -> Figure:
+def _would_earn(
+    plan: PricingPlan, price: int | None, page: str, listing: ListingRecord | None
+) -> Figure:
     path = f"{page}/pricing"
     outcome = plan.at(price)
     if outcome is None:
         return Figure("You would earn", "", "Needs an asking price", path, "Not known yet")
     if outcome.profit_cents is None:
         needs = plan.missing or ("what you paid",)
+        if listing is not None and listing.buyer_shipping_cents is None and len(needs) == 1:
+            path = f"{page}/listings/{listing.listing_id}"
         return Figure("You would earn", "", f"Needs {', '.join(needs)}", path, "Not known yet")
     loses = outcome.profit_cents < 0
     note = "Estimated, after fees and shipping"

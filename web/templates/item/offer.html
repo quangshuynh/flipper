@@ -12,7 +12,7 @@
 <h2 id="receipt-title">At {{ outcome.price_cents|cents }}</h2>
 <p>{{ 'The price you asked in return' if offer.counter_cents is not none else 'The price the buyer offers' }}. An estimate, not a result.{% if check.fees %} {{ check.fees }}.{% endif %}</p>
 {{ s.estimate_lines(outcome, plan.cost_cents, plan.unknown_costs) }}
-{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, check.fees) }}
+{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, check.fees, check.listing) }}
 </section>
 
 <div class="stack">

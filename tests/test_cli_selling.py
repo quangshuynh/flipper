@@ -207,6 +207,7 @@ def test_a_plan_says_when_the_cost_is_not_complete(item):
 def test_every_price_is_judged_by_the_fees_of_its_marketplace_as_on_the_page(listed):
     listed('fees add --name "My eBay" --marketplace ebay --percent 13 --fixed 0.40')
     listed('fees add --name "Pickup" --marketplace facebook --percent 0 --fixed 0')
+    listed("listings edit L000002 --buyer-shipping 0")
     listed("inventory value Q0001 --set 235")
     listed("offers add Q0001 --amount 150 --marketplace facebook")
     output = listed(
@@ -219,7 +220,8 @@ def test_every_price_is_judged_by_the_fees_of_its_marketplace_as_on_the_page(lis
         "    With your \u201cPickup\u201d fees\n"
     ) in output
     assert "  You ask on Facebook Marketplace: USD 240.00\n    fees USD 0.00, " in output
-    assert "  You ask on eBay: USD 249.00\n    fees USD 32.77, " in output
+    # 13 % of the price and of the 12.00 that the buyer pays for shipping there, and 0.40.
+    assert "  You ask on eBay: USD 249.00\n    fees USD 34.33, " in output
 
     # The page builds its table from the same list.
     store = listed.store
@@ -233,6 +235,37 @@ def test_every_price_is_judged_by_the_fees_of_its_marketplace_as_on_the_page(lis
     assert len(ladder.rungs) == 7
     for rung in ladder.rungs:
         assert f"  {rung.label}: USD {rung.outcome.price_cents / 100:,.2f}\n" in output
+
+
+def test_the_shipping_noted_with_a_listing_counts_for_its_offers_too(listed):
+    listed(
+        "inventory price Q0001 --asking-price 249 --fee-rate 10 --fixed-fee 0 --shipping-cost 14 "
+        "--buyer-shipping 30"
+    )
+    # 200.00 and the 12.00 that buyers pay on eBay, less 21.20 and 14.00.
+    assert "At USD 200.00: fees USD 21.20, you receive USD 176.80, profit USD 26.80" in listed(
+        "offers add Q0001 --amount 200 --listing L000001"
+    )
+    # Nobody noted what the buyer pays on Facebook, and what is planned does not stand for it.
+    how = "Shipping the buyer pays is not noted (listings edit L000002 --buyer-shipping)"
+    unknown = listed("offers add Q0001 --amount 210 --listing L000002")
+    assert "At USD 210.00: what it would leave you is not known yet." in " ".join(unknown.split())
+    assert how in " ".join(unknown.split())
+    assert unknown.endswith("Still unknown: shipping charged to the buyer\n")
+    assert how in " ".join(listed("offers list").split())
+    plan = listed("inventory price Q0001")
+    assert (
+        "  You ask on Facebook Marketplace: USD 240.00\n"
+        "    what it would leave you is not known yet\n"
+        f"    {how}\n"
+    ) in plan
+    assert "Still unknown" not in plan
+
+    listed("listings edit L000002 --buyer-shipping 0")
+    assert "Shipping the buyer pays is not noted" not in listed("inventory price Q0001")
+    assert "At USD 210.00: fees USD 21.00, you receive USD 175.00, profit USD 25.00" in listed(
+        "offers list"
+    )
 
 
 def test_a_target_that_no_price_can_reach_says_why(item):

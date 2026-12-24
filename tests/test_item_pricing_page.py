@@ -152,7 +152,7 @@ def test_offers_listings_and_the_value_stand_between_the_targets(browser, store)
     _add(store, paid="80")
     _plan(store, asking_price="150")
     listing = MarketplaceListings(store).start(
-        "Q0001", platform="ebay", asking_price="140", listed_on=TODAY
+        "Q0001", platform="ebay", asking_price="140", buyer_shipping="0", listed_on=TODAY
     )
     Offers(store).receive("Q0001", amount="110", received_on=TODAY, listing_id=listing.listing_id)
     refused = Offers(store).receive("Q0001", amount="50", received_on=TODAY, platform="mercari")
@@ -182,7 +182,7 @@ def test_prices_on_other_marketplaces_use_the_fees_of_those_marketplaces(browser
     _plan(store, asking_price="150", fee_profile=str(ebay.internal_id))
     for platform, price in (("ebay", "150"), ("hardwareswap", "140"), ("mercari", "145")):
         MarketplaceListings(store).start(
-            "Q0001", platform=platform, asking_price=price, listed_on=TODAY
+            "Q0001", platform=platform, asking_price=price, buyer_shipping="0", listed_on=TODAY
         )
     Offers(store).receive("Q0001", amount="100", received_on=TODAY, platform="hardwareswap")
 
@@ -205,7 +205,7 @@ def test_the_receipt_says_when_the_fees_of_its_marketplace_are_missing(browser, 
     _add(store, paid="80")
     _plan(store, asking_price="150", fee_profile=str(ebay.internal_id))
     MarketplaceListings(store).start(
-        "Q0001", platform="Shop next door", asking_price="140", listed_on=TODAY
+        "Q0001", platform="Shop next door", asking_price="140", buyer_shipping="0", listed_on=TODAY
     )
 
     page = browser.get(PRICING)
@@ -214,6 +214,44 @@ def test_the_receipt_says_when_the_fees_of_its_marketplace_are_missing(browser, 
     assert "No fees are set up for Shop next door." in receipt
     assert "Still needed for the profit: selling fees. Add fees" in receipt
     assert 'href="/settings/fees">Add fees</a>' in page.text
+
+
+def test_prices_through_a_listing_count_the_shipping_that_is_noted_with_it(browser, store):
+    _add(store, paid="80")
+    _plan(store, asking_price="150", buyer_shipping="20")
+    listings, offers = MarketplaceListings(store), Offers(store)
+    free = listings.start(
+        "Q0001", platform="ebay", asking_price="150", buyer_shipping="0", listed_on=TODAY
+    )
+    silent = listings.start("Q0001", platform="mercari", asking_price="140", listed_on=TODAY)
+    offers.receive("Q0001", amount="120", received_on=TODAY, listing_id=free.listing_id)
+    offers.receive("Q0001", amount="110", received_on=TODAY, listing_id=silent.listing_id)
+    offers.receive("Q0001", amount="100", received_on=TODAY, platform="local")
+
+    page = browser.get(PRICING)
+
+    rows = _ladder(page)
+    # 10 % of what the buyer pays and 10.00 for the label, so nothing is left of free shipping.
+    assert rows["You ask on eBay"][1:3] == ["USD 125.00", "USD 45.00"]
+    assert rows[f"Offer on eBay, {TODAY}"][1:3] == ["USD 98.00", "USD 18.00"]
+    assert "Price USD 150.00 Marketplace fee USD -15.00" in _receipt(page)
+    # A price that no listing stands for uses what is planned: 20.00 more, less 10 % of it.
+    assert rows[f"Offer on Local sale, {TODAY}"][1:3] == ["USD 98.00", "USD 18.00"]
+    # Nobody noted what the buyer pays on Mercari, so nothing is claimed about it.
+    for price, label in (("140", "You ask on Mercari"), ("110", f"Offer on Mercari, {TODAY}")):
+        unknown = rows[f"{label} Shipping not noted for L000002"]
+        assert unknown == [f"USD {price}.00", "Unknown", "Unknown", "Unknown"]
+    assert '/listings/L000002#edit">L000002</a>' in page.text
+    # Everything that the plan itself needs is there.
+    assert "Flipper cannot work out the profit yet" not in _text(page)
+
+    listings.end(free.listing_id, reason="ended", ended_on=TODAY)
+    receipt = _receipt(browser.get(PRICING))
+    assert receipt.startswith(" 140.00 You ask on Mercari.")
+    assert (
+        "Still needed for the profit: shipping charged to the buyer. Note the shipping with the "
+        "listing"
+    ) in receipt
 
 
 def test_a_rate_typed_for_one_item_counts_on_every_marketplace(browser, store):

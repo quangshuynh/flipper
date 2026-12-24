@@ -11,7 +11,7 @@
 <h2 id="receipt-title">At {{ outcome.price_cents|cents }}</h2>
 <p>If it sells for the full price. An estimate, not a result.{% if fees %} {{ fees }}.{% endif %}</p>
 {{ s.estimate_lines(outcome, plan.cost_cents, plan.unknown_costs) }}
-{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, fees) }}
+{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, fees, listing) }}
 </section>{% endif %}
 <div class="stack">
 <section class="panel" aria-labelledby="listing-title"><div class="panel-head"><h2 id="listing-title">{{ 'Listed' if listing.active else 'Was listed' }} on {{ listing.label }}</h2>{% if listing.url %}<a class="button secondary" href="{{ listing.url }}" target="_blank" rel="noopener noreferrer nofollow">Open on {{ listing.label }}</a>{% endif %}</div>
@@ -37,7 +37,7 @@
 {{ f.problem('end') }}<form class="inline-form" method="post" action="{{ page }}/end#end">{{ f.choice('end', 'reason', 'What happened', reasons, end_fields.get('reason', ''), required=true) }}{{ f.field('end', 'ended_on', 'On', end_fields.get('ended_on', ''), kind='date', required=true) }}<button class="button secondary" type="submit">End listing</button></form></section>
 {% elif in_stock %}<section class="panel" aria-labelledby="reopen-title"><h2 id="reopen-title">Ended by mistake?</h2><p class="muted">If it is still online, make it active here again. For a new listing, add a new one under Selling.</p><form method="post" action="{{ page }}/reopen"><button class="button secondary" type="submit">Make it active again</button></form></section>{% endif %}
 
-<details class="panel put-away" id="edit"{% if problems.edit %} open{% endif %}><summary>Correct what you noted</summary>
+<details class="panel put-away" id="edit"{% if problems.edit or (listing.active and listing.buyer_shipping_cents is none) %} open{% endif %}><summary>Correct what you noted</summary>
 {{ f.problem('edit') }}<form class="form" method="post" action="{{ page }}#edit">{{ f.opened('edit') }}
 <div class="field-row">{{ f.money('edit', 'buyer_shipping', 'Shipping the buyer pays', fields.get('buyer_shipping', ''), hint='0 for free shipping or pickup.') }}{{ f.field('edit', 'listed_on', 'Listed on', fields.get('listed_on', ''), kind='date', required=true) }}</div>
 {{ f.field('edit', 'url', 'Link', fields.get('url', ''), kind='url', placeholder='https://', optional=true) }}

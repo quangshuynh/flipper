@@ -21,14 +21,20 @@
 {% endmacro %}
 
 {# What the lines above leave open, with the page where it can be entered. ``fees`` names fees that
-   are not the ones planned for the item, and ``is_pricing`` is for the pricing page itself. #}
-{% macro estimate_notes(outcome, plan, page, fees='', is_pricing=false) %}
+   are not the ones planned for the item, ``listing`` is where the price was asked or offered, and
+   ``is_pricing`` is for the pricing page itself. #}
+{% macro estimate_notes(outcome, plan, page, fees='', listing=none, is_pricing=false) %}
 {% if outcome.roi is not none %}<p>{{ outcome.roi|limited_share(outcome.roi_bound, 'of what it cost you')|capitalize }}.</p>{% endif %}
 {% set missing = outcome.estimate.missing %}
 {% if missing or plan.cost_cents is none %}<p>Still needed for the profit: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
 {%- set needs_fees = fees and 'selling fees' in missing %}
-{%- set has_link = needs_fees or (missing and not is_pricing) %}
-{%- if needs_fees %} <a href="/settings/fees">Add fees</a>{% elif has_link %} <a href="{{ page }}/pricing">Open pricing</a>{% endif %}
-{%- if plan.cost_cents is none %} {{ 'and ' if has_link }}<a href="{{ page }}/costs">{{ 'enter' if has_link else 'Enter' }} what you paid</a>{% endif %}</p>{% endif %}
+{%- set needs_shipping = listing and listing.buyer_shipping_cents is none %}
+{%- set needs_plan = not needs_fees and not is_pricing and missing|length > (1 if needs_shipping else 0) %}
+{%- set links = [] %}
+{%- if needs_fees %}{% set links = links + [('/settings/fees', 'add fees')] %}{% endif %}
+{%- if needs_plan %}{% set links = links + [(page ~ '/pricing', 'open pricing')] %}{% endif %}
+{%- if needs_shipping %}{% set links = links + [(page ~ '/listings/' ~ listing.listing_id ~ '#edit', 'note the shipping with the listing')] %}{% endif %}
+{%- if plan.cost_cents is none %}{% set links = links + [(page ~ '/costs', 'enter what you paid')] %}{% endif %}
+{%- for path, text in links %}{{ ' ' if loop.first else ' and ' if loop.last else ', ' }}<a href="{{ path }}">{{ text|capitalize if loop.first else text }}</a>{% endfor %}</p>{% endif %}
 {% if plan.unknown_costs and plan.cost_cents is not none %}<p>Not counted, because unknown: {{ plan.unknown_costs|join(', ') }}. The profit is lower if there was any. <a href="{{ page }}/costs">Enter what you paid</a></p>{% endif %}
 {% endmacro %}

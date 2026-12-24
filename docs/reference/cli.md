@@ -197,8 +197,9 @@ python main.py inventory price Q0001 --target-profit 50
 ```
 
 `inventory price` works out what is left at every price that matters: your asking price, the lowest
-offer you accept, breaking even, and your target. Each marketplace the item is listed on counts with
-its own fees. A new plan starts with `0` for the shipping that the buyer pays and for other costs.
+offer you accept, breaking even, and your target. Each listing counts with the fees of its
+marketplace and with its own `--buyer-shipping`. A new plan starts with `0` for the shipping that
+the buyer pays and for other costs.
 
 Expected fees come from a fee profile, or from `--fee-rate` and `--fixed-fee` for one item.
 Published fees change, so compare them with a payout of your own. These commands look after your
@@ -231,7 +232,8 @@ goes to standard error, so `> text.txt` keeps only the text.
 
 The other commands note what you did on a marketplace. With one active listing, `offers add` and
 `sales record` use it when you name no marketplace. `offers add` shows what the offer would leave,
-with the fees of the marketplace it came from. An accepted offer is not a sale yet.
+with the fees of the marketplace and the shipping of the listing it came from. An accepted offer is
+not a sale yet.
 
 An offer can also be corrected, end in another way, and be opened again. So can a listing:
 

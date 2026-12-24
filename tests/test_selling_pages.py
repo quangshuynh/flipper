@@ -280,6 +280,52 @@ def test_a_listing_says_what_a_sale_at_its_price_would_leave(browser, store, ite
     assert "Still needed for the profit: selling fees. Add fees" in reddit
 
 
+def test_a_listing_and_its_offers_count_the_shipping_noted_for_that_listing(browser, store, item):
+    _plan(store, item, asking_price="520", buyer_shipping="15", shipping_cost="15")
+    free = _list(store, item, buyer_shipping="0")
+    _offer(store, item, amount="480", listing_id=free.listing_id)
+    _offer(store, item, amount="480", received_on="2026-06-11")
+    listing = _text(browser.get(f"/inventory/{item}/listings/L000001"))
+    offer = _text(browser.get(f"/inventory/{item}/offers/O000001"))
+    offers = _text(browser.get(f"/inventory/{item}/selling"))
+
+    # 520.00 less 76.78 in fees, 15.00 for the label, and the 400.00 it cost. Buyers pay no
+    # shipping for this listing, whatever was planned before.
+    assert "Price USD 520.00 Marketplace fee USD -76.78 Shipping you pay USD -15.00" in listing
+    assert "Profit USD 28.22" in listing
+    assert "Price USD 480.00 Marketplace fee USD -70.90 Shipping you pay USD -15.00" in offer
+    assert "Loss USD 5.90" in offer
+    assert "USD 480.00 on eBay It would lose you USD 5.90." in offers
+    # An offer that came from no listing keeps the shipping that was planned.
+    elsewhere = _text(browser.get(f"/inventory/{item}/offers/O000002"))
+    assert "Price USD 480.00 Shipping the buyer pays USD 15.00" in elsewhere
+
+
+def test_a_profit_needs_the_shipping_that_a_listing_does_not_say(browser, store, item):
+    _plan(store, item, asking_price="520")
+    _offer(store, item, listing_id=_list(store, item).listing_id)
+    path = f"/inventory/{item}/listings/L000001"
+    link = f'<a href="{path}#edit">Note the shipping with the listing</a>'
+
+    listing = browser.get(path)
+    offer = browser.get(f"/inventory/{item}/offers/O000001")
+    for page in (listing, offer):
+        assert "Shipping the buyer pays Unknown" in _text(page)
+        assert "Profit Unknown Still needed for the profit: shipping charged to the" in _text(page)
+        assert link in page.text and "Open pricing" not in page.text
+    # The field for it is not hidden behind a click.
+    assert '<details class="panel put-away" id="edit" open>' in listing.text
+    assert (
+        "USD 480.00 on eBay What it would leave is not known yet. Still needed: shipping charged "
+        "to the buyer."
+    ) in _text(browser.get(f"/inventory/{item}/selling"))
+
+    noted = {"buyer_shipping": "0", "listed_on": "2026-06-01"}
+    listing = _follow(browser, _press(browser, path, **noted))
+    assert "Profit USD 43.22" in _text(listing)
+    assert '<details class="panel put-away" id="edit">' in listing.text
+
+
 def test_an_item_marked_as_listed_without_a_listing(browser, store, item):
     store.transition_status(item, "listed")
     page = browser.get(f"/inventory/{item}/selling")
@@ -323,7 +369,8 @@ def test_an_offer_shows_what_it_would_leave_before_it_is_answered(browser, store
 
 def test_an_offer_that_would_lose_money_says_so(browser, store, item):
     _plan(store, item)
-    _offer(store, item, amount="450", listing_id=_list(store, item).listing_id)
+    listing = _list(store, item, buyer_shipping="0")
+    _offer(store, item, amount="450", listing_id=listing.listing_id)
 
     assert "It would lose you USD 16.50." in _text(browser.get(f"/inventory/{item}/selling"))
     offer = _text(browser.get(f"/inventory/{item}/offers/O000001"))

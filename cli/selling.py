@@ -148,10 +148,18 @@ def _print_ladder(store: InventoryStore, record: InventoryRecord, plan: PricingP
         least = "at least " if rung.is_target and plan.unknown_costs else ""
         print(f"  {rung.label}: {least}{format_money(rung.outcome.price_cents)}")
         print_wrapped(_left(rung.outcome, plan), indent="    ")
-        if rung.fees:
-            print(f"    {rung.fees}")
+        for note in filter(None, (rung.fees, _shipping_not_noted(rung.listing))):
+            print(f"    {note}")
     for text in ladder.unreachable:
         print_wrapped(text, indent="  ")
+
+
+def _shipping_not_noted(listing: ListingRecord | None) -> str:
+    """Name the listing that keeps a result unknown, with the command that completes it."""
+    if listing is None or listing.buyer_shipping_cents is not None:
+        return ""
+    command = f"listings edit {listing.listing_id} --buyer-shipping"
+    return f"Shipping the buyer pays is not noted ({command})"
 
 
 def _left(outcome: Outcome, plan: PricingPlan) -> str:
@@ -433,7 +441,7 @@ def _add_offer(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "") -> list[str]:
-    """Print what an offer would leave, with the fees of the marketplace it came from.
+    """Print what an offer would leave, with the fees and the shipping of where it came from.
 
     Return the names of what is still unknown.
     """
@@ -445,7 +453,8 @@ def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "")
         profiles=FeeProfiles(store).list(),
     )
     estimate = f"At {format_money(check.outcome.price_cents)}: {_left(check.outcome, plan)}"
-    sentences = filter(None, (estimate, *check.remarks, check.fees))
+    shipping = _shipping_not_noted(check.listing)
+    sentences = filter(None, (estimate, *check.remarks, check.fees, shipping))
     print_wrapped(f"{'. '.join(sentences)}.", indent=indent)
     missing = check.outcome.estimate.missing
     return [

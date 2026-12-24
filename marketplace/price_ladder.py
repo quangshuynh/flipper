@@ -7,7 +7,7 @@ money, how far can the price drop, and is the target above what others were paid
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING
 
@@ -30,6 +30,7 @@ class Rung:
     is_target: bool = False  # worked out to reach something, instead of asked or offered
     is_main: bool = False  # the price the receipt beside the list is about
     fees: str = ""  # whose fees count, where they are not the ones planned for the item
+    listing: ListingRecord | None = None  # where it was asked or offered
 
 
 @dataclass(frozen=True)
@@ -54,41 +55,44 @@ def price_ladder(
     """Collect the prices that are known, and let the plan say what a sale at each would leave.
 
     ``profiles`` are the owner's fees, for prices that belong to another marketplace than the one
-    the item is planned for.
+    the item is planned for. ``listings`` may include ended ones, because an offer can outlive its
+    listing.
     """
-    active = [listing for listing in listings if listing.active]
-    asked = [
-        (f"You ask on {listing.label}", listing.asking_price_cents, listing.platform)
-        for listing in active
-    ]
-    planned = plan.inputs.asking_price_cents
-    if planned not in [cents for _, cents, _ in asked]:
-        asked.append(("Your planned price" if active else "Your asking price", planned, None))
-    # The first price that is known is the one the receipt works out line by line.
-    prices = [
-        ("The price you entered", tried, None),
-        *asked,
-        ("What it is worth", None if value is None else value.value_cents, None),
-        ("Your lowest offer", plan.inputs.minimum_offer_cents, None),
-        *(
-            (f"Offer on {offer.label}, {offer.received_on}", offer.amount_cents, offer.platform)
-            for offer in offers
-            if offer.undecided
-        ),
-    ]
-    rungs = []
-    for label, cents, platform in prices:
+    rungs: list[Rung] = []
+
+    def add(
+        label: str, cents: int | None, platform: str = "", listing: ListingRecord | None = None
+    ) -> None:
         if cents is None:
-            continue
-        there = plan if platform is None else plan.on_marketplace(platform, profiles)
+            return
+        there = plan_there(plan, platform, listing, profiles) if platform else plan
         rungs.append(
             Rung(
                 label,
                 there.at(cents),
-                is_main=not rungs,
-                fees="" if there is plan else whose_fees(there, platform),
+                is_main=not rungs,  # the first price that is known
+                fees=whose_fees(plan, there, platform) if platform else "",
+                listing=listing,
             )
         )
+
+    active = [listing for listing in listings if listing.active]
+    add("The price you entered", tried)
+    for listing in active:
+        add(f"You ask on {listing.label}", listing.asking_price_cents, listing.platform, listing)
+    if plan.inputs.asking_price_cents not in [one.asking_price_cents for one in active]:
+        planned = "Your planned price" if active else "Your asking price"
+        add(planned, plan.inputs.asking_price_cents)
+    add("What it is worth", None if value is None else value.value_cents)
+    add("Your lowest offer", plan.inputs.minimum_offer_cents)
+    for offer in offers:
+        if offer.undecided:
+            add(
+                f"Offer on {offer.label}, {offer.received_on}",
+                offer.amount_cents,
+                offer.platform,
+                listing_of(offer, listings),
+            )
 
     unreachable = []
     for label, target in _targets(plan):
@@ -100,11 +104,38 @@ def price_ladder(
     return PriceLadder(tuple(rungs), tuple(unreachable))
 
 
-def whose_fees(plan: PricingPlan, platform: str) -> str:
-    """Name the fees behind a result that does not use the ones planned for the item."""
-    if plan.profile is None:
+def plan_there(
+    plan: PricingPlan,
+    platform: str,
+    listing: ListingRecord | None,
+    profiles: Sequence[FeeProfile],
+) -> PricingPlan:
+    """The plan for a sale in one place: the fees charged there, and the shipping of its listing.
+
+    What the buyer pays for shipping is noted with each listing. As long as it is not, it is
+    unknown there, whatever was planned. Without a listing, the shipping that was planned counts.
+    """
+    there = plan.on_marketplace(platform, profiles)
+    if listing is None:
+        return there
+    shipping = listing.buyer_shipping_cents
+    return replace(there, inputs=replace(there.inputs, buyer_shipping_cents=shipping))
+
+
+def listing_of(offer: OfferRecord, listings: Sequence[ListingRecord]) -> ListingRecord | None:
+    """Find the listing that an offer came from."""
+    if offer.listing_id is None:
+        return None
+    return next((one for one in listings if one.listing_id == offer.listing_id), None)
+
+
+def whose_fees(plan: PricingPlan, there: PricingPlan, platform: str) -> str:
+    """Name the fees behind a result in one place, where they are not the ones that were planned."""
+    if there.schedule is None:
         return f"No fees are set up for {channel_label(platform)}"
-    return f"With your “{plan.profile.name}” fees"
+    if there.profile == plan.profile:
+        return ""
+    return f"With your “{there.profile.name}” fees"
 
 
 def expected_fees(

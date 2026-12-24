@@ -32,7 +32,7 @@ from marketplace.offers import (
     OfferRecord,
     Offers,
 )
-from marketplace.price_ladder import expected_fees, whose_fees
+from marketplace.price_ladder import expected_fees, plan_there, whose_fees
 from marketplace.pricing import ItemPricing, PricingPlan
 from reports.item_sales import ItemSales, load_item_sales, over_all
 from reports.sale_receipt import sale_receipt
@@ -344,7 +344,7 @@ def _show_listing(
 ) -> Response:
     entered = entered or {}
     plan = ItemPricing(store).plan(record.inventory_id)
-    there = plan.on_marketplace(listing.platform, FeeProfiles(store).list())
+    there = plan_there(plan, listing.platform, listing, FeeProfiles(store).list())
     day = local_today().isoformat()
     form = _listing_form(listing, entered.get("edit"))
     sale = next(
@@ -360,7 +360,7 @@ def _show_listing(
         prices=MarketplaceListings(store).prices(listing.listing_id),
         plan=there,
         outcome=there.at(listing.asking_price_cents) if listing.active else None,
-        fees="" if there is plan else whose_fees(there, listing.platform),
+        fees=whose_fees(plan, there, listing.platform),
         sale=sale if listing.end_reason == SOLD else None,
         reasons=[(key, label) for key, label in END_REASONS.items() if key != SOLD],
         end_reasons=END_REASONS,
@@ -528,7 +528,7 @@ def _show_offer(
         "selling",
         "offer",
         offer=offer,
-        plan=plan.on_marketplace(offer.platform, profiles),
+        plan=plan,
         check=check_offer(
             plan,
             offer,

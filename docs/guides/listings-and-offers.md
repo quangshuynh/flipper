@@ -11,6 +11,10 @@ it here.
 day, a link, and a note. An item can be listed on several marketplaces at once, with one active
 listing on each, and every listing has its own number, such as **L000001**.
 
+What a listing and its offers would earn you depends on **Shipping the buyer pays**, and each
+listing counts with its own. Enter 0 for free shipping or pickup. While you leave it blank, their
+profit is unknown, whatever you planned on the **Pricing** tab.
+
 The first listing marks the item as listed, and ending the last one puts it back in stock. Open a
 listing to:
 
@@ -24,10 +28,10 @@ listing to:
 **Add an offer** takes the amount, where it came from, and the day. Leave out the names and contact
 details of buyers. Flipper does not need them, and a note is no safe place for them.
 
-The page of the offer shows what it would leave you: the fees of that marketplace, the shipping you
-pay, what the item cost you, and the profit or the loss. It also says how the offer compares with
-the lowest one you accept and with what you ask there. If something is unknown, such as the fees, it
-says what is missing and gives no number.
+The page of the offer shows what it would leave you: the fees of that marketplace, the shipping that
+the buyer pays and the shipping you pay, what the item cost you, and the profit or the loss. It also
+says how the offer compares with the lowest one you accept and with what you ask there. If something
+is unknown, such as the fees, it says what is missing and gives no number.
 
 When you have answered the buyer on the marketplace, note how it ended:
 
