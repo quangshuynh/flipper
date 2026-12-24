@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import HTTPException, Path, Request
 
@@ -64,6 +65,18 @@ def item_page(request: Request, record: InventoryRecord, tab: str, template: str
             **context,
         },
     )
+
+
+def refusals(problems: Mapping[str, str] | None, **on_page: bool) -> dict[str, Any]:
+    """Say why a form was refused beside it, or at the top of a page that lost the form.
+
+    A page that was opened before something else happened can still send a form that is gone by
+    now, such as a second sale of the same item.
+    """
+    problems = problems or {}
+    lost = [text for form, text in problems.items() if not on_page[form]]
+    at_the_top = {"error_message": " ".join([*lost, "Nothing was saved."])} if lost else {}
+    return {"problems": problems, **at_the_top}
 
 
 def explain(error: Exception) -> str:

@@ -46,7 +46,7 @@ from web.context import (
     submitted_forms,
     today,
 )
-from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
+from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
 
 router = APIRouter()
 
@@ -81,6 +81,7 @@ def _show(
     # Versions before returns could leave two sales that count. The last one holds the item.
     sale = next((one for one in reversed(sales) if one.is_open), None)
     in_stock = record.status in IN_STOCK
+    can_sell = sale is None and record.status != "archived"
     selling = entered.get("sale") or _sale_fields(active, offers)
     checks = [
         check_offer(plan, offer, listings=listings, profiles=profiles)
@@ -99,7 +100,7 @@ def _show(
         answered=[offer for offer in reversed(offers) if not (offer.undecided and in_stock)],
         offer_statuses=OFFER_STATUSES,
         plan=plan,
-        can_sell=sale is None and record.status != "archived",
+        can_sell=can_sell,
         sale=sale,
         row=load_sale_row(store, sale) if sale is not None else None,
         receipt=_receipt(store, sale) if sale is not None else None,
@@ -117,7 +118,12 @@ def _show(
         offer_fields=entered.get("offer") or _offer_fields(active),
         sale_fields=selling,
         fee_hint=_fee_hint(store, plan, selling, active),
-        problems=problems or {},
+        **refusals(
+            problems,
+            listing=in_stock,
+            offer=in_stock,
+            sale=can_sell and record.quantity == 1,
+        ),
         today=today(),
         limits={"listing": LISTING_NOTE_MAX, "offer": OFFER_NOTE_MAX, "sale": SALE_NOTE_MAX},
         **context,
@@ -337,7 +343,7 @@ def _show_listing(
             "note": listing.note,
         },
         note_max=LISTING_NOTE_MAX,
-        problems=problems or {},
+        **refusals(problems, price=listing.active, end=listing.active, edit=True),
         today=today(),
         **context,
     )
@@ -502,7 +508,12 @@ def _show_offer(
             "note": offer.note,
         },
         note_max=OFFER_NOTE_MAX,
-        problems=problems or {},
+        **refusals(
+            problems,
+            answer=offer.undecided,
+            counter=offer.undecided and record.status in IN_STOCK,
+            edit=offer.undecided,
+        ),
         **context,
     )
 

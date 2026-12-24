@@ -760,3 +760,49 @@ def test_a_confirmation_is_where_the_browser_lands(browser, store, item):
         assert answer.status_code == 303, (path, _text(answer))
         assert answer.headers["location"].endswith("#content")
         assert 'class="notice" role="status"' in _follow(browser, answer).text
+
+
+# Forms of a page that was opened before something else happened to the item
+
+
+@pytest.fixture
+def two_listings_and_offers(store, item):
+    """L000001 has ended and O000001 is declined. L000002 and O000002 are still open."""
+    _list(store, item)
+    MarketplaceListings(store).end("L000001", reason="removed", ended_on="2026-06-05")
+    _list(store, item, platform="facebook")
+    _offer(store, item, amount="450")
+    Offers(store).decide("O000001", "declined", decided_on="2026-06-11")
+    _offer(store, item)
+    return f"/inventory/{item}"
+
+
+_LISTING = {"marketplace": "Mercari", "asking_price": "5", "listed_on": TODAY}
+_SALE = {"marketplace": "Craigslist", "price": "310", "buyer_shipping": "0", "sold_on": TODAY}
+
+
+@pytest.mark.parametrize(
+    ("address", "fields", "sold", "problem"),
+    [
+        ("/listings/L000001/price", {"price": "9", "effective_on": TODAY}, False, "already ended"),
+        ("/listings/L000001/end", {"reason": "removed", "ended_on": TODAY}, False, "already ended"),
+        ("/offers/O000001/answer", {"status": "accepted", "decided_on": TODAY}, False, "already"),
+        ("/offers/O000001/counter", {"amount": "500", "decided_on": TODAY}, False, "already"),
+        ("/offers/O000001", {"amount": "500", "received_on": TODAY}, False, "already"),
+        ("/offers/O000002/counter", {"amount": "500", "decided_on": TODAY}, True, "sold"),
+        ("/listings", _LISTING, True, "sold"),
+        ("/offers", {"marketplace": "Mercari", "amount": "5", "received_on": TODAY}, True, "sold"),
+        ("/sale", _SALE, True, "already has sale S000001"),
+    ],
+)
+def test_a_refusal_is_said_even_when_its_form_is_gone(
+    browser, store, item, two_listings_and_offers, address, fields, sold, problem
+):
+    if sold:
+        ManualSales(store).record(item, parse_sale_facts(_sale()))
+    page = browser.post(two_listings_and_offers + address, data=fields)
+    assert page.status_code == 400
+    alerts = re.findall(r'<p class="notice error" role="alert">(.*?)</p>', page.text)
+    assert len(alerts) == 1, alerts
+    assert problem in alerts[0] and alerts[0].endswith("Nothing was saved.")
+    assert page.text.index("notice error") < page.text.index("<h2")
