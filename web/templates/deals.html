@@ -50,7 +50,7 @@
 {% if decided %}
 <details class="panel put-away"><summary>Bought or passed on ({{ decided|length }})</summary>
 <ul class="ledger">{% for row in decided %}{% set prospect = row.prospect %}<li><div><a href="/deals/opportunities/{{ prospect.prospect_id }}"><strong>{{ prospect.prospect_id }}</strong> {{ prospect.title }}</a>
-<small>{% if prospect.inventory_id %}Bought on {{ prospect.decided_at[:10] }}, now <a href="/inventory/{{ prospect.inventory_id }}">{{ prospect.inventory_id }}</a>.{% else %}Passed on {{ prospect.decided_at[:10] }}.{% if prospect.note %} {{ prospect.note }}{% endif %}{% endif %}</small></div><span class="nowrap">{{ row.plan.asking_cents|cents(row.plan.currency) }}<small>asked</small></span></li>{% endfor %}</ul></details>
+<small>{% if prospect.inventory_id %}{% set item %}<a href="/inventory/{{ prospect.inventory_id }}">{{ prospect.inventory_id }}</a>{% endset %}{% if prospect.bought_by_mistake %}Entered as {{ item }} by mistake.{% else %}Bought{% if prospect.bought_on %} on <span class="nowrap">{{ prospect.bought_on }}</span>{% endif %}, now {{ item }}.{% endif %}{% else %}Passed on {{ prospect.decided_at[:10] }}.{% if prospect.note %} {{ prospect.note }}{% endif %}{% endif %}</small></div><span class="nowrap">{{ row.plan.asking_cents|cents(row.plan.currency) }}<small>asked</small></span></li>{% endfor %}</ul></details>
 {% endif %}
 
 <section class="search-area" id="search" aria-labelledby="search-title">

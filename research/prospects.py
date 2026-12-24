@@ -89,10 +89,11 @@ class ProspectRecord:
     status: str
     note: str
     inventory_id: str | None  # the item it became, once it was bought
+    bought_on: str | None  # the purchase date of that item, if it is known
     bought_by_mistake: bool  # that item was archived as entered by mistake
     created_at: str
     updated_at: str
-    decided_at: str | None  # when it was passed on or bought
+    decided_at: str | None  # when the owner entered that it was passed on or bought
 
     @property
     def research_key(self) -> str:
@@ -180,6 +181,7 @@ def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
 
 
 _PROSPECT_SELECT = """SELECT prospects.*, inventory_items.inventory_id,
+        inventory_items.acquired_at AS bought_on,
         COALESCE(inventory_items.status = 'archived'
             AND item_archives.reason = 'entered_in_error', 0) AS bought_by_mistake
     FROM prospects
@@ -197,6 +199,7 @@ def prospect_from(row: sqlite3.Row) -> ProspectRecord:
         status=row["status"],
         note=row["note"],
         inventory_id=row["inventory_id"],
+        bought_on=row["bought_on"],
         bought_by_mistake=bool(row["bought_by_mistake"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],

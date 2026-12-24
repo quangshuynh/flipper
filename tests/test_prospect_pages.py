@@ -8,6 +8,7 @@ import pytest
 
 import web.app as web_app
 from deals.scoring import deal_score_to_payload
+from inventory.archive import archive_item
 from inventory.details import ItemDetailsRepository
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles
@@ -536,6 +537,19 @@ def test_buying_one_asks_what_was_paid_and_takes_the_research_along(browser, sto
     plan = ItemPricing(store).plan("Q0001")
     assert plan.inputs.asking_price_cents is None and plan.selling.fees is None
     assert plan.selling.seller_shipping_cents == 18_00
+
+
+def test_the_list_says_when_something_was_bought(browser, store):
+    """That is the day of the purchase, not the day on which it was entered."""
+    _watch(browser)
+    form = {"prospect": "P0001", "title": "Samsung 9100 PRO 4TB", "price": "560", "all_in": "yes"}
+    _press(browser, "/inventory/new", **form, acquired_on="2026-12-01")
+    assert "Bought on 2026-12-01 , now Q0001 ." in _text(browser.get("/deals"))
+
+    store.update("Q0001", acquired_at=None)
+    assert "Bought, now Q0001 ." in _text(browser.get("/deals"))
+    archive_item(store, "Q0001", reason="entered_in_error")
+    assert "Entered as Q0001 by mistake." in _text(browser.get("/deals"))
 
 
 @pytest.mark.parametrize(
