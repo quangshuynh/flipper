@@ -596,7 +596,7 @@ def test_attachments_are_exported_unchanged_when_asked_for(database, tmp_path):
 
 def test_attachments_can_live_in_another_folder(database, tmp_path):
     moved = tmp_path / "elsewhere"
-    (database.parent / "attachments").rename(moved)
+    shutil.move(database.parent / "attachments", moved)
 
     result = export_portable(
         database, tmp_path / "out", attachment_root=moved, include_attachments=True, now=NOW
