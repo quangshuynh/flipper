@@ -399,6 +399,24 @@ def test_an_offer_shows_what_it_would_leave_before_it_is_answered(browser, store
     assert store.list_sales() == []
 
 
+@pytest.mark.parametrize(
+    ("amount", "said"),
+    [
+        ("497", "99% of the USD 500.00 you ask there"),
+        ("498", "USD 2.00 below the USD 500.00 you ask there"),
+        ("499.99", "USD 0.01 below the USD 500.00 you ask there"),
+        ("500", "100% of the USD 500.00 you ask there"),
+        ("501", "USD 1.00 above the USD 500.00 you ask there"),
+        ("503", "101% of the USD 500.00 you ask there"),
+    ],
+)
+def test_only_the_asking_price_itself_is_all_of_it(browser, store, item, amount, said):
+    listing = _list(store, item, price="500")
+    _offer(store, item, amount=amount, listing_id=listing.listing_id)
+    assert said in _text(browser.get(f"/inventory/{item}/offers/O000001"))
+    assert f"{said}. Received" in _text(browser.get(f"/inventory/{item}/selling"))
+
+
 def test_an_offer_that_would_lose_money_says_so(browser, store, item):
     _plan(store, item)
     listing = _list(store, item, buyer_shipping="0")
