@@ -23,7 +23,7 @@
 {% if restore %}<details class="panel put-away narrow"><summary>Restore a backup</summary>
 <p>There is no button for this on purpose. Restoring never touches your current records. It builds a new folder from the backup, and you decide whether Flipper uses that one from then on, because everything recorded after the backup is missing in it.</p>
 <p>Run this command in the Flipper folder of the computer that runs Flipper. It restores the newest backup:</p>
-<div class="callout"><pre class="preserve"><code>{{ restore }}</code></pre></div>
+<pre class="preserve"><code>{{ restore }}</code></pre>
 <p>To switch to the restored records, set <code>FLIPPER_DATA_DIR</code> in <code>.env</code> to the new folder, leave <code>FLIPPER_INVENTORY_DB</code> and <code>FLIPPER_ATTACHMENT_ROOT</code> empty there, and start Flipper again.</p>
 </details>{% endif %}
 

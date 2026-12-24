@@ -385,7 +385,7 @@ def export_csv(request: Request, dataset: str):
 
 @app.get("/analyze", response_class=HTMLResponse)
 def analyze_page(request: Request):
-    return _render(request, "analyze.html", section="analyze", title="Analyze")
+    return _render(request, "analyze.html", section="deals", title="Analyze listings")
 
 
 @app.get("/deals", response_class=HTMLResponse)
