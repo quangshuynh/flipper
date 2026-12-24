@@ -58,6 +58,12 @@ def _follow(browser, response):
     return browser.get(response.headers["location"].partition("#")[0])
 
 
+def _buttons(page) -> list[str]:
+    """What the buttons that send a form say, in their order. The Enter key presses the first."""
+    main = page.text.partition("<main")[2]
+    return re.findall(r'<button[^>]* type="submit"[^>]*>([^<]+)</button>', main)
+
+
 def _add(store, title="RTX 4080", *, paid=None, **fields):
     """Add an item with what the test needs. ``paid`` is everything it cost."""
     cost = {} if paid is None else {"price": paid, "all_in": "yes"}
@@ -74,8 +80,9 @@ def test_a_title_is_enough_to_add_an_item_and_nothing_else_is_made_up(browser, s
 
     assert "Only a title is required." in page.text
     assert answer.headers["location"].startswith("/inventory/Q0001/details?message=")
-    assert "Q0001 added. Still unknown: purchase price, purchase tax, inbound shipping." in _text(
-        _follow(browser, answer)
+    assert (
+        "Q0001 added. Still unknown: purchase price, purchase tax, inbound shipping, purchase date."
+        in _text(_follow(browser, answer))
     )
     record = store.get("Q0001")
     assert (record.title, record.source, record.acquired_at) == ("360mm AIO cooler", None, None)
@@ -195,6 +202,100 @@ def test_another_one_copies_the_product_but_not_the_unit(browser, store):
     # Another category means another product, so nothing is copied.
     browser.post("/inventory/new", data={"title": "Case", "category": "case", "like": first})
     assert ItemDetailsRepository(store).get("Q0003").brand == ""
+
+
+def test_a_purchase_date_is_never_made_up(browser, store):
+    """Most of what somebody enters on the first evening was bought long ago."""
+    form = read_form(browser.get("/inventory/new"), "/inventory/new")
+    assert form["acquired_on"] == ""
+    added = _follow(browser, _press(browser, "/inventory/new", **form | {"title": "Old fan"}))
+    assert "inbound shipping, purchase date." in _text(added)
+    assert store.get("Q0001").acquired_at is None
+
+    known = form | {"title": "Fan", "acquired_on": "2026-03-04", "price": "5", "all_in": "yes"}
+    added = _follow(browser, _press(browser, "/inventory/new", **known))
+    assert "Q0002 added." in _text(added) and "Still unknown" not in _text(added)
+
+
+def test_things_from_one_place_are_added_one_after_the_other(browser, store):
+    page = browser.get("/inventory/new")
+    fields = read_form(page, "/inventory/new") | {
+        "title": "Ryzen 7 7700X",
+        "category": "cpu",
+        "condition": "used_tested",
+        "source": "Local shop",
+        "acquired_on": "2026-03-04",
+        "price": "165",
+        "all_in": "yes",
+        "notes": "From the first box",
+    }
+    assert _buttons(page) == ["Add item", "Add and enter the next one"]
+    page = _follow(browser, _press(browser, "/inventory/new", **fields, next="yes"))
+    text = _text(page)
+    assert "Q0001 added. Open Q0001" in text
+    assert "Where and when you bought it are filled in as before." in text
+
+    # What they share is there already, and what differs is not.
+    form = read_form(page, "/inventory/new")
+    shared = {name: form.get(name) for name in ("source", "acquired_on", "all_in")}
+    assert shared == {name: fields[name] for name in shared}
+    differs = ("title", "category", "condition", "price", "tax", "shipping", "notes")
+    assert {form[name] for name in differs} == {""}
+    # Whoever types a title and a price can go on with the Enter key.
+    assert _buttons(page) == ["Add and enter the next one", "Add item"]
+    assert re.search(r'<input id="new-title"[^>]* autofocus', page.text)
+
+    refused = _press(browser, "/inventory/new", **form | {"price": "much"}, next="yes")
+    assert refused.status_code == 400
+    assert _buttons(refused) == ["Add and enter the next one", "Add item"]
+    last = _press(browser, "/inventory/new", **form | {"title": "Fan", "price": "8"})
+    assert last.headers["location"].startswith("/inventory/Q0002/details?")
+    assert [(row.source, row.acquired_at) for row in store.list()] == [
+        ("Local shop", "2026-03-04")
+    ] * 2
+
+
+def test_what_is_unknown_stays_unknown_for_the_next_one(browser, store):
+    fields = {"title": "Fan", "next": "yes"}
+    page = _follow(browser, _press(browser, "/inventory/new", **fields))
+    form = read_form(page, "/inventory/new")
+    assert (form["source"], form["acquired_on"], form.get("all_in")) == ("", "", None)
+    assert "Still unknown: purchase price" in _text(page)
+    assert "filled in as before" not in _text(page)
+
+
+def test_the_next_one_of_the_same_product_is_the_same_product(browser, store):
+    model = _add(store, "Kingston Fury 32 GB", category="ram", brand="Kingston", paid="60")
+    page = browser.get(f"/inventory/new?like={model}")
+    fields = read_form(page, "/inventory/new") | {"price": "55", "all_in": "yes"}
+    page = _follow(browser, _press(browser, "/inventory/new", **fields, next="yes"))
+    assert "Q0002 added." in _text(page) and "Another one of Q0002." in _text(page)
+    form = read_form(page, "/inventory/new")
+    assert (form["title"], form["category"], form["all_in"]) == (
+        "Kingston Fury 32 GB",
+        "ram",
+        "yes",
+    )
+    _press(browser, "/inventory/new", **form | {"price": "50"})
+    assert ItemDetailsRepository(store).get("Q0003").brand == "Kingston"
+    # Opened from the page of an item, it says nothing about how the new one was paid.
+    page = browser.get(f"/inventory/new?like={model}")
+    assert read_form(page, "/inventory/new").get("all_in") is None
+
+
+def test_the_other_button_does_not_add_the_same_thing_again(browser, store):
+    """After going back, the form is as it was sent. Each button still leads to its own page."""
+    fields = read_form(browser.get("/inventory/new"), "/inventory/new") | {"title": "Fan"}
+    for _ in range(2):
+        added = _press(browser, "/inventory/new", **fields)
+        assert added.headers["location"].startswith("/inventory/Q0001/details?")
+        again = _press(browser, "/inventory/new", **fields, next="yes")
+        assert again.headers["location"].startswith("/inventory/new?after=Q0001&")
+    assert len(store.list()) == 1
+
+
+def test_the_next_one_after_an_item_that_does_not_exist_is_not_shown(browser, store):
+    assert browser.get("/inventory/new?after=Q0009").status_code == 404
 
 
 @pytest.mark.parametrize("number", ["P9999", "\x00", "x" * 3000], ids=["free", "nul", "long"])

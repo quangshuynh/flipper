@@ -13,13 +13,18 @@ shows what is still missing.
 | **Title** | What it is, for example "Ryzen 7 7700X". Listings can use another title later |
 | **Category** | Decides which [details](hardware-details.md) Flipper asks for. **Not recorded** counts as a general item until you choose one |
 | **Condition** | Blank means that you have not recorded it yet |
-| **Bought from**, **Bought on** | Where and when. The date starts the time you have held it |
+| **Bought from**, **Bought on** | Where and when. The date starts the time you have held it. Leave it blank if you no longer know it |
 | **Price**, **Tax**, **Shipping to you** | See [what it cost you](#what-it-cost-you) below |
 | **Notes** | For yourself. They never appear in a listing |
 
 Each unit gets an item of its own, because each one is sold for its own price. **Add another like
 it** on the page of an item copies the title, the source, the date, the category, and the
 specifications, so the second memory kit takes a few seconds.
+
+**Add and enter the next one** is the quick way to enter everything that you already own. It adds
+the item and opens the form again. Where and when you bought the last one is filled in, and so is
+the tick for **The price is everything I paid**. For things from one place, a title and a price are
+then all you type.
 
 There are more ways to get an item into the inventory:
 

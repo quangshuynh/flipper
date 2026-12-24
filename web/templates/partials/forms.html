@@ -24,13 +24,16 @@
 {# Whether a part that can be folded away starts open: when there is something in it to see. #}
 {% macro unfold(scope, names, already=false) %}{% if already or (edits and scope in edits and edits[scope].newer.intersection(names)) %} open{% endif %}{% endmacro %}
 
-{% macro describe(scope, name, hint='') %}{% set newer = _has_newer(scope, name) %}{% if hint or newer %} aria-describedby="{% if hint %}{{ scope }}-{{ name }}-hint{% endif %}{% if hint and newer %} {% endif %}{% if newer %}{{ _id(scope, name) }}-newer{% endif %}"{% endif %}{% endmacro %}
+{# ``first`` is the id of another text to read out before the hint. #}
+{% macro describe(scope, name, hint='', first='') %}{% set texts = [first, scope ~ '-' ~ name ~ '-hint' if hint else '', _id(scope, name) ~ '-newer' if _has_newer(scope, name) else '']|select|list %}{% if texts %} aria-describedby="{{ texts|join(' ') }}"{% endif %}{% endmacro %}
 
 {% macro _hint(scope, name, hint) %}{% if hint %}<p class="field-hint" id="{{ scope }}-{{ name }}-hint">{{ hint }}</p>{% endif %}{% endmacro %}
 
-{% macro field(scope, name, label, value='', hint='', kind='text', maxlength=none, required=false, placeholder='', suggestions=(), optional=false) %}
+{# ``start_after`` puts the cursor into a field when the page opens. It is the id of the text above
+   the form, which somebody who hears the page would otherwise miss. #}
+{% macro field(scope, name, label, value='', hint='', kind='text', maxlength=none, required=false, placeholder='', suggestions=(), optional=false, start_after='') %}
 <div class="field"><label for="{{ scope }}-{{ name }}">{{ label }}{% if optional %} <span class="optional">(optional)</span>{% endif %}</label>
-<input id="{{ scope }}-{{ name }}" name="{{ name }}" value="{{ value }}"{% if kind in ('date', 'url') %} type="{{ kind }}"{% elif kind in ('decimal', 'numeric') %} inputmode="{{ kind }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if required %} required{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if suggestions %} list="{{ scope }}-{{ name }}-list"{% endif %} autocomplete="off"{{ describe(scope, name, hint) }}>
+<input id="{{ scope }}-{{ name }}" name="{{ name }}" value="{{ value }}"{% if kind in ('date', 'url') %} type="{{ kind }}"{% elif kind in ('decimal', 'numeric') %} inputmode="{{ kind }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if required %} required{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if suggestions %} list="{{ scope }}-{{ name }}-list"{% endif %} autocomplete="off"{% if start_after %} autofocus{% endif %}{{ describe(scope, name, hint, start_after) }}>
 {% if suggestions %}<datalist id="{{ scope }}-{{ name }}-list">{% for text in suggestions %}<option value="{{ text }}"></option>{% endfor %}</datalist>{% endif %}
 {{ newer(scope, name) }}{{ _hint(scope, name, hint) }}</div>
 {% endmacro %}

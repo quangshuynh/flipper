@@ -476,6 +476,9 @@ def test_buying_one_asks_what_was_paid_and_takes_the_research_along(browser, sto
     assert 'name="source" value="Facebook Marketplace"' in form.text
     assert '<option value="used_tested" selected>' in form.text
     assert "Ask how many hours it ran\nSource URL: https://example.test/listing/1" in form.text
+    # Somebody who has just bought it did so today, more often than not.
+    assert f'name="acquired_on" value="{date.today()}"' in form.text
+    assert "Add and enter the next one" not in form.text
     # What the seller asks is not what was paid, so the owner has to enter that.
     assert re.search(r'name="price" value=""', form.text)
     assert "620" not in _text(form)
@@ -570,7 +573,7 @@ def test_planned_buying_costs_are_named_and_never_copied(browser, store):
         f"{planned} This is not copied. Once the item is added, enter what you really spent "
         "under Costs." in _text(form)
     )
-    fields = {"prospect": "P0001", "title": "SSD", "all_in": "yes"}
+    fields = {"prospect": "P0001", "title": "SSD", "all_in": "yes", "acquired_on": "2026-12-01"}
     assert planned in _text(_press(browser, "/inventory/new", **fields, price="much"))
 
     bought = _follow(browser, _press(browser, "/inventory/new", **fields, price="560"))

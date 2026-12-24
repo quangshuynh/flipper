@@ -237,7 +237,7 @@ def _render_new_item(request: Request, values: dict[str, str], **context):
         values=values,
         kinds=[(spec.key, spec.label) for spec in CATEGORIES],
         conditions=CONDITIONS,
-        **{"error_message": "", "prospect": None, "planned": "", **context},
+        **{"message": "", "error_message": "", "prospect": None, "planned": "", **context},
     )
 
 
@@ -257,10 +257,33 @@ def _known_from(prospect: ProspectRecord) -> dict[str, str]:
     }
 
 
+def _shared_with(record: InventoryRecord) -> dict[str, str]:
+    """What things that are entered one after the other usually have in common."""
+    return {
+        "source": record.source or "",
+        "acquired_on": record.acquired_at or "",
+        "all_in": "" if record.cost_basis.itemized else "yes",
+        "after": record.inventory_id,
+    }
+
+
+def _filled_in(values: dict[str, str]) -> str:
+    """Say what the owner did not type on this page, because a wrong day is easy to overlook."""
+    known = [word for word, name in (("where", "source"), ("when", "acquired_on")) if values[name]]
+    if not known:
+        return ""
+    verb = "are" if len(known) > 1 else "is"
+    return f"{' and '.join(known).capitalize()} you bought it {verb} filled in as before."
+
+
 @router.get("/inventory/new", response_class=HTMLResponse)
-def new_item_form(request: Request, like: str = "", prospect: str = ""):
-    """Show the form, filled in from a possible purchase or from an earlier item like this one."""
-    values = {"acquired_on": local_today().isoformat()}
+def new_item_form(request: Request, like: str = "", prospect: str = "", after: str = ""):
+    """Show the form, filled in as far as somebody already said what belongs there.
+
+    ``prospect`` is the possible purchase that was bought, ``like`` an item of the same product, and
+    ``after`` the item that was entered just before this one. Otherwise nothing is filled in, not
+    even the day: most of what is entered at the beginning was bought long ago.
+    """
     store = open_store()
     if prospect:
         found = _prospect(store, prospect)
@@ -272,8 +295,13 @@ def new_item_form(request: Request, like: str = "", prospect: str = ""):
                 message=f"{found.prospect_id} was already added as {found.inventory_id}.",
             )
         return _render_new_item(
-            request, values | _known_from(found), prospect=found, planned=_planned(store, found)
+            request,
+            {"acquired_on": local_today().isoformat()} | _known_from(found),
+            prospect=found,
+            planned=_planned(store, found),
         )
+    values = _shared_with(find_item(store, after)) if after else {}
+    kept = _filled_in(values) if after else ""
     if like:
         model = find_item(store, like)
         details = ItemDetailsRepository(store).get(model.inventory_id)
@@ -284,12 +312,14 @@ def new_item_form(request: Request, like: str = "", prospect: str = ""):
             "category": details.category if details is not None else "",
             "like": model.inventory_id,
         }
-    return _render_new_item(request, values)
+    message = request.query_params.get("message", "")
+    return _render_new_item(request, values, message=message, kept=kept)
 
 
 @router.post("/inventory/new")
 async def new_item(request: Request):
     fields = await post_fields(request)
+    fields["next"] = "yes" if fields.get("next") else ""
     if (earlier := submitted_forms.earlier(fields)) is not None:
         return earlier
     store = open_store()
@@ -311,10 +341,16 @@ async def new_item(request: Request):
             error_message=explain(exc),
             status_code=400,
         )
-    return submitted_forms.remember(
-        fields,
-        redirect(f"/inventory/{record.inventory_id}/details", message=_added(record, planned)),
-    )
+    number, message = record.inventory_id, _added(record, planned)
+    same = {"like": number} if fields.get("like") else {}
+    leads_to = {
+        "": redirect(f"/inventory/{number}/details", message=message),
+        "yes": redirect("/inventory/new", after=number, **same, message=message),
+    }
+    # Whoever goes back and presses the other button gets to its page, and adds nothing twice.
+    for button, answer in leads_to.items():
+        submitted_forms.remember(fields | {"next": button}, answer)
+    return leads_to[fields["next"]]
 
 
 def _prospect(store: InventoryStore, prospect_id: str) -> ProspectRecord | None:
@@ -327,7 +363,7 @@ def _prospect(store: InventoryStore, prospect_id: str) -> ProspectRecord | None:
 
 
 def _added(record: InventoryRecord, planned: str) -> str:
-    missing = record.cost_basis.missing
+    missing = [*record.cost_basis.missing, *([] if record.acquired_at else ["purchase date"])]
     text = f"{record.inventory_id} added."
     if missing:
         text += f" Still unknown: {', '.join(missing)}."
