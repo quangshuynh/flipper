@@ -172,25 +172,16 @@ def test_cli_requires_explicit_command_and_reports_q_number(monkeypatch, tmp_pat
     )
     database = tmp_path / "inventory.db"
     monkeypatch.setattr(main, "analyze_listing", lambda *_args, **_kwargs: _analysis())
+    command = ["acquire", "--feed", str(feed), "--listing-id", "export-123", "--cost", "241.37"]
+    command += ["--acquired-at", "2026-09-16", "--database"]
 
-    assert (
-        main.main(
-            [
-                "acquire",
-                "--feed",
-                str(feed),
-                "--listing-id",
-                "export-123",
-                "--cost",
-                "241.37",
-                "--acquired-at",
-                "2026-09-16",
-                "--database",
-                str(database),
-            ]
-        )
-        == 0
-    )
+    # Such as a drive that is not connected.
+    assert main.main([*command, str(feed / "inventory.db")]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err.startswith("Error: ")) == ("", True)
+    assert repr(str(feed)) in printed.err
+
+    assert main.main([*command, str(database)]) == 0
     output = capsys.readouterr().out
     assert "Acquired Q0001" in output
     assert "Actual acquisition cost: USD 241.37" in output

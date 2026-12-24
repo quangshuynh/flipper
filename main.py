@@ -862,12 +862,12 @@ def run_acquisition_command(args: argparse.Namespace) -> int:
         print("Baseline valuation attached from the selected analysis.")
         return 0
     except (
-        FileNotFoundError,
         ValueError,
         InventoryValidationError,
         ValuationValidationError,
         RuntimeError,
         sqlite3.Error,
+        OSError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -1011,6 +1011,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         ValuationValidationError,
         RuntimeError,
         sqlite3.Error,
+        OSError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -1129,6 +1130,7 @@ def run_ebay_command(args: argparse.Namespace) -> int:
         ValueError,
         RuntimeError,
         sqlite3.Error,
+        OSError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

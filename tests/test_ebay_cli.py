@@ -74,6 +74,20 @@ def test_listing_summary_and_explicit_import(monkeypatch, capsys, tmp_path):
     assert len(main.InventoryStore(database).list()) == 1
 
 
+def test_a_database_that_cannot_be_opened_is_named_as_the_reason(monkeypatch, capsys, tmp_path):
+    folder = tmp_path / "file"
+    folder.write_bytes(b"not a folder")
+    monkeypatch.setattr(main, "_seller_oauth", lambda: OAuth())
+    monkeypatch.setattr(
+        main.ActiveListingsClient, "get_active_listings", lambda self: [active_listing()]
+    )
+    assert main.main(["ebay", "listings", "--database", str(folder / "inventory.db")]) == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.startswith("Error: ")
+    assert repr(str(folder)) in printed.err
+
+
 def test_a_listing_that_contradicts_the_records_says_what_to_correct(monkeypatch, capsys, tmp_path):
     database = tmp_path / "inventory.db"
     main.InventoryStore(database).add(

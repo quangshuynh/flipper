@@ -297,6 +297,32 @@ def test_cli_invalid_storage_configuration_fails_clearly(
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "inventory list",
+        "inventory show Q0001",
+        "inventory update Q0001 --title Laptop",
+        "inventory attachments Q0001",
+        "inventory details Q0001",
+        "prospects list",
+        "sales list",
+        "fees list",
+        "reports check",
+    ],
+)
+def test_a_database_that_cannot_be_opened_is_named_as_the_reason(command, tmp_path, capsys):
+    """Such as one on a drive that is not connected."""
+    folder = tmp_path / "file"
+    folder.write_bytes(b"not a folder")
+    group, *rest = command.split()
+    assert cli.main([group, "--database", str(folder / "inventory.db"), *rest]) == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.startswith("Error: ")
+    assert repr(str(folder)) in printed.err
+
+
 def test_schema_verified_store_requires_opt_in_reuse(tmp_path):
     with pytest.raises(ValueError, match="requires reuse_schema_check"):
         InventoryStore(tmp_path / "inventory.db", schema_verified=True)
