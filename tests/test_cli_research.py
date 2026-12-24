@@ -73,6 +73,16 @@ def test_a_prospect_shows_what_is_unknown_and_keeps_what_is_not_named(prospect):
     assert prospect("prospects show P0001") == shown
 
 
+def test_without_a_plan_it_says_what_the_limit_still_needs(prospect):
+    assert prospect("prospects show P0001").endswith(
+        "Pay at most: unknown\n"
+        "Still unknown: expected selling price, selling fees, shipping you pay, shipping\n"
+        "  to you\n"
+    )
+    prospect("prospects buy P0001 --cost 150")
+    assert "limit" not in prospect("prospects show P0001")
+
+
 @pytest.mark.parametrize(
     ("plan", "said"),
     [
@@ -90,7 +100,7 @@ def test_the_limit_of_a_saved_plan_is_shown(prospect, plan, said):
     known = {"expected_resale": "240", "selling_fees": "40", "outbound_shipping": "15"}
     known |= {"travel_cost": "10"}
     known |= dict.fromkeys(("other_selling_cost", "tax", "other_acquisition_cost"), "0")
-    assert "Pay at most" not in prospect("prospects update P0001 --inbound-shipping 0")
+    prospect("prospects update P0001 --inbound-shipping 0")
 
     BuyingPlans(prospect.store).save("P0001", parse_buying(known | plan, currency="USD"))
     assert prospect("prospects show P0001").endswith(said)

@@ -229,12 +229,12 @@ def _print_prospect(store: InventoryStore, prospect: ProspectRecord) -> None:
     if count := len(Comparables(store).list(prospect.prospect_id)):
         print(f"Prices found: {count}")
     plan = BuyingPlans(store).get(prospect.prospect_id)
-    if plan.is_saved:
+    if plan.is_saved or prospect.status != BOUGHT:
         _print_limit(plan)
 
 
 def _print_limit(plan: BuyingPlan) -> None:
-    """Print the most to pay by the plan that the owner saved in the browser."""
+    """Print the most to pay by the owner's plan, or what that plan still needs."""
     limit, goal = plan.break_even, "to lose nothing"
     if plan.limit is not None:
         limit, goal = plan.limit, "to reach your target"
