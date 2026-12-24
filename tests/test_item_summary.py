@@ -15,8 +15,9 @@ from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing, parse_pricing
-from reports.service import load_sale_row
+from reports.item_sales import load_item_sales
 from research.values import ItemValues
+from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from web.context import SubmittedForms, redirect
 from web.item_summary import item_figures
@@ -42,17 +43,18 @@ def _add(store, **fields):
 
 def _facts(store, number="Q0001"):
     record = store.get(number)
-    sale = next((sale for sale in store.list_sales() if sale.inventory_id == number), None)
-    row = None if sale is None else load_sale_row(store, sale)
+    sales = load_item_sales(store, record)
     listings = MarketplaceListings(store).list(number)
     shared = {
         "plan": ItemPricing(store).plan(number),
         "value": ItemValues(store).current(number),
         "listings": listings,
-        "sale": row,
+        "sale": sales.current,
         "today": TODAY,
     }
-    figures = item_figures(record, profiles=FeeProfiles(store).list(), **shared)
+    figures = item_figures(
+        record, returned=sales.returned, profiles=FeeProfiles(store).list(), **shared
+    )
     step = next_step(
         record,
         details=ItemDetailsRepository(store).get(number),
@@ -340,6 +342,142 @@ def test_a_sale_in_another_currency_shows_no_profit(store):
     )
     earned = _figure(store, "You earned")
     assert (earned.amount, earned.note) == ("", "Flipper does not convert CAD")
+
+
+ALL_KNOWN = {"fees": "10", "shipping_cost": "0", "nothing_else": "yes"}
+REFUNDED = {"refund": "700", "fee_credit": "8", "return_shipping": "11.70"}
+
+
+def _sell(store, day, price, costs, number="Q0001"):
+    facts = {"marketplace": "local", "sold_on": day, "price": price, "buyer_shipping": "0"}
+    return ManualSales(store).record(
+        number, parse_sale_facts(facts, now=store.now()), parse_selling_costs(costs)
+    )
+
+
+def _take_back(store, sale, facts):
+    SaleCorrections(store).record_return(
+        sale.sale_id,
+        parse_return_facts({"returned_on": "2026-12-05", **facts}, now=store.now()),
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "refund", "again", "said"),
+    [
+        (
+            ALL_KNOWN,
+            REFUNDED,
+            {**ALL_KNOWN, "fees": "5"},
+            ("Over both sales you lost", "USD 78.70", "loss", "S000001 came back and lost you"),
+        ),
+        (
+            ALL_KNOWN,
+            {**REFUNDED, "refund": "400"},
+            {**ALL_KNOWN, "fees": "5"},
+            (
+                "Over both sales you earned",
+                "USD 221.30",
+                "profit",
+                "S000001 came back and earned you USD 286.30",
+            ),
+        ),
+        (
+            ALL_KNOWN,
+            REFUNDED,
+            {"fees": "5"},
+            (
+                "Over both sales you lost",
+                "USD 78.70",
+                "provisional",
+                "Provisional, at least. S000001 came back and lost you USD 13.70",
+            ),
+        ),
+        (
+            ALL_KNOWN,
+            {"refund": "700"},
+            {**ALL_KNOWN, "fees": "5"},
+            (
+                "Over both sales you lost",
+                "USD 75.00",
+                "provisional",
+                "Provisional, so far. S000001 came back and lost you USD 10.00 so far",
+            ),
+        ),
+        (
+            ALL_KNOWN,
+            {},
+            ALL_KNOWN,
+            ("Over both sales", "", "", "S000001 has no result yet"),
+        ),
+    ],
+)
+def test_an_item_that_came_back_says_what_all_its_sales_earned(store, first, refund, again, said):
+    """Each sale has its own result, and none of them is what the item earned."""
+    _add(store, acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", first), refund)
+    _sell(store, "2026-12-10", "500", again)
+    figures, _step = _facts(store)
+    question, amount, tone, note = said
+    assert len(figures) == 5
+    assert (figures[-1].question, figures[-1].amount, figures[-1].tone) == (question, amount, tone)
+    assert figures[-1].note.startswith(note)
+    assert figures[-1].path == "/inventory/Q0001/selling"
+    assert figures[-2].question == "You lost"  # the last sale alone
+
+
+def test_what_a_returned_sale_cost_is_shown_while_the_item_is_in_stock(store):
+    _add(store, acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN), REFUNDED)
+    lost = _figure(store, "The returned sale lost you")
+    assert (lost.amount, lost.tone, lost.note) == (
+        "USD 13.70",
+        "loss",
+        "S000001. The other figures leave it out",
+    )
+    # A sale that never happened is none.
+    second = _sell(store, "2026-12-10", "500", ALL_KNOWN)
+    SaleCorrections(store).void(second.sale_id, reason="Mistake")
+    assert _figure(store, "The returned sale lost you").amount == "USD 13.70"
+
+    _take_back(store, _sell(store, "2026-12-01", "600", ALL_KNOWN), {**REFUNDED, "refund": "600"})
+    both = _figure(store, "The returned sales lost you")
+    assert (both.amount, both.note) == (
+        "USD 27.40",
+        "S000001 and S000003. The other figures leave them out",
+    )
+
+
+def test_an_item_that_was_lost_after_it_came_back_adds_both_losses(store):
+    _add(store, acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN), REFUNDED)
+    archive_item(store, "Q0001", reason="lost")
+    in_all = _figure(store, "With its returned sale you lost")
+    assert (in_all.amount, in_all.tone) == ("USD 573.70", "loss")
+    assert _figure(store, "You lost").amount == "USD 560.00"
+
+    # What was kept is no loss, but the returned sale still is one.
+    _add(store, title="Kept", acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN, "Q0002"), REFUNDED)
+    archive_item(store, "Q0002", reason="kept")
+    assert _figure(store, "The returned sale lost you", "Q0002").amount == "USD 13.70"
+
+
+def test_two_sales_that_both_count_are_never_added_up(store):
+    """The cost of the item would count twice. The page asks to put the sales right instead."""
+    _add(store, acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN), REFUNDED)
+    _sell(store, "2026-12-10", "500", ALL_KNOWN)
+    with store.transaction() as connection:
+        connection.execute("DELETE FROM sale_returns")
+    figures, _step = _facts(store)
+    assert [figure.question for figure in figures] == [
+        "You paid",
+        "It sold for",
+        "Selling it cost you",
+        "You lost",
+    ]
+    assert load_item_sales(store, store.get("Q0001")).result is None
 
 
 @pytest.mark.parametrize(

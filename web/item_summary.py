@@ -17,10 +17,13 @@ from inventory.store import InventoryRecord
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
 from marketplace.pricing import PricingPlan
+from reports.item_sales import Result, over_all
 from reports.portfolio import STALE_VALUE_DAYS
-from reports.service import ProfitState, SaleReportRow
+from reports.service import SaleReportRow
 from research.values import ValueRecord
-from web.context import money
+from sales.bounds import Bound
+from web.buying_advice import listed
+from web.context import limited_amount, money
 
 
 @dataclass(frozen=True)
@@ -43,19 +46,21 @@ def item_figures(
     listings: Sequence[ListingRecord],
     sale: SaleReportRow | None,
     today: date,
+    returned: Sequence[SaleReportRow] = (),
     profiles: Sequence[FeeProfile] = (),
 ) -> tuple[Figure, ...]:
     """Choose the figures that matter for where the item stands.
 
-    ``profiles`` are the owner's fees, for an item that is listed on another marketplace than the
-    one it was planned for.
+    ``returned`` are earlier sales whose item came back. ``profiles`` are the owner's fees, for an
+    item that is listed on another marketplace than the one it was planned for.
     """
     page = f"/inventory/{record.inventory_id}"
     paid = _paid(record, page)
+    earlier = (_with_returned(record, sale, returned, f"{page}/selling"),) if returned else ()
     if record.status == "sold":
-        return (paid,) if sale is None else (paid, *_sold(sale))
+        return (paid, *(() if sale is None else _sold(sale)), *earlier)
     if record.status == "archived":
-        return (paid, *_archived(record, page))
+        return (paid, *_archived(record, page), *earlier)
     active = [listing for listing in listings if listing.active]
     price = plan.inputs.asking_price_cents
     if active:
@@ -66,6 +71,7 @@ def item_figures(
         _worth(value, page, today),
         _asking(active, price, page),
         _would_earn(plan, price, page),
+        *earlier,
     )
 
 
@@ -151,22 +157,100 @@ def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
             else f"Flipper does not convert {sale.currency}"
         )
         return sold, cost, Figure("You earned", "", needs, path, "Not known yet")
-    profit = row.economics.recorded_profit
-    final = row.profit_state is ProfitState.REALIZED
-    note = "Final, every cost is confirmed"
-    if not final:
-        limit = "at least" if profit < 0 else "at most"
-        note = f"Provisional, {limit}. Some costs are unknown"
-    question = "You lost" if profit < 0 else "You earned"
-    tone = "loss" if profit < 0 else "profit"
+    result = Result(row.economics.recorded_profit, row.bound)
+    limit = _limit(result)
+    note = f"{limit}. Some costs are unknown" if limit else "Final, every cost is confirmed"
     earned = Figure(
-        question,
-        money(abs(profit), sale.currency),
-        note,
-        path,
-        tone=tone if final else "provisional",
+        f"You {_verb(result)}", money(abs(result.profit)), note, path, tone=_tone(result)
     )
     return sold, cost, earned
+
+
+def _verb(result: Result) -> str:
+    return "lost" if result.profit < 0 else "earned"
+
+
+def _tone(result: Result) -> str:
+    if result.bound is not Bound.EXACT:
+        return "provisional"
+    return "loss" if result.profit < 0 else "profit"
+
+
+def _limit(result: Result) -> str:
+    """What is certain about a result that is not final yet, or nothing for a final one."""
+    match result.bound:
+        case Bound.HIGHEST:
+            return f"Provisional, at {'least' if result.profit < 0 else 'most'}"
+        case Bound.OPEN:
+            return "Provisional, so far"
+    return ""
+
+
+def earned_in_words(result: Result) -> str:
+    """What was earned, as the end of a sentence, such as "lost at least USD 5.00"."""
+    return f"{_verb(result)} {limited_amount(result.profit, result.bound)}"
+
+
+def result_in_words(row: SaleReportRow) -> str:
+    """What one sale earned, as a sentence of its own."""
+    result = Result.of(row)
+    if result is not None:
+        return f"You {earned_in_words(result)}."
+    if row.awaits_refund:
+        return "No result until you enter the refund."
+    if row.sale.currency != "USD":
+        return f"No result, because Flipper does not convert {row.sale.currency}."
+    return "No result until you enter what you paid for the item."
+
+
+def _with_returned(
+    record: InventoryRecord,
+    sale: SaleReportRow | None,
+    returned: Sequence[SaleReportRow],
+    path: str,
+) -> Figure:
+    """What sales that came back have cost, together with what became of the item afterwards."""
+    names = listed([row.sale.sale_id for row in returned])
+    plural = "s" if len(returned) > 1 else ""
+    whole = back = Result.total(Result.of(row) for row in returned)
+    if sale is not None:
+        what = over_all(len(returned) + 1)
+        whole = Result.total([back, Result.of(sale)])
+    elif record.status == "archived" and record.archive_reason in WRITE_OFF_REASONS:
+        what = f"With its returned sale{plural}"
+        whole = Result.total([back, _write_off(record.cost_basis)])
+    else:
+        what = f"The returned sale{plural}"
+    if back is None or whole is None:
+        needs = _without_result(sale, returned)
+        return Figure(what, "", needs or "Needs what you paid", path, "Not known yet")
+    if whole is back:
+        question = f"{what} {_verb(back)} you"
+        note = f"{names}. The other figures leave {'them' if plural else 'it'} out"
+    else:
+        question = f"{what} you {_verb(whole)}"
+        amount = limited_amount(back.profit, back.bound)
+        note = f"{names} came back and {_verb(back)} you {amount}"
+    limit = _limit(whole)
+    return Figure(
+        question,
+        money(abs(whole.profit)),
+        f"{limit}. {note}" if limit else note,
+        path,
+        tone=_tone(whole),
+    )
+
+
+def _without_result(sale: SaleReportRow | None, returned: Sequence[SaleReportRow]) -> str:
+    rows = [*returned, *(() if sale is None else (sale,))]
+    names = [row.sale.sale_id for row in rows if row.economics is None]
+    return f"{listed(names)} {'have' if len(names) > 1 else 'has'} no result yet" if names else ""
+
+
+def _write_off(basis: CostBasis) -> Result | None:
+    if basis.recorded is None:
+        return None
+    return Result(-basis.recorded, Bound.EXACT if basis.complete else Bound.HIGHEST)
 
 
 def _selling_cost(row: SaleReportRow, path: str) -> Figure:

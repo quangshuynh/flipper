@@ -10,7 +10,7 @@ from fastapi import HTTPException, Path, Request
 
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.store import InventoryNotFoundError, InventoryRecord, InventoryStore
-from web.context import render
+from web.context import render, sentence
 
 IN_STOCK = ("acquired", "listed")
 # The number of a record in an address. SQLite cannot even look for a larger one.
@@ -84,5 +84,4 @@ def explain(error: Exception) -> str:
     text = str(error).strip()
     if not text:
         return "That did not work. Nothing was changed."
-    text = text[0].upper() + text[1:]
-    return text if text.endswith((".", "!", "?")) else f"{text}."
+    return sentence(text[0].upper() + text[1:])

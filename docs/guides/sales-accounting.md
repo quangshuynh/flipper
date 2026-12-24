@@ -102,8 +102,11 @@ earned.
 and the return shipping you paid. The item is in stock again at its full cost. What the sale cost
 you, such as fees that were not returned and two shipping labels, stays in your books as a loss. You
 can leave amounts blank and enter them later, on the page of the sale. Until you know the refund,
-the sale has no result, because what the buyer paid may have to go back. You can sell the item
-again.
+the sale has no result, because what the buyer paid may have to go back.
+
+You can sell the item again. Each sale then has a result of its own, and the page of the item adds
+them up: **Over both sales you lost** is what the item really cost you. While it is in stock, the
+page names what the returned sale lost you on its own.
 
 If it did not come back after all, **Cancel return** takes back what the return had entered. An
 amount that you entered afterwards stays, because it can belong to the sale. The page names it, and

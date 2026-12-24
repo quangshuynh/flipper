@@ -1102,6 +1102,38 @@ def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):
     assert store.get_sale("S000001").is_open
 
 
+def test_every_earlier_sale_names_its_result(browser, store):
+    first = _sell(store, costs=ALL_KNOWN)
+    facts = {"returned_on": "2026-05-28", "refund": "205", "fee_credit": "27.30"}
+    SaleCorrections(store).record_return(
+        first.sale_id, parse_return_facts({**facts, "return_shipping": "", "reason": "Too loud"})
+    )
+    selling = _text(browser.get("/inventory/Q0001/selling"))
+    earlier = "Earlier sales S000001 USD 205.00 on eBay Sold 2026-05-20, returned 2026-05-28: "
+    assert f"{earlier}Too loud. You lost at least USD 8.47." in selling
+    assert "Over both sales" not in selling
+
+    again = {"marketplace": "local", "sold_on": "2026-06-20", "price": "190", "buyer_shipping": "0"}
+    ManualSales(store).record("Q0001", parse_sale_facts(again), parse_selling_costs(ALL_KNOWN))
+    selling = _text(browser.get("/inventory/Q0001/selling"))
+    assert f"{earlier}Too loud. You lost at least USD 8.47." in selling
+    assert "Over both sales you earned at most USD 13.76." in selling
+    overview = _text(browser.get("/inventory/Q0001"))
+    assert (
+        "Over both sales you earned USD 13.76 Provisional, at most. S000001 came back" in overview
+    )
+
+    # A sale that never happened has no result, and one without its refund has none yet.
+    SaleCorrections(store).void("S000002", reason="Mistake")
+    SaleCorrections(store).cancel_return("R000001")
+    SaleCorrections(store).record_return(
+        first.sale_id, parse_return_facts({"returned_on": "2026-05-28"})
+    )
+    selling = _text(browser.get("/inventory/Q0001/selling"))
+    assert "Sold 2026-06-20, voided: Mistake. S000001" in selling
+    assert "returned 2026-05-28. No result until you enter the refund." in selling
+
+
 def _sell_twice(store):
     """What versions without returns left behind: two sales of one item, and both count."""
     first = _sell(store, costs=ALL_KNOWN)
@@ -1124,7 +1156,11 @@ def test_an_item_with_two_sales_says_how_to_put_them_right(browser, store):
     )
     selling = _text(browser.get("/inventory/Q0001/selling"))
     assert "Open sale S000002" in selling
-    assert "Earlier sales S000001 USD 205.00 on eBay Sold 2026-05-20, still counts" in selling
+    assert (
+        "Earlier sales S000001 USD 205.00 on eBay Sold 2026-05-20, still counts. "
+        "You earned at most USD 37.23." in selling
+    )
+    assert "Over both sales" not in selling
     form = _text(browser.get("/sales/S000001/return"))
     assert "Q0001 stays sold, because S000002 still counts." in form
     assert "goes back into stock" not in form

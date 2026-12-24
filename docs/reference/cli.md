@@ -112,7 +112,7 @@ python main.py inventory update Q0002 --title "Case fan, 120 mm" --notes "Never 
 `inventory add` needs only a title. `--cost` alone is everything you paid. With `--tax` or
 `--inbound-shipping` it is the price without them, and the one you leave out stays unknown.
 `inventory list` shows what each item cost so far, and `inventory show` sums up what is recorded
-about one.
+about one, with every sale and what it earned.
 
 `inventory categories` lists the categories, or the keys that `inventory describe` accepts for one
 of them.

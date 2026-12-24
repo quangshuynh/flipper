@@ -34,8 +34,8 @@ from marketplace.offers import (
 )
 from marketplace.price_ladder import expected_fees, whose_fees
 from marketplace.pricing import ItemPricing, PricingPlan
+from reports.item_sales import ItemSales, load_item_sales, over_all
 from reports.sale_receipt import sale_receipt
-from reports.service import load_sale_row
 from sales.recording import SALE_NOTE_MAX, ManualSales, parse_sale_facts, parse_selling_costs
 from web.context import (
     cents_input,
@@ -48,6 +48,7 @@ from web.context import (
 )
 from web.edits import EditForm
 from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
+from web.item_summary import earned_in_words, result_in_words
 
 router = APIRouter()
 
@@ -78,9 +79,9 @@ def _show(
     offers = Offers(store).list(record.inventory_id)
     plan = ItemPricing(store).plan(record.inventory_id)
     profiles = FeeProfiles(store).list()
-    sales = _sales_of(store, record)
-    # Versions before returns could leave two sales that count. The last one holds the item.
-    sale = next((one for one in reversed(sales) if one.is_open), None)
+    sales = load_item_sales(store, record)
+    row = sales.current
+    sale = None if row is None else row.sale
     in_stock = record.status in IN_STOCK
     can_sell = sale is None and record.status != "archived"
     selling = entered.get("sale") or _sale_fields(active, offers)
@@ -103,9 +104,10 @@ def _show(
         plan=plan,
         can_sell=can_sell,
         sale=sale,
-        row=load_sale_row(store, sale) if sale is not None else None,
-        receipt=_receipt(store, sale) if sale is not None else None,
-        earlier_sales=[one for one in reversed(sales) if one != sale],
+        row=row,
+        receipt=sale_receipt(row, store.list_sale_costs(sale.sale_id)) if row is not None else None,
+        earlier_sales=_earlier_sales(store, record, sales),
+        all_sales=_all_sales(sales),
         places=[
             *(
                 (one.listing_id, f"{one.label}, listed for {format_money(one.asking_price_cents)}")
@@ -144,6 +146,7 @@ def _refused(request, store, record, form: str, fields: _Fields, error: Exceptio
 
 
 def _sales_of(store: InventoryStore, record: InventoryRecord) -> list[SaleRecord]:
+    """Voided sales are among them, because they can be restored."""
     return [
         sale
         for sale in store.list_sales(include_voided=True)
@@ -151,8 +154,24 @@ def _sales_of(store: InventoryStore, record: InventoryRecord) -> list[SaleRecord
     ]
 
 
-def _receipt(store: InventoryStore, sale: SaleRecord):
-    return sale_receipt(load_sale_row(store, sale), store.list_sale_costs(sale.sale_id))
+def _earlier_sales(
+    store: InventoryStore, record: InventoryRecord, sales: ItemSales
+) -> list[tuple[SaleRecord, str]]:
+    """Every sale but the one that holds the item, newest first, each with what it earned."""
+    results = {row.sale.sale_id: result_in_words(row) for row in sales.rows}
+    current = None if sales.current is None else sales.current.sale
+    return [
+        (sale, results.get(sale.sale_id, ""))
+        for sale in reversed(_sales_of(store, record))
+        if sale != current
+    ]
+
+
+def _all_sales(sales: ItemSales) -> str:
+    """What more than one sale of the item came to together, as a sentence."""
+    if len(sales.rows) < 2 or sales.result is None:
+        return ""
+    return f"{over_all(len(sales.rows))} you {earned_in_words(sales.result)}."
 
 
 def _free_channels(active: Sequence[ListingRecord]) -> tuple[str, ...]:

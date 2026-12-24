@@ -447,6 +447,27 @@ def test_show_names_costs_that_are_recorded_while_the_price_is_unknown(flipper):
     )
 
 
+def test_an_item_names_its_sales_and_what_they_earned(cpu):
+    cpu("sales record Q0001 --marketplace ebay --price 120 --buyer-shipping 0 --date 2026-12-05")
+    assert cpu("inventory show Q0001").endswith(
+        "Sales\n"
+        "  S000001 | eBay | USD 120.00 | 2026-12-05 | provisional profit: at most USD 40.00\n"
+    )
+    cpu("sales costs S000001 --fees 16 --shipping-cost 4 --nothing-else")
+    cpu("sales return S000001 --date 2026-12-08 --refund 120 --fee-credit 15 --return-shipping 6")
+    cpu(
+        "sales record Q0001 --marketplace local --price 70 --buyer-shipping 0 --date 2026-12-10 "
+        "--fees 0 --shipping-cost 0 --nothing-else"
+    )
+    assert cpu("inventory show Q0001").endswith(
+        "Sales\n"
+        "  S000001 | eBay | USD 120.00 | 2026-12-05 | returned 2026-12-08 | "
+        "realized loss: USD 11.00\n"
+        "  S000002 | Local sale | USD 70.00 | 2026-12-10 | realized loss: USD 10.00\n"
+        "  Over both sales: realized loss: USD 21.00\n"
+    )
+
+
 @pytest.mark.parametrize(
     "command",
     [

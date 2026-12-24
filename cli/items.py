@@ -11,6 +11,7 @@ from cli.common import (
     add_command,
     add_group,
     capital,
+    dollars,
     gain,
     heading,
     item_cost,
@@ -23,6 +24,7 @@ from cli.common import (
 )
 from cli.costs import expense_line
 from cli.research import value_line
+from cli.sales import profit_text, result_text
 from cli.selling import listing_line, offer_line, print_still_online
 from hardware.attributes import (
     AttributeKind,
@@ -60,10 +62,11 @@ from inventory.details import (
 from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.listings import MarketplaceListings
-from sales.bounds import Bound
 from marketplace.offers import Offers
-from reports.service import ACTIVE_INVENTORY_STATUSES
+from reports.item_sales import load_item_sales, over_all
+from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
 from research.values import ItemValues
+from sales.bounds import Bound
 
 _LISTS = ("included", "missing")
 _CHOICES = {
@@ -160,10 +163,31 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
         for offer in offers:
             print(f"  {offer_line(offer)}")
 
+    sales = load_item_sales(store, record)
+    if sales.rows:
+        print("Sales")
+        for row in sales.rows:
+            print(f"  {_sale_with_result(row)}")
+        if len(sales.rows) > 1 and sales.result is not None:
+            result = profit_text(sales.result.profit, sales.result.bound)
+            print(f"  {over_all(len(sales.rows))}: {result}")
+
     value = ItemValues(store).current(record.inventory_id)
     if value is not None:
         print("Estimated value")
         print(f"  {value_line(value)}")
+
+
+def _sale_with_result(row: SaleReportRow) -> str:
+    sale = row.sale
+    return line(
+        sale.sale_id,
+        sale.marketplace,
+        dollars(sale.gross_amount, sale.currency),
+        sale.sold_on,
+        f"returned {sale.returned_on}" if sale.returned else "",
+        result_text(row),
+    )
 
 
 # What an item is

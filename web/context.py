@@ -122,13 +122,18 @@ def plain(amount: Decimal) -> str:
     return f"a loss of {money(-amount)}" if amount < 0 else money(amount)
 
 
+def sentence(text: str) -> str:
+    """Close a text that somebody typed with a full stop, unless it already ends like a sentence."""
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
 def limited(profit: Decimal, bound: Bound) -> str:
     """The same for a result that is not final, with the limit that is certain."""
-    text = _limited_amount(profit, bound)
+    text = limited_amount(profit, bound)
     return f"a loss of {text}" if profit < 0 else text
 
 
-def _limited_amount(profit: Decimal, bound: Bound) -> str:
+def limited_amount(profit: Decimal, bound: Bound) -> str:
     """Only the amount, for a place that already says whether it is a profit or a loss."""
     return with_limit(money(abs(profit)), bound, loss=profit < 0)
 
@@ -169,7 +174,8 @@ templates.env.filters["money"] = money
 templates.env.filters["money2"] = money_to_cents
 templates.env.filters["percent"] = percent
 templates.env.filters["limited"] = limited
-templates.env.filters["limited_amount"] = _limited_amount
+templates.env.filters["limited_amount"] = limited_amount
+templates.env.filters["sentence"] = sentence
 templates.env.filters["limited_share"] = share_with_limit
 templates.env.filters["snapshot_money"] = _snapshot_money
 templates.env.filters["cents"] = _cents

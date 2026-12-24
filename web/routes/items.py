@@ -36,7 +36,8 @@ from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing
 from reports.history_text import history_entries
 from reports.estimates import EstimateSource, compare_with_estimates
-from reports.service import inventory_report, load_sale_row
+from reports.item_sales import load_item_sales
+from reports.service import inventory_report
 from research.prospects import (
     PROSPECT_SOURCES,
     ProspectNotFoundError,
@@ -362,11 +363,9 @@ def _overview(
     leaving = _archive_form(record, archiving)
     if archiving is None and record.status in IN_STOCK:
         leaving.values["left_on"] = local_today().isoformat()
-    sales = store.list_sales()
-    row = inventory_report([record], sales, today=today()).rows[0]
-    sale_row = None
-    if row.linked_sale_id:
-        sale_row = load_sale_row(store, store.get_sale(row.linked_sale_id))
+    sales = load_item_sales(store, record)
+    sale_row = sales.current
+    row = inventory_report([record], [sold.sale for sold in sales.rows], today=today()).rows[0]
     details = ItemDetailsRepository(store).get(record.inventory_id)
     plan = ItemPricing(store).plan(record.inventory_id)
     value = ItemValues(store).current(record.inventory_id)
@@ -390,11 +389,7 @@ def _overview(
             has_listing_text=bool(ListingTexts(store).by_platform(record.inventory_id)),
             sale=sale_row,
             today=today(),
-            open_sales=[
-                sale.sale_id
-                for sale in sales
-                if sale.is_open and sale.inventory_internal_id == record.internal_id
-            ],
+            open_sales=[sold.sale.sale_id for sold in sales.rows if sold.sale.is_open],
         ),
         figures=item_figures(
             record,
@@ -402,6 +397,7 @@ def _overview(
             value=value,
             listings=listings,
             sale=sale_row,
+            returned=sales.returned,
             today=today(),
             profiles=FeeProfiles(store).list(),
         ),
