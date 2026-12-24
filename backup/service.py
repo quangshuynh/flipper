@@ -306,7 +306,7 @@ def create_backup(
     """
     database = Path(database)
     if not database.is_file():
-        raise BackupError("source inventory database does not exist")
+        raise BackupError(f"there is no database at {database.absolute()}")
     root = Path(attachment_root) if attachment_root is not None else database.parent / "attachments"
     output_dir = Path(output_dir)
     resolved_output = output_dir.resolve()
@@ -422,7 +422,9 @@ def _capture(
         try:
             _snapshot_database(database, snapshot)
         except sqlite3.Error as exc:
-            raise BackupError(f"source database could not be snapshotted: {exc}") from exc
+            raise BackupError(
+                f"the database {database.absolute()} could not be read: {exc}"
+            ) from exc
         connection = open_read_only(snapshot, immutable=True)
         try:
             state = read_state(connection)

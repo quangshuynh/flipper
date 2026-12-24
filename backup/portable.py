@@ -231,8 +231,10 @@ def portable_bytes(
 def verify_export(path: Path) -> PortableExport:
     """Prove that an archive is complete and unchanged, or raise with every problem found."""
     path = Path(path)
+    if path.is_dir():
+        raise ExportError(f"{path} is a folder; name the export file in it")
     if not path.is_file():
-        raise ExportError("the export file does not exist")
+        raise ExportError(f"there is no file at {path.absolute()}")
     try:
         manifest = _check_archive(path)
     except OSError as exc:
@@ -267,10 +269,12 @@ def _collect(
                 tables = _read_tables(connection, names)
                 attachment_rows = _attachment_rows(connection, names)
         except FileNotFoundError as exc:
-            raise ExportError("the inventory database does not exist") from exc
+            raise ExportError(str(exc)) from exc
         except (sqlite3.Error, UnicodeDecodeError) as exc:
             # A damaged file can hold table names, and so error messages, that are not text.
-            raise ExportError(f"the inventory database could not be read: {exc}") from exc
+            raise ExportError(
+                f"the database {database.absolute()} could not be read: {exc}"
+            ) from exc
         # Last, because opening the copy as a store migrates it when it is from an older Flipper.
         inventory_csv, sales_csv = _spreadsheets(copy)
     serials = _serials(tables)

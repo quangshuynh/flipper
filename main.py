@@ -961,7 +961,7 @@ def run_acquisition_command(args: argparse.Namespace) -> int:
         sqlite3.Error,
         OSError,
     ) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        cli.print_error(exc, args.database)
         return 1
 
 
@@ -1105,7 +1105,7 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         sqlite3.Error,
         OSError,
     ) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        cli.print_error(exc, args.database)
         return 1
 
 
@@ -1224,7 +1224,7 @@ def run_ebay_command(args: argparse.Namespace) -> int:
         sqlite3.Error,
         OSError,
     ) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        cli.print_error(exc, getattr(args, "database", None))
         return 1
 
 
@@ -1365,11 +1365,8 @@ def run_backup_command(args: argparse.Namespace) -> int:
         for table, count in sorted(state.table_row_counts.items()):
             print(f"  {table}: {count}")
         return 0
-    except FileNotFoundError:
-        print("Error: database file does not exist", file=sys.stderr)
-        return 1
     except (BackupError, RestoreError, ValueError, OSError, sqlite3.Error) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        cli.print_error(exc, getattr(args, "database_path", None) or args.database)
         return 1
 
 

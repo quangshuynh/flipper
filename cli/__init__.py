@@ -18,7 +18,7 @@ from cli import (
     sales,
     selling,
 )
-from cli.common import Parser, add_group, check_numbers
+from cli.common import Parser, add_group, check_numbers, print_error
 from cli.items import print_known
 from cli.purchases import add_listing_link_options, add_new_item_command
 
@@ -28,6 +28,7 @@ __all__ = [
     "add_listing_link_options",
     "add_new_item_command",
     "check_numbers",
+    "print_error",
     "print_known",
 ]
 

@@ -95,7 +95,7 @@ def test_a_damaged_export_is_not_called_complete(stock, tmp_path):
 @pytest.mark.parametrize(
     ("command", "message"),
     [
-        ("verify nothing.zip", "the export file does not exist"),
+        ("verify nothing.zip", "there is no file at "),
         ("create --output inventory.db", "the export could not be completed: "),
     ],
 )
@@ -120,5 +120,5 @@ def test_a_damaged_record_is_explained_and_leaves_no_file(stock, tmp_path):
 def test_an_export_of_a_database_that_is_not_there_creates_nothing(flipper, tmp_path):
     flipper.database.unlink()
     status, _, error = flipper.run(f'export create --output "{(tmp_path / "out").as_posix()}"')
-    assert (status, error) == (1, "Error: the inventory database does not exist\n")
+    assert (status, error) == (1, f"Error: there is no database at {flipper.database}\n")
     assert not flipper.database.exists()

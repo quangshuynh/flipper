@@ -87,6 +87,7 @@ def test_no_option_ends_in_an_error_of_python_when_it_is_no_number():
     "command",
     [
         "inventory add --title Fan",
+        "inventory list",
         "inventory show Q0001",
         "prospects list",
         "comparables list Q0001",
@@ -100,7 +101,11 @@ def test_no_option_ends_in_an_error_of_python_when_it_is_no_number():
 def test_a_database_that_cannot_be_used_is_an_error_like_any_other(flipper, command):
     flipper.database.write_bytes(b"This is a text file, and not a database at all. " * 20)
     status, _, error = flipper.run(command)
-    assert (status, error) == (1, "Error: file is not a database\n")
+    assert (status, error) == (1, f"Error: file is not a database: {flipper.database}\n")
+    flipper.database.unlink()
+    flipper.database.mkdir()
+    status, _, error = flipper.run(command)
+    assert (status, error) == (1, f"Error: unable to open database file: {flipper.database}\n")
 
 
 def test_the_reference_names_every_command_in_full():

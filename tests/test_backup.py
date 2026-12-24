@@ -672,9 +672,21 @@ def test_restoring_a_demo_says_that_the_records_are_examples(source, demo, tmp_p
 
 
 def test_missing_source_is_not_created(tmp_path):
-    with pytest.raises(BackupError, match="does not exist"):
-        create_backup(tmp_path / "data" / "absent.db", tmp_path / "out")
+    absent = tmp_path / "data" / "absent.db"
+    with pytest.raises(BackupError) as refused:
+        create_backup(absent, tmp_path / "out")
+    assert str(refused.value) == f"there is no database at {absent}"
     assert not (tmp_path / "data").exists()
+
+
+def test_a_source_that_is_no_database_is_named(tmp_path):
+    text = tmp_path / "data" / "text.db"
+    text.parent.mkdir()
+    text.write_text("This is a text file, and not a database at all. " * 20)
+    with pytest.raises(BackupError) as refused:
+        create_backup(text, tmp_path / "out")
+    assert str(refused.value) == f"the database {text} could not be read: file is not a database"
+    assert list((tmp_path / "out").iterdir()) == []
 
 
 def test_non_flipper_database_is_refused(tmp_path):
@@ -1178,9 +1190,24 @@ def test_cli_errors_are_clean(source, tmp_path, capsys):
         == 1
     )
     assert "must be outside" in capsys.readouterr().err
-    assert cli.main(["backup", "fingerprint", str(tmp_path / "absent.db")]) == 1
-    assert "does not exist" in capsys.readouterr().err
-    assert not (tmp_path / "absent.db").exists()
+    absent, text = tmp_path / "absent.db", tmp_path / "text.db"
+    text.write_text("This is a text file, and not a database at all. " * 20)
+    assert cli.main(["backup", "fingerprint", str(absent)]) == 1
+    assert capsys.readouterr().err == f"Error: there is no database at {absent}\n"
+    assert not absent.exists()
+    assert cli.main(["backup", "fingerprint", str(text)]) == 1
+    assert capsys.readouterr().err == f"Error: file is not a database: {text}\n"
+
+
+def test_a_drive_that_is_not_there_is_not_taken_for_a_missing_database(source, monkeypatch, capsys):
+    def refused(*_args, **_options):
+        raise FileNotFoundError(2, "The system cannot find the path specified", "Q:/backups")
+
+    monkeypatch.setattr(cli, "create_backup", refused)
+    command = ["backup", "--database", str(source.database), "create", "--output-dir", "Q:/backups"]
+    assert cli.main(command) == 1
+    error = capsys.readouterr().err
+    assert "'Q:/backups'" in error and "database" not in error
 
 
 def test_cli_backup_uses_configured_storage_without_migrating(tmp_path, monkeypatch):

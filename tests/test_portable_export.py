@@ -944,9 +944,9 @@ def test_a_database_that_cannot_be_exported_is_refused(database, tmp_path):
     _run(database, [("INSERT INTO schema_migrations (version) VALUES (999)", ())])
 
     for path, message in (
-        (tmp_path / "missing.db", "does not exist"),
+        (tmp_path / "missing.db", "^there is no database at .*missing.db$"),
         (other, "not a Flipper database"),
-        (text, "could not be read"),
+        (text, "^the database .*text.db could not be read: file is not a database$"),
         (database, "version 999"),
     ):
         before = path.read_bytes() if path.exists() else None
@@ -1120,8 +1120,8 @@ def test_verify_refuses_what_is_not_an_export(exported, tmp_path):
     text = tmp_path / "text.zip"
     text.write_text("not a zip")
     for path, message in (
-        (tmp_path / "missing.zip", "does not exist"),
-        (tmp_path, "does not exist"),
+        (tmp_path / "missing.zip", "^there is no file at .*missing.zip$"),
+        (tmp_path, " is a folder; name the export file in it$"),
         (text, "not a readable ZIP"),
         (_rewrite(tmp_path / "photos.zip", {"photo.jpg": JPEG}), "manifest.json is missing"),
     ):

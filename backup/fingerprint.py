@@ -52,7 +52,7 @@ def open_read_only(path: str | Path, *, immutable: bool = False) -> sqlite3.Conn
     """
     path = Path(path)
     if not path.is_file():
-        raise FileNotFoundError("database file does not exist")
+        raise FileNotFoundError(f"there is no database at {path.absolute()}")
     path = path.resolve()
     if not immutable:
         _take_back_unfinished_change(path)

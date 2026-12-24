@@ -8,6 +8,7 @@ valid is decided by the module that owns the fact, never here.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sqlite3
 import sys
@@ -160,10 +161,18 @@ def _handler(run: Command) -> Callable[[argparse.Namespace], int]:
         try:
             return run(InventoryStore(args.database, reuse_schema_check=True), args) or 0
         except REPORTED_ERRORS as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            print_error(exc, args.database)
             return 1
 
     return handle
+
+
+def print_error(error: Exception, database: str | None) -> None:
+    """Say why a command failed. SQLite does not say which file it cannot use."""
+    message = str(error)
+    if database and isinstance(error, sqlite3.Error):
+        message = f"{message}: {os.path.abspath(database)}"
+    print(f"Error: {message}", file=sys.stderr)
 
 
 def reads_everything(run: Command) -> Command:
