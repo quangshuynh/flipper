@@ -2,8 +2,9 @@
 
 Every profit in Flipper comes from one shared calculation. That keeps all pages in agreement, and
 it also means that one mistake there would be repeated everywhere. This check therefore works out
-each sale again from the raw stored rows, with whole-number arithmetic and without using any report
-code, and compares the two answers. It also looks for records that contradict each other.
+each sale and each write-off again from the raw stored rows, with whole-number arithmetic and
+without using any report code, and compares the two answers. It also looks for records that
+contradict each other.
 
 It only reads. Nothing is ever corrected automatically, because only the owner knows which of two
 contradicting records is the right one.
@@ -182,6 +183,11 @@ _OPEN_SALE = (
     f"{_NOT_VOIDED} AND sales.internal_id NOT IN "
     "(SELECT sale_internal_id FROM sale_returns WHERE cancelled_at IS NULL)"
 )
+
+# Items that were thrown away or lost. What they cost is a loss of the month they left in.
+_WRITTEN_OFF = """SELECT item_archives.* FROM item_archives JOIN inventory_items AS item
+    ON item.internal_id = item_archives.inventory_internal_id
+    WHERE item.status = 'archived' AND item_archives.reason IN ('disposed', 'lost')"""
 
 # Table and column of every human-facing number, with the counter that hands it out.
 _NUMBERED = (
@@ -468,14 +474,21 @@ def _check_totals(
     expected: dict[str, _Expected],
     report: SalesReport,
 ) -> list[Finding]:
-    """Every total must equal the sum of the sales behind it, however it is grouped."""
+    """Every total must equal the sum of the records behind it, however it is grouped."""
+    costs = _item_costs(connection)
     by_month: dict[tuple[str, ProfitState], Fraction] = defaultdict(Fraction)
+    written_off: dict[str, Fraction] = defaultdict(Fraction)
     for sale in expected.values():
         by_month[sale.month, sale.state] += sale.profit or 0
+    for row in connection.execute(_WRITTEN_OFF):
+        month, (cost, known) = row["archived_at"][:7], costs[row["inventory_internal_id"]]
+        if known:
+            written_off[month] += cost or 0
+        else:
+            by_month[month, ProfitState.PROVISIONAL] -= cost or 0
     inventory = store.list()
     months = month_results(report.rows, inventory)
     in_stock = [item.internal_id for item in inventory if item.status in {"acquired", "listed"}]
-    costs = _item_costs(connection)
     # The rows come oldest first, so the newest value of each item is the one that stays.
     values = {
         row["inventory_internal_id"]: Fraction(row["value_cents"], 100)
@@ -495,7 +508,7 @@ def _check_totals(
             stock.value_usd or zero,
         ),
     ]
-    for month in sorted({month for month, _state in by_month} | set(months)):
+    for month in sorted({month for month, _state in by_month} | set(written_off) | set(months)):
         result = months.get(month)
         for state, name in (
             (ProfitState.REALIZED, "realized"),
@@ -503,6 +516,8 @@ def _check_totals(
         ):
             shown = getattr(result, f"{name}_usd") if result is not None else zero
             pairs.append((f"The {name} profit of {month}", by_month[month, state], shown))
+        lost = result.written_off_usd if result is not None else zero
+        pairs.append((f"What was written off in {month}", written_off[month], lost))
     return _sale_totals(expected, report) + [
         _wrong_total(name, Fraction(ours), shown)
         for name, ours, shown in pairs

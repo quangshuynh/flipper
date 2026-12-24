@@ -12,7 +12,7 @@ from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
-from reports import service
+from reports import records_check, service
 from reports.records_check import RecordsBusyError, Severity, check_records
 from research.prospects import Prospects
 from research.values import ItemValues
@@ -168,6 +168,33 @@ def test_a_mistake_in_the_totals_of_the_insights_page_is_caught(store, monkeypat
     [problem] = check_records(store).problems
     assert problem.subject == "Totals"
     assert problem.text.startswith(f"{name} in all realized sales is reported as USD ")
+
+
+@pytest.mark.parametrize("reason", ["disposed", "lost", "kept"])
+@pytest.mark.parametrize(
+    "costs", [PurchaseCosts(1001, True, None, 0), PurchaseCosts(1001, True, 0, 0), None]
+)
+def test_an_item_that_left_without_a_sale_agrees_with_the_second_calculation(store, costs, reason):
+    """Its cost can be complete, partly unknown, or unknown altogether."""
+    bought = NewItem("Broken card", acquired_on="2026-12-01", costs=costs or PurchaseCosts(None))
+    archive_item(store, add_item(store, bought).inventory_id, reason=reason)
+    assert check_records(store).findings == ()
+
+
+def test_a_wrong_write_off_is_caught(store, monkeypatch):
+    real = records_check.month_results
+
+    def one_cent_off(*args):
+        months = real(*args)
+        month, entry = next((k, v) for k, v in months.items() if v.written_off_count)
+        amount = entry.written_off_usd + Decimal("0.01")
+        return {**months, month: replace(entry, written_off_usd=amount)}
+
+    monkeypatch.setattr(records_check, "month_results", one_cent_off)
+    [problem] = check_records(store).problems
+    assert problem.subject == "Totals"
+    assert problem.text.startswith("What was written off in 20")
+    assert problem.text.endswith(" is reported as USD 70.02, but the records add up to USD 70.01.")
 
 
 def test_a_wrong_value_of_the_stock_is_caught(store, monkeypatch):
