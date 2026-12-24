@@ -336,9 +336,24 @@ def test_a_return_with_an_unknown_refund_has_no_final_result(item):
     assert "Provisional loss: at least USD 27.00\n" in item("sales costs S000001 --refund 200")
     assert item("sales cancel-return R000001").startswith(
         f"Cancelled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
+        "Entered after the return and still counted: C000002 | refunds | USD -200.00 | "
+        "recorded by you\n"
+        "  Take it out if it belonged to the return: sales remove-cost C000002\n"
         "Provisional loss: at least USD 177.00\n"
     )
     assert not SaleCorrections(item.store).get_return("R000001").active
+
+
+def test_a_cancelled_return_names_the_costs_that_are_open_again(item):
+    item(f"sales record Q0001 {SOLD} --fees 27 --shipping-cost 9 --nothing-else")
+    item("sales return S000001 --refund 200 --fee-credit 0 --return-shipping 0")
+    item("sales remove-cost C000001")
+    assert item("sales cancel-return R000001") == (
+        f"Cancelled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
+        "Changed after the return, so confirm again: marketplace fees\n"
+        "Provisional profit: at most USD 41.00\n"
+        "Still unknown: marketplace fees (sales costs S000001)\n"
+    )
 
 
 @pytest.mark.parametrize(

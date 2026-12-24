@@ -12,6 +12,7 @@ from inventory.store import (
     CATEGORY_OF_COST,
     InventoryStore,
     SaleCostNotFoundError,
+    SaleCostRecord,
     SaleCostValidationError,
     SaleNotFoundError,
     SaleRecord,
@@ -23,12 +24,18 @@ from marketplace.pricing import ItemPricing
 from reports.estimates import compare_with_estimates
 from reports.sale_receipt import SaleReceipt, sale_receipt
 from reports.service import (
+    SELLING_COST_NAMES,
     ProfitState,
     SaleReportRow,
     load_sale_row,
     load_sales_report,
 )
-from sales.corrections import REASON_MAX, SaleCorrections, parse_return_facts
+from sales.corrections import (
+    REASON_MAX,
+    CancelledReturn,
+    SaleCorrections,
+    parse_return_facts,
+)
 from sales.recording import (
     SALE_NOTE_MAX,
     ManualSales,
@@ -37,9 +44,11 @@ from sales.recording import (
     parse_sale_facts,
     parse_selling_costs,
 )
+from web.buying_advice import listed
 from web.context import (
     cents_input,
     local_today,
+    money,
     open_store,
     post_fields,
     redirect,
@@ -378,6 +387,29 @@ async def record_return(request: Request, sale_id: str):
     )
 
 
+def _named(cost: SaleCostRecord) -> str:
+    name = SELLING_COST_NAMES[CATEGORY_OF_COST[cost.category]]
+    amount = cost.amount if cost.effect == "increase" else -cost.amount
+    return f"{name} {money(amount, cost.currency)} ({cost.cost_id})"
+
+
+def _stands_again(cancelled: CancelledReturn) -> str:
+    """Say what the sale looks like now. A return takes back only what it had entered itself."""
+    if not cancelled.still_counted and not cancelled.to_confirm:
+        return "The sale stands again as it was."
+    text = "The sale stands again."
+    if cancelled.still_counted:
+        costs = listed([_named(cost) for cost in cancelled.still_counted])
+        text += (
+            f" Entered after the return and still counted: {costs}. "
+            "Remove what belonged to the return."
+        )
+    if cancelled.removed_from:
+        names = listed([SELLING_COST_NAMES[category] for category in cancelled.removed_from])
+        text += f" Changed since, so confirm again: {names}."
+    return text
+
+
 @router.post("/sales/{sale_id}/returns/{return_id}/cancel")
 async def cancel_return(request: Request, sale_id: str, return_id: str):
     await post_fields(request)
@@ -388,10 +420,13 @@ async def cancel_return(request: Request, sale_id: str, return_id: str):
     try:
         if corrections.get_return(return_id).sale_id != sale.sale_id:
             return redirect(page, error_message=f"{return_id} belongs to another sale.")
-        corrections.cancel_return(return_id)
+        cancelled = corrections.cancel_return(return_id)
     except _CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
-    return redirect(page, message=f"{return_id} cancelled. The sale stands again as it was.")
+    message = f"{return_id} cancelled. {_stands_again(cancelled)}"
+    if cancelled.still_counted or cancelled.to_confirm:
+        return redirect(f"{page}#accounting", message=message, edit_accounting="true")
+    return redirect(page, message=message)
 
 
 @router.post("/sales/{sale_id}/void")

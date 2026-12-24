@@ -94,8 +94,11 @@ earned.
 and the return shipping you paid. The item is in stock again at its full cost. What the sale cost
 you, such as fees that were not returned and two shipping labels, stays in your books as a loss. You
 can leave the refund blank and enter it later. Until then the sale has no result, because what the
-buyer paid may have to go back. You can sell the item again, and **Cancel return** takes everything
-back if it did not happen.
+buyer paid may have to go back. You can sell the item again.
+
+If it did not come back after all, **Cancel return** takes back what the return had entered. An
+amount that you entered afterwards stays, because it can belong to the sale. The page names it, and
+that kind of cost has to be confirmed again.
 
 **The sale never happened.** **Void this sale** takes it out of every total and puts the item back
 in stock. It stays readable under the list of sales, and **Restore this sale** brings it back.

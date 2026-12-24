@@ -672,6 +672,47 @@ def test_a_return_brings_the_item_back_and_can_be_cancelled(browser, store):
     assert "error_message=" in twice.headers["location"]
 
 
+def test_cancelling_a_return_names_what_was_entered_since(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    _press(
+        browser,
+        "/sales/S000001/return",
+        returned_on="2026-05-28",
+        refund="",
+        fee_credit="0",
+        return_shipping="0",
+    )
+    _press(browser, "/sales/S000001/accounting", category="refunds", amount="205", action="record")
+
+    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+
+    assert cancelled.headers["location"].endswith("#accounting")
+    page = _text(_follow(browser, cancelled))
+    assert (
+        "R000001 cancelled. The sale stands again. Entered after the return and still counted: "
+        "refunds USD -205.00 (C000003). Remove what belonged to the return." in page
+    )
+    assert "Refunds Not confirmed USD -205.00" in page
+    assert "as it was" not in page
+    assert "Realized" not in page
+
+
+def test_cancelling_a_return_names_the_costs_that_changed_since(browser, store):
+    _sell(store, costs=ALL_KNOWN)
+    SaleCorrections(store).record_return(
+        "S000001",
+        parse_return_facts(
+            {"returned_on": "2026-05-28", "refund": "205", "fee_credit": "0"}
+            | {"return_shipping": "0"}
+        ),
+    )
+    store.remove_sale_cost("C000001")
+    cancelled = _press(browser, "/sales/S000001/returns/R000001/cancel")
+    page = _text(_follow(browser, cancelled))
+    assert "The sale stands again. Changed since, so confirm again: marketplace fees." in page
+    assert "Marketplace fees Not confirmed Unknown" in page
+
+
 def test_a_return_without_its_refund_asks_for_it_and_shows_no_profit(browser, store):
     _sell(store, costs=ALL_KNOWN)
     returned = _press(browser, "/sales/S000001/return", returned_on="2026-05-28", refund="")

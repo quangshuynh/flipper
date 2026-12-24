@@ -24,8 +24,9 @@ from marketplace.listings import MarketplaceListings
 from marketplace.pricing import ItemPricing
 from reports.portfolio import load_portfolio
 from reports.records_check import check_records
-from reports.service import ProfitState, load_sales_report, sales_totals
+from reports.service import ProfitState, load_sale_row, load_sales_report, sales_totals
 from sales.corrections import ReturnFacts, SaleCorrections
+from tests.schema_helpers import database_at_version
 
 FIXTURE = Path(__file__).parent / "fixtures" / "inventory_v15.sql"
 
@@ -132,6 +133,35 @@ def test_the_new_features_work_on_old_records(database):
     assert store.get("Q0004").status == "acquired"
     assert ItemDetailsRepository(store).get("Q0004") is None
     assert check_records(store).ok
+
+
+def test_a_return_from_before_version_24_leaves_every_cost_open(database, monkeypatch):
+    """It did not keep which costs the sale had, so nobody can tell whether they are the same."""
+    database_at_version(database, 23, monkeypatch)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            """INSERT INTO sale_returns (
+                return_id, sale_internal_id, returned_on, sale_cost_ids_json,
+                prior_confirmations_json, created_at
+            ) SELECT 'R000001', internal_id, '2026-10-12', '[]',
+                '["adjustments", "fees", "refunds", "shipping"]', '2026-10-12T10:00:00Z'
+            FROM sales WHERE sale_id = 'S000001'"""
+        )
+        connection.execute("UPDATE return_id_sequence SET last_value = 1")
+        connection.execute(
+            "UPDATE inventory_items SET status = 'acquired', sold_at = NULL "
+            "WHERE inventory_id = 'Q0001'"
+        )
+    store = InventoryStore(database)
+
+    cancelled = SaleCorrections(store).cancel_return("R000001")
+
+    assert cancelled.to_confirm == ("fees", "shipping", "refunds", "adjustments")
+    row = load_sale_row(store, cancelled.sale)
+    assert (row.profit_state, row.economics.recorded_profit) == (
+        ProfitState.PROVISIONAL,
+        Decimal("34.49"),
+    )
 
 
 def test_an_upgrade_that_fails_leaves_the_old_inventory_untouched(database, monkeypatch):

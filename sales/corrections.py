@@ -6,7 +6,7 @@ Two different things can go wrong after a sale is recorded:
   report, the item goes back to where it was, and the sale can be restored.
 - It happened, but the buyer sent the item back. The sale is *returned*: the money that was lost on
   it stays in the books, the item is in stock again at its full cost, and it can be sold again. A
-  return can be cancelled, which puts the sale back exactly as it was.
+  return can be cancelled, which takes back exactly what the return had changed.
 
 A buyer who keeps the item and gets some money back is neither. That is a refund, recorded with the
 sale's other costs.
@@ -24,10 +24,11 @@ from typing import TYPE_CHECKING
 from inventory.amounts import clean_text, format_money, parse_day, parse_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import record_event
+from inventory.store import CATEGORY_OF_COST, RECONCILIATION_CATEGORIES
 from sales.recording import check_order
 
 if TYPE_CHECKING:
-    from inventory.store import InventoryStore, SaleRecord
+    from inventory.store import InventoryStore, SaleCostRecord, SaleRecord
 
 REASON_MAX = 500
 
@@ -62,6 +63,26 @@ class ReturnRecord:
     @property
     def active(self) -> bool:
         return self.cancelled_at is None
+
+
+@dataclass(frozen=True)
+class CancelledReturn:
+    """A sale that stands again, with what happened to its costs while the item was back.
+
+    A return takes back only the amounts it wrote itself. ``still_counted`` are the ones that were
+    entered later. They can belong to the return or to the sale, so the owner has to decide.
+    ``to_confirm`` are the categories that had been confirmed with other costs than they have now.
+    """
+
+    sale: SaleRecord
+    still_counted: tuple[SaleCostRecord, ...]
+    to_confirm: tuple[str, ...]
+
+    @property
+    def removed_from(self) -> tuple[str, ...]:
+        """The categories to confirm again because a cost is gone, and not because of a new one."""
+        entered = {CATEGORY_OF_COST[cost.category] for cost in self.still_counted}
+        return tuple(category for category in self.to_confirm if category not in entered)
 
 
 def parse_return_facts(fields: Mapping[str, str], *, now: str | None = None) -> ReturnFacts:
@@ -203,6 +224,7 @@ class SaleCorrections:
             at = store.now()
             return_id = store.next_identifier(connection, "return_id_sequence", "R")
             before = store.confirmed_categories(connection, sale.internal_id)
+            costs = self._costs_by_category(connection, sale)
             cost_ids = self._write_costs(connection, sale, return_id, facts)
             store.write_confirmations(
                 connection, sale.internal_id, self._reviewed_after(connection, sale, before, facts)
@@ -210,8 +232,8 @@ class SaleCorrections:
             connection.execute(
                 """INSERT INTO sale_returns (
                     return_id, sale_internal_id, returned_on, reason, sale_cost_ids_json,
-                    prior_confirmations_json, prior_listed_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    prior_confirmations_json, prior_costs_json, prior_listed_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     return_id,
                     sale.internal_id,
@@ -219,6 +241,7 @@ class SaleCorrections:
                     facts.reason,
                     json.dumps(cost_ids),
                     json.dumps(sorted(before)),
+                    json.dumps(costs),
                     item["listed_at"],
                     at,
                 ),
@@ -247,8 +270,12 @@ class SaleCorrections:
             )
         return self.get_return(return_id)
 
-    def cancel_return(self, return_id: str) -> SaleRecord:
-        """Undo a return: the sale stands again, with its costs and reviews as they were."""
+    def cancel_return(self, return_id: str) -> CancelledReturn:
+        """Undo a return: the sale stands again, without what the return itself had cost.
+
+        A category is confirmed again only if it holds the same costs as when it was confirmed. A
+        refund that was entered later, or a fee that was removed, would otherwise become final.
+        """
         store = self._store
         with store.transaction() as connection:
             row = connection.execute(
@@ -269,9 +296,16 @@ class SaleCorrections:
                 ).fetchone()
                 if still_there:
                     store.delete_sale_cost(connection, cost_id)
-            store.write_confirmations(
-                connection, sale.internal_id, json.loads(row["prior_confirmations_json"])
-            )
+            confirmed = json.loads(row["prior_confirmations_json"])
+            # A return from before version 24 of the schema does not know which costs it found.
+            before = json.loads(row["prior_costs_json"] or "null")
+            now = self._costs_by_category(connection, sale)
+            unchanged = {
+                category
+                for category in confirmed
+                if before is not None and before.get(category) == now.get(category)
+            }
+            store.write_confirmations(connection, sale.internal_id, unchanged)
             connection.execute(
                 "UPDATE sale_returns SET cancelled_at = ? WHERE internal_id = ?",
                 (at, record.internal_id),
@@ -290,7 +324,20 @@ class SaleCorrections:
                 summary=f"{record.return_id} cancelled; sale {sale.sale_id} stands again",
                 changes={"status": (item["status"], "sold")},
             )
-        return store.get_sale(record.sale_id)
+        later = ()
+        if before is not None:
+            known = {number for numbers in before.values() for number in numbers}
+            costs = store.list_sale_costs(record.sale_id)
+            later = tuple(cost for cost in costs if cost.cost_id not in known)
+        return CancelledReturn(
+            sale=store.get_sale(record.sale_id),
+            still_counted=later,
+            to_confirm=tuple(
+                category
+                for category in RECONCILIATION_CATEGORIES
+                if category in confirmed and category not in unchanged
+            ),
+        )
 
     def get_return(self, return_id: str) -> ReturnRecord:
         with self._store.reading() as connection:
@@ -333,6 +380,20 @@ class SaleCorrections:
                 f"{item['inventory_id']} is {item['status']}; bring it back to inventory before "
                 f"{action}"
             )
+
+    @staticmethod
+    def _costs_by_category(
+        connection: sqlite3.Connection, sale: SaleRecord
+    ) -> dict[str, list[str]]:
+        """The C-numbers of a sale, by the category that is confirmed for them."""
+        costs: dict[str, list[str]] = {}
+        for row in connection.execute(
+            "SELECT cost_id, category FROM sale_costs WHERE sale_internal_id = ? "
+            "ORDER BY internal_id",
+            (sale.internal_id,),
+        ):
+            costs.setdefault(CATEGORY_OF_COST[row["category"]], []).append(row["cost_id"])
+        return costs
 
     def _recorded(
         self, connection: sqlite3.Connection, sale: SaleRecord, category: str

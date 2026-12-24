@@ -262,7 +262,8 @@ other cost. When you know everything at once, `sales record` takes the same opti
 
 `sales return` keeps the sale and what it lost, and puts the item back in stock. Without
 `--refund` the sale has no result until you enter it with `sales costs`. `sales cancel-return` takes
-a return back:
+a return back, with the amounts that the return itself had entered. What you entered afterwards
+stays, and the command names it:
 
 ```bash
 python main.py sales return S000001 --refund 247 --fee-credit 36.28 --return-shipping 0 --reason "arrived damaged"

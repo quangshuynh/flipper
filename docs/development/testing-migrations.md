@@ -59,8 +59,9 @@ item, owned through an explicit foreign key. It changes no existing table or row
 are exact integer cents where `NULL` means unknown, and checks keep the minimum offer at or below
 the asking price. Drafts never feed valuation or accounting.
 
-Versions 16 to 23 only add tables. They change no table and no row that was there before, and they
-invent nothing for older records: what was never entered stays unknown.
+Versions 16 to 23 only add tables, and version 24 adds a column to one of those. They change no row
+that was there before, and they invent nothing for older records: what was never entered stays
+unknown.
 
 | Version | Tables | What they hold |
 | --- | --- | --- |
@@ -72,6 +73,7 @@ invent nothing for older records: what was never entered stays unknown.
 | 21 | `prospects`, `market_comparables`, `market_values` | Possible purchases, prices found for them or for an item, and the values taken from those. A value is never changed, only followed by a newer one |
 | 22 | `fee_profiles`, `item_pricing`, `listing_platform_texts`, `app_profile` | Fees and goals for a price, rewritten listing texts, and whether the database is a demo |
 | 23 | `prospect_plans` | What the owner assumes about a possible purchase. The most to pay is worked out from it and never stored |
+| 24 | `sale_returns` | Which costs a sale had when its item came back. If the return is cancelled, only a kind of cost that is still the same counts as confirmed again |
 
 Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
 Q-numbers, so their numbers are never used twice.

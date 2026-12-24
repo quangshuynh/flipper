@@ -472,6 +472,18 @@ def _buying_plans(connection: sqlite3.Connection) -> None:
     )
 
 
+def _costs_before_a_return(connection: sqlite3.Connection) -> None:
+    """v24: the costs a sale had when its item came back, as C-numbers by category.
+
+    Only then can cancelling the return tell whether a cost that had been confirmed is still the
+    same. A return from before this version does not know, and ``NULL`` says so.
+    """
+    connection.execute(
+        """ALTER TABLE sale_returns ADD COLUMN prior_costs_json TEXT
+            CHECK (prior_costs_json IS NULL OR json_valid(prior_costs_json))"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -481,6 +493,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (21, _market_research),
     (22, _selling_assumptions),
     (23, _buying_plans),
+    (24, _costs_before_a_return),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]
