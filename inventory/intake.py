@@ -117,7 +117,8 @@ def _notes(value: str | None) -> str:
 def parse_quantity(value: str | None) -> int:
     """Return a whole number of units. A blank means one."""
     text = (value or "").strip() or "1"
-    if not (text.isascii() and text.isdecimal()) or not 1 <= int(text) <= QUANTITY_MAX:
+    is_number = text.isascii() and text.isdecimal() and len(text) < 10
+    if not is_number or not 1 <= int(text) <= QUANTITY_MAX:
         raise InventoryValidationError(
             f"quantity must be a whole number from 1 to {QUANTITY_MAX:,}"
         )

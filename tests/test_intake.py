@@ -93,6 +93,7 @@ def test_a_price_that_is_everything_paid_leaves_nothing_unknown(store):
         ({"quantity": "1.5"}, "quantity must be a whole number"),
         ({"quantity": "\u0661"}, "quantity must be a whole number"),
         ({"quantity": "10000"}, "quantity must be a whole number"),
+        ({"quantity": "9" * 5000}, "quantity must be a whole number"),
         ({"category": "toaster"}, "category must be one of"),
         ({"attr:cores": "eight"}, "Cores"),
     ],
