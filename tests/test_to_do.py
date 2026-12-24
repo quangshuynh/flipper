@@ -433,6 +433,52 @@ def test_what_is_gone_needs_no_value_or_photo_but_a_loss_needs_its_price(browser
     }
 
 
+def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, store):
+    known, *_ = items = [_ready(store) for _ in range(5)]
+    for item in items[:-1]:
+        details = parse_details({"category": "gpu", "condition": "used_tested"})
+        ItemDetailsRepository(store).save(item, details)
+    store.update(known, acquired_at=_ago(5))
+    _, without_tax, without_fuel, undated, undescribed = items
+    # Tax that nobody has entered, and a trip whose fuel is still blank.
+    CostLedger(store).set_purchase_costs(without_tax, PurchaseCosts(10000, True, None, 500))
+    store.set_sourcing_travel(without_fuel, additional_expense="4")
+    store.update(undated, acquired_at=None)
+    assert _tasks(browser) == {}
+
+    for gap, found, place, action in (
+        ("costs", [without_tax, without_fuel], "/costs", "Enter the costs"),
+        ("date", [undated], "/edit", "Enter the date"),
+        ("condition", [undescribed], "/details", "Describe it"),
+    ):
+        assert sorted(_rows(browser, f"/inventory?needs={gap}")) == found
+        page = browser.get(f"/inventory?needs={gap}").text
+        assert f'href="/inventory/{found[0]}{place}">{action}</a>' in page
+        assert browser.get(f"/inventory/{found[0]}{place}").status_code == 200
+        assert re.search(rf'<optgroup label="Not known">.*<option value="{gap}" selected>', page)
+
+
+def test_the_cost_of_the_stock_leads_to_the_items_whose_cost_is_not_complete(browser, store):
+    _ready(store)
+    unpriced, untaxed, sold, kept = (_ready(store) for _ in range(4))
+    CostLedger(store).set_purchase_costs(unpriced, PurchaseCosts(None))
+    for item in (untaxed, sold, kept):
+        CostLedger(store).set_purchase_costs(item, PurchaseCosts(10000, True, None, 500))
+    _sell(store, sold)
+    archive_item(store, kept, reason="kept")
+
+    page = browser.get("/").text
+    note = "At least. 1 item has no purchase price and 1 item has other unknown costs"
+    figure = re.search(rf'<a href="([^"]+)">(?:(?!</a>).)*{note}', page, re.DOTALL)
+    assert figure is not None and figure[1] == "/inventory?needs=costs"
+    assert sorted(_rows(browser, figure[1])) == [unpriced, untaxed]
+
+    for item in (unpriced, untaxed):
+        CostLedger(store).set_purchase_costs(item, PurchaseCosts(10000))
+    assert "Every cost is known" in browser.get("/").text
+    assert "needs=costs" not in browser.get("/").text
+
+
 def test_an_item_that_is_only_listed_somewhere_else_needs_no_ebay_link(browser, store):
     elsewhere = _ready(store, linked=False)
     _list(store, elsewhere)

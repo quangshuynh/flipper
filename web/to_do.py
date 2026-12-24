@@ -13,6 +13,7 @@ from datetime import date
 from ebay.seller_oauth import SellerOAuthConfig
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS
+from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.listings import ListingRecord, MarketplaceListings
 from marketplace.offers import OfferRecord, Offers
@@ -29,6 +30,7 @@ class Shelf:
 
     values: Mapping[int, ValueRecord]
     why_no_value: Mapping[int, str]  # for items that somebody looked into without a result
+    details: Mapping[int, ItemDetails]
     files: Mapping[int, int]
     listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
     offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
@@ -43,6 +45,7 @@ def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
     return Shelf(
         values=ItemValues(store).current_by_item(),
         why_no_value=ItemValues(store).why_none_by_item(),
+        details=ItemDetailsRepository(store).by_item(),
         files=store.attachment_counts(),
         listings=_by_item(MarketplaceListings(store).list(active_only=True)),
         offers=_by_item(offer for offer in waiting if offer.needs_answer),
@@ -68,6 +71,7 @@ class Need:
     action: str  # what to do about it, for the filter of that list and for the link in each row
     place: str  # where that is done, below /inventory/Q0001
     applies: Callable[[InventoryRecord, Shelf], bool]
+    fact: str = ""  # what is not known, where that is no task of its own
 
 
 def _in_stock(item: InventoryRecord) -> bool:
@@ -124,6 +128,21 @@ def _has_no_ebay_link(item: InventoryRecord, shelf: Shelf) -> bool:
     return on_ebay and not linked
 
 
+def _has_unknown_costs(item: InventoryRecord, shelf: Shelf) -> bool:
+    return _in_stock(item) and not item.cost_basis.complete
+
+
+def _has_no_date(item: InventoryRecord, shelf: Shelf) -> bool:
+    """Also for what is gone, because how long it took to sell stays unknown without it."""
+    return item.acquired_at is None
+
+
+def _has_no_condition(item: InventoryRecord, shelf: Shelf) -> bool:
+    details = shelf.details.get(item.internal_id)
+    known = details is not None and details.condition not in (None, "unknown")
+    return _in_stock(item) and not known
+
+
 NEEDS = {
     need.key: need
     for need in (
@@ -134,6 +153,16 @@ NEEDS = {
         Need("value", "Find its value", "/research", _needs_value),
         Need("files", "Add photos", "#files-title", _has_no_files),
         Need("ebay", "Link it to eBay", "/edit", _has_no_ebay_link),
+    )
+}
+
+# What can be looked for in the inventory list, but is never held against anybody on the dashboard.
+GAPS = {
+    gap.key: gap
+    for gap in (
+        Need("costs", "Enter the costs", "/costs", _has_unknown_costs, "Part of the cost"),
+        Need("date", "Enter the date", "/edit", _has_no_date, "Purchase date"),
+        Need("condition", "Describe it", "/details", _has_no_condition, "Condition"),
     )
 }
 

@@ -104,8 +104,10 @@ def _cost(stock: StockValue) -> Figure:
         gaps.append(
             f"{counted(stock.with_unknown_costs, 'item has', 'items have')} other unknown costs"
         )
-    note = f"At least. {' and '.join(gaps)}" if gaps else "Every cost is known"
-    return Figure(question, money(stock.cost_usd), note, "/inventory")
+    if gaps:
+        note = f"At least. {' and '.join(gaps)}"
+        return Figure(question, money(stock.cost_usd), note, "/inventory?needs=costs")
+    return Figure(question, money(stock.cost_usd), "Every cost is known", "/inventory")
 
 
 def _worth(stock: StockValue, why_no_value: Mapping[int, str]) -> Figure:

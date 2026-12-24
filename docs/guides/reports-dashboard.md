@@ -25,6 +25,10 @@ The first two stand out in color, because somebody else is affected: a buyer is 
 still buy something that you no longer have. The **To do** filter of the inventory list uses the same
 checks as the dashboard, so a number and its list always agree.
 
+Under **Not known**, that filter also finds what nothing on the dashboard asks for: items in stock
+whose cost is not fully known, items in stock without a condition, and every item without a purchase
+date.
+
 ## Where your money is
 
 **In stock** covers everything that is acquired or listed.

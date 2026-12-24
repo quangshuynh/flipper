@@ -68,7 +68,7 @@ from web.item_page import (
 )
 from web.item_summary import cost_in_words, cost_when_it_left, item_figures
 from web.next_step import next_step
-from web.to_do import NEEDS, load_shelf
+from web.to_do import GAPS, NEEDS, load_shelf
 
 router = APIRouter()
 
@@ -121,12 +121,12 @@ def _list_page(
     ``problems``."""
     store = open_store()
     every_row = inventory_report(store.list(), store.list_sales(), today=today()).rows
-    described = ItemDetailsRepository(store).by_item()
     shelf = load_shelf(store, today=today())
+    described = shelf.details
     rows = list(every_row)
     if status:
         rows = [row for row in rows if row.record.status == status]
-    if (need := NEEDS.get(needs)) is not None:
+    if (need := (NEEDS | GAPS).get(needs)) is not None:
         rows = [row for row in rows if need.applies(row.record, shelf)]
     if kind:
         rows = [
@@ -167,6 +167,7 @@ def _list_page(
         linkage=linkage if linkage in {"linked", "unlinked"} else "",
         need=need,
         needs=[one for one in NEEDS.values() if shelf.reads_ebay or one.key != "ebay"],
+        gaps=GAPS.values(),
         attachment_counts=shelf.files,
         serial=serial,
         problems=problems or {},
