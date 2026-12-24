@@ -111,13 +111,13 @@ the previous one as it was. No export changes a record or asks eBay for anything
 | `external_order_id`, `external_line_item_id` | The eBay order, for imported sales |
 | `quantity`, `acquired_at`, `sold_at`, `days_held` | How many, and how long you had it |
 | `currency`, `seller_revenue`, `item_revenue`, `buyer_shipping_revenue` | What the buyer paid you, in total and in its two parts |
-| `acquisition_cost_usd`, `sourcing_travel_expense_usd` | The purchase price and the trip |
-| `marketplace_fees`, `seller_shipping_cost`, `refunds`, `other_adjustments_net` | The selling costs. More credits than costs give a negative amount |
+| `acquisition_cost_usd`, `sourcing_travel_expense_usd` | The purchase price, and the trip as far as it is known |
+| `marketplace_fees`, `seller_shipping_cost`, `refunds`, `other_adjustments_net` | The selling costs as far as they are known. More credits than costs give a negative amount |
 | `reconciliation_state`, `unconfirmed_categories` | Whether each selling cost is confirmed, and which ones are not |
 | `recorded_profit` | What is left after every cost known so far |
 | `realized_profit` | The same, but only once nothing is unknown any more. Otherwise it is empty |
 | `profit_status` | `realized`, `provisional`, or `unavailable` with the reason |
-| `other_item_costs_usd`, `unknown_costs` | Tax, shipping to you, and repairs, and the names of the costs that are missing |
+| `other_item_costs_usd`, `unknown_costs` | Tax, shipping to you, and repairs as far as they are known, and the names of all costs that are missing |
 | `returned_on` | The day the item came back |
 | `recorded_by` | `hand` or `import` |
 

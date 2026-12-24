@@ -25,10 +25,10 @@ import csv
 import io
 import sqlite3
 from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Callable, Iterable
 
 from inventory.store import (
     InventoryRecord,
@@ -284,6 +284,11 @@ def _profit_status(row: SaleReportRow) -> str:
     return "unavailable"
 
 
+def _known_so_far(amount: Decimal, unknown: Collection[str]) -> Decimal | None:
+    """Costs added up as far as they are known. While nothing but gaps is known, that is no zero."""
+    return amount if amount or not unknown else None
+
+
 def sales_rows(
     inventory: list[InventoryRecord],
     sales: list[SaleRecord],
@@ -306,6 +311,7 @@ def sales_rows(
         sale = row.sale
         item = inventory_by_id[sale.inventory_internal_id]
         trip = travel_by_item.get(item.internal_id)
+        basis = row.cost_basis
         recorded = row.economics.recorded_profit if row.economics is not None else None
         rows.append(
             {
@@ -326,7 +332,7 @@ def sales_rows(
                 "buyer_shipping_revenue": format_money(sale.buyer_shipping),
                 "acquisition_cost_usd": format_money(row.acquisition_cost_usd),
                 "sourcing_travel_expense_usd": format_money(
-                    row.cost_basis.travel if trip is not None else None
+                    _known_so_far(basis.travel, basis.unknown_travel) if trip is not None else None
                 ),
                 **{
                     column: format_money(amount)
@@ -339,7 +345,9 @@ def sales_rows(
                 "recorded_profit": format_money(recorded),
                 "realized_profit": format_money(row.realized_profit),
                 "profit_status": _profit_status(row),
-                "other_item_costs_usd": format_money(row.cost_basis.additions),
+                "other_item_costs_usd": format_money(
+                    _known_so_far(basis.additions, basis.unknown_additions)
+                ),
                 "unknown_costs": ";".join(row.unknown_costs),
                 "returned_on": sale.returned_on,
                 "recorded_by": "hand" if sale.is_manual else "import",

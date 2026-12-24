@@ -12,6 +12,7 @@ import pytest
 import main
 import reports.csv_export as csv_export
 from inventory.archive import archive_item
+from inventory.costs import CostLedger, PurchaseCosts
 from inventory.store import InventoryStore
 from reports.csv_export import (
     INVENTORY_COLUMNS,
@@ -296,6 +297,33 @@ def test_sales_export_values_and_reconciliation_semantics(ledger):
     assert unknown_cost["days_held"] == ""
     assert unknown_cost["recorded_profit"] == unknown_cost["realized_profit"] == ""
     assert unknown_cost["profit_status"] == "unavailable: acquisition cost unknown"
+
+
+def test_a_cost_that_nobody_entered_is_an_empty_cell_and_not_zero(tmp_path):
+    store = InventoryStore(tmp_path / "ledger.db")
+    for number in range(1, 7):
+        _item(store, number, cost="100.00")
+    store.set_sourcing_travel("Q0001", round_trip_miles="12")
+    store.set_sourcing_travel("Q0002", fuel_cost="7.50")
+    store.set_sourcing_travel("Q0003", fuel_cost="0", additional_expense="0")
+    costs = CostLedger(store)
+    costs.set_purchase_costs("Q0004", PurchaseCosts(10000, True, None, 0))
+    costs.set_purchase_costs("Q0005", PurchaseCosts(10000, True, None, 500))
+    for number in range(1, 7):
+        sale = _sell(store, f"Q000{number}", number)
+        for category in ("fees", "shipping", "refunds", "adjustments"):
+            store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=True)
+
+    cells = ("sourcing_travel_expense_usd", "other_item_costs_usd", "unknown_costs")
+    known = [tuple(row[cell] for cell in cells) for row in _parse(export_sales_csv(store))]
+    assert known == [
+        ("", "0.00", "fuel for the trip;other expenses of the trip"),
+        ("7.50", "0.00", "other expenses of the trip"),
+        ("0.00", "0.00", ""),
+        ("", "", "purchase tax"),
+        ("", "5.00", "purchase tax"),
+        ("", "0.00", ""),
+    ]
 
 
 def test_sales_export_matches_shared_report_calculation(ledger):

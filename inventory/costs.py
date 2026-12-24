@@ -86,15 +86,21 @@ class CostBasis:
         return self.purchase_price + self.additions + self.travel
 
     @property
+    def unknown_additions(self) -> tuple[str, ...]:
+        """Names of the costs beyond the price that are listed apart and have no amount yet."""
+        if not self.itemized:
+            return ()
+        parts = (
+            ("purchase tax", self.purchase_tax),
+            ("inbound shipping", self.inbound_shipping),
+        )
+        return tuple(name for name, amount in parts if amount is None)
+
+    @property
     def missing(self) -> tuple[str, ...]:
         """Plain names of the parts that are still unknown."""
-        parts = [("purchase price", self.purchase_price)]
-        if self.itemized:
-            parts += [
-                ("purchase tax", self.purchase_tax),
-                ("inbound shipping", self.inbound_shipping),
-            ]
-        return (*(name for name, amount in parts if amount is None), *self.unknown_travel)
+        price = ("purchase price",) if self.purchase_price is None else ()
+        return (*price, *self.unknown_additions, *self.unknown_travel)
 
     @property
     def complete(self) -> bool:
