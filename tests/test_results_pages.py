@@ -784,6 +784,19 @@ def test_the_newest_five_are_listed_with_what_became_of_them(browser, store):
     assert "USD 150.00 for Part 3" in recent_sales
 
 
+def test_a_sale_that_was_entered_late_stands_where_its_day_belongs(browser, store):
+    items = [add(store, f"Part {number}", "100") for number in range(1, 5)]
+    for item, day in zip(items, ("2026-12-03", "2026-11-20", "2026-12-05", "2026-12-03")):
+        sell(store, item, day, 15000)
+
+    # Of two sales on one day, the one that was entered later is the newer one.
+    newest_first = ["S000003", "S000004", "S000001", "S000002"]
+    recent = browser.get("/").text.partition('id="sales-title"')[2]
+    assert re.findall(r'href="/sales/(S\d+)"', recent) == newest_first
+    table = browser.get("/sales").text.partition("<tbody>")[2]
+    assert re.findall(r'href="/sales/(S\d+)"', table) == newest_first
+
+
 def test_the_pages_say_what_they_count_without_filler(browser, store):
     sell(store, add(store, "A", "100"), "2026-12-01", 15000)
     dashboard, insights = _text(browser.get("/")), _text(browser.get("/insights"))

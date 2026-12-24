@@ -101,13 +101,13 @@ def _shown(row: SaleReportRow, state: str) -> bool:
 @router.get("/sales", response_class=HTMLResponse)
 def sales_page(request: Request, state: str = ""):
     store = open_store()
-    rows = load_sales_report(store).rows
+    rows = load_sales_report(store).newest_first
     return render(
         request,
         "sale/list.html",
         section="sales",
         title="Sales",
-        rows=[row for row in reversed(rows) if _shown(row, state)],
+        rows=[row for row in rows if _shown(row, state)],
         any_sales=bool(rows),
         voided=[sale for sale in store.list_sales(include_voided=True) if sale.voided],
         titles={item.internal_id: item.title for item in store.list()},

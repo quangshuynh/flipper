@@ -71,7 +71,7 @@ def dashboard(request: Request):
         total=portfolio.total,
         earned_figures=earned_figures(month, portfolio.total) if portfolio.months else (),
         recent_items=inventory[: -_RECENT - 1 : -1],
-        recent_sales=sales.rows[: -_RECENT - 1 : -1],
+        recent_sales=sales.newest_first[:_RECENT],
         titles={item.internal_id: item.title for item in inventory},
     )
 

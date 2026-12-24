@@ -156,6 +156,13 @@ class SalesReport:
     average_days_held: Decimal | None
     median_days_held: Decimal | None
 
+    @property
+    def newest_first(self) -> list[SaleReportRow]:
+        """The rows by the day of the sale, because an old sale may be entered at any time."""
+        return sorted(
+            self.rows, key=lambda row: (row.sale.sold_on, row.sale.internal_id), reverse=True
+        )
+
 
 @dataclass(frozen=True)
 class SalesTotals:
