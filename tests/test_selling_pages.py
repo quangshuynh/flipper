@@ -400,6 +400,23 @@ def test_an_item_marked_as_listed_without_a_listing(browser, store, item):
     assert store.get(item).status == "listed"
 
 
+def test_the_button_for_an_item_that_is_not_listed_changes_nothing_else(browser, store, item):
+    """The page can be older than what happened to the item since."""
+    store.transition_status(item, "listed")
+    for _ in range(2):  # a double click
+        answer = _press(browser, f"/inventory/{item}/not-listed")
+        assert f"{item} is in stock and not listed." in _text(_follow(browser, answer))
+    assert [event.kind for event in ItemHistory(store).list(item)] == ["status", "status", "added"]
+
+    archive_item(store, item, reason="lost", note="Lost in the post")
+    before = store.get(item)
+    refused = _press(browser, f"/inventory/{item}/not-listed")
+    assert f"{item} is not marked as listed, so nothing was changed." in _text(
+        _follow(browser, refused)
+    )
+    assert store.get(item) == before
+
+
 # Offers
 
 

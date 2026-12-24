@@ -275,7 +275,13 @@ async def not_listed(request: Request, inventory_id: str):
     record = find_item(store, inventory_id)
     page = f"/inventory/{record.inventory_id}/selling{TOP}"
     try:
-        store.transition_status(record.inventory_id, "acquired")
+        if record.status == "listed":
+            store.transition_status(record.inventory_id, "acquired")
+        elif record.status != "acquired":
+            # It was archived or sold since the page was opened. This must not bring it back.
+            raise InventoryValidationError(
+                f"{record.inventory_id} is not marked as listed, so nothing was changed"
+            )
     except CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
     return redirect(page, message=f"{record.inventory_id} is in stock and not listed.")
