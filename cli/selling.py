@@ -45,7 +45,7 @@ from marketplace.listings import (
     platform_key,
 )
 from marketplace.offer_check import check_offer
-from marketplace.offers import OfferRecord, Offers
+from marketplace.offers import OfferRecord, Offers, why_over
 from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, Outcome, PricingPlan, parse_pricing, pricing_fields
 from reports.service import ACTIVE_INVENTORY_STATUSES
@@ -511,7 +511,8 @@ def _decide(store: InventoryStore, args: argparse.Namespace) -> None:
     offer = Offers(store).decide(args.offer_id, args.status, decided_on=day_or_today(args.date))
     print(f"Recorded {offer_line(offer)}")
     if offer.agreed_cents is not None:
-        print(f"Not a sale yet. Once you are paid: sales record {offer.inventory_id}")
+        over = why_over(offer, store.get(offer.inventory_id).status)
+        print(over or f"Not a sale yet. Once you are paid: sales record {offer.inventory_id}")
 
 
 def _reopen_offer(store: InventoryStore, args: argparse.Namespace) -> None:

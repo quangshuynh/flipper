@@ -48,7 +48,9 @@ the price that you asked, makes that price the agreed one.
 
 An offer that you agreed on stays on the dashboard and on the item's page until its sale is
 recorded. When that sale comes back later, the offer does not count again, because the item needs a
-new buyer.
+new buyer. You can also note an answer after the item was sold, to tidy up. Flipper then asks for no
+second sale. Only the days between a sale and its return are refused, because the item was not yours
+to sell then.
 
 Only one offer for an item can be accepted at a time. **Reopen the offer** takes back an answer that
 you noted by mistake. It also takes back your counter-offer, for example to accept the first price

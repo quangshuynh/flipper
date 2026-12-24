@@ -32,6 +32,7 @@ from marketplace.offers import (
     OfferNotFoundError,
     OfferRecord,
     Offers,
+    why_over,
 )
 from marketplace.price_ladder import expected_fees, plan_there, whose_fees
 from marketplace.pricing import ItemPricing, PricingPlan
@@ -638,9 +639,10 @@ async def answer_offer(request: Request, inventory_id: str, offer_id: str):
         status = fields.get("status", "")
         decided = offers.decide(offer.offer_id, status, decided_on=fields.get("decided_on", ""))
         if status == "accepted":
+            over = why_over(decided, open_store().get(offer.inventory_id).status)
             return decided, (
                 f"You agreed on {format_money(decided.agreed_cents)}. "
-                "Record the sale once you have been paid."
+                f"{over or 'Record the sale once you have been paid.'}"
             )
         return decided, f"Offer {offer.offer_id} is closed: {OFFER_STATUSES[status].lower()}."
 

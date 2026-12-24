@@ -444,6 +444,24 @@ def test_an_answer_that_is_noted_late_belongs_to_the_sale_too(store, offers):
     assert _waiting_for_the_sale(offers) == []
 
 
+def test_nothing_can_be_agreed_while_the_item_was_at_a_buyer(store, offers):
+    add(store)
+    offers.receive("Q0001", **OFFER)
+    offers.receive("Q0001", **OFFER)
+    offers.receive("Q0001", **OFFER)
+    SaleCorrections(store).record_return(sell(store).sale_id, ReturnFacts("2026-11-25"))
+    refusal = "Q0001 was sold as S000001 then and came back on 2026-11-25; enter the day you agreed"
+    for day in ("2026-11-21", "2026-11-24"):
+        with pytest.raises(InventoryValidationError, match=f"^{refusal}$"):
+            offers.decide("O000001", "accepted", decided_on=day)
+        # The buyer can have lost interest on any day.
+        offers.reopen(offers.decide("O000001", "declined", decided_on=day).offer_id)
+
+    # An agreement from before belongs to the sale that it led to. One from afterwards is new.
+    assert not offers.decide("O000001", "accepted", decided_on="2026-11-20").awaits_sale
+    assert offers.decide("O000002", "accepted", decided_on="2026-11-25").awaits_sale
+
+
 def test_waiting_offers_can_be_listed_for_one_item(store, offers):
     add(store)
     add(store, title="Example Ryzen 7 7700X")

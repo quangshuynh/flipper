@@ -163,6 +163,15 @@ def _offers_in(
     return [_offer(row) for row in rows]
 
 
+def why_over(offer: OfferRecord, item_status: str) -> str:
+    """Say why no sale has to follow an accepted offer any more, or nothing if one does."""
+    if item_status in ("sold", "archived"):
+        return f"{offer.inventory_id} is {'sold already' if item_status == 'sold' else 'archived'}."
+    if offer.sale_came_back:
+        return f"{offer.inventory_id} was sold and came back since then, so this offer is over."
+    return ""
+
+
 def _amount(value: str | Decimal, label: str) -> int:
     cents = required_usd(value, label)
     if cents == 0:
@@ -312,6 +321,7 @@ class Offers:
                 )
             agreed = ""
             if status == "accepted":
+                self._require_item_there(connection, offer, day)
                 _require_no_other_accepted(connection, offer)
                 if offer.counter_cents is not None:
                     agreed = f" at {format_money(offer.counter_cents)}"
@@ -392,6 +402,21 @@ class Offers:
             parameters = (self._store.get(inventory_id).internal_id,)
         with self._store.reading() as connection:
             return _offers_in(connection, where, parameters)
+
+    def _require_item_there(
+        self, connection: sqlite3.Connection, offer: OfferRecord, day: str
+    ) -> None:
+        """Refuse an agreement from the time between a sale and its return.
+
+        It would count for the sale that came back, and so ask for no sale any more.
+        """
+        item = offer.inventory_internal_id
+        gone = self._store.came_back_after(connection, item, day, until=day)
+        if gone:
+            raise InventoryValidationError(
+                f"{offer.inventory_id} was sold as {gone[0]['sale_id']} then and came back on "
+                f"{gone[0]['returned_on']}; enter the day you agreed"
+            )
 
     def _change(
         self,

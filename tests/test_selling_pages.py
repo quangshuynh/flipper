@@ -592,6 +592,16 @@ def test_a_counter_offer_that_was_accepted_fills_in_the_sale(browser, store, ite
     assert store.list_sales() == [] and store.get(item).status == "listed"
 
 
+def test_an_offer_accepted_for_something_sold_asks_for_no_sale(browser, store, item):
+    _offer(store, item)
+    _press(browser, f"/inventory/{item}/sale", **_sale())
+    answer = {"status": "accepted", "decided_on": "2026-06-12"}
+    told = _press(browser, f"/inventory/{item}/offers/O000001/answer", **answer)
+    text = _text(_follow(browser, told))
+    assert f"You agreed on USD 480.00. {item} is sold already." in text
+    assert "Record the sale once you have been paid" not in text
+
+
 def test_the_asking_price_is_never_taken_for_the_sale_price(browser, store, item):
     _list(store, item, price="520", buyer_shipping="7.50")
     page = browser.get(f"/inventory/{item}/selling")

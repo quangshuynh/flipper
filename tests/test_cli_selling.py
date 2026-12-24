@@ -454,6 +454,25 @@ def test_an_offer_is_countered_and_accepted_and_is_still_no_sale(item):
     assert item("offers list --all") == f"{accepted} | first\n"
 
 
+def test_an_offer_accepted_for_something_gone_asks_for_no_sale(item):
+    """The sale is often recorded first, and the offers are tidied up afterwards."""
+    for amount in (225, 230, 235):
+        item(f"offers add Q0001 --marketplace ebay --amount {amount} --date 2026-12-10")
+    sold = "--marketplace ebay --price 230 --buyer-shipping 12 --date 2026-12-12"
+    item(f"sales record Q0001 {sold}")
+    told = item("offers accept O000001 --date 2026-12-12")
+    assert told.splitlines()[1:] == ["Q0001 is sold already."]
+
+    item("sales return S000001 --date 2026-12-14")
+    told = item("offers accept O000002 --date 2026-12-11")
+    assert told.splitlines()[1:] == [
+        "Q0001 was sold and came back since then, so this offer is over."
+    ]
+    item("inventory archive Q0001 --reason kept")
+    told = item("offers accept O000003")
+    assert told.splitlines()[1:] == ["Q0001 is archived."]
+
+
 def test_the_list_of_offers_says_who_has_to_answer(item):
     for amount in (215, 220):
         item(f"offers add Q0001 --marketplace ebay --amount {amount}")
