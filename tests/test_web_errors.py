@@ -131,6 +131,20 @@ def test_an_unreadable_notification_is_refused_as_such(hosted, body):
     assert answer.json() == {"detail": "Request body must be valid JSON"}
 
 
+def test_a_form_that_cannot_be_stored_says_that_the_database_is_write_protected(browser, tmp_path):
+    database = tmp_path / "inventory.db"
+    database.chmod(0o444)
+    assert browser.get("/inventory/Q0001").status_code == 200
+    page = browser.post("/inventory/Q0001/notes", data={"notes": "new"})
+    database.chmod(0o644)
+    assert page.status_code == 503
+    assert (
+        f"Nothing was saved The file with your records is write-protected: {database}. "
+        "Allow changes to it, then go back and send the form again."
+    ) in _main(page)
+    assert InventoryStore(database).get("Q0001").notes == ""
+
+
 def test_a_form_that_is_too_long_says_so(browser):
     page = browser.post("/inventory/Q0001/notes", data={"notes": "a" * 300_000})
     assert page.status_code == 413

@@ -6,6 +6,7 @@ the frame of Flipper's own pages.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
 from fastapi import FastAPI, Request
@@ -18,7 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
 from web import security
-from web.context import render
+from web.context import render, storage
 
 _FOR_PROGRAMS = ("/api/", "/static/")
 _RECORDS = ("/inventory", "/sales", "/deals")
@@ -88,10 +89,21 @@ async def _unreadable_address(request: Request, exc: RequestValidationError) -> 
     return _page(request, 422, _WORDS[422])
 
 
-async def _database_error(request: Request, _exc: Exception) -> Response:
+def _database_words(error: Exception) -> tuple[str, str]:
+    if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_READONLY:
+        return _NO_DATABASE
+    database = os.path.abspath(storage().inventory_database)
+    return (
+        "Nothing was saved",
+        f"The file with your records is write-protected: {database}. Allow changes to it, then go "
+        "back and send the form again.",
+    )
+
+
+async def _database_error(request: Request, exc: Exception) -> Response:
     if not _gets_a_page(request):
         return JSONResponse({"detail": "Database unavailable"}, status_code=503)
-    return _page(request, 503, _NO_DATABASE)
+    return _page(request, 503, _database_words(exc))
 
 
 async def _unexpected_error(request: Request, _exc: Exception) -> Response:
