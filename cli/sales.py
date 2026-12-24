@@ -534,7 +534,7 @@ def _cancel_return(store: InventoryStore, args: argparse.Namespace) -> None:
         print(f"Entered after the return and still counted: {_cost_line(cost)}")
         if cost.source == "manual":
             print(f"  Take it out if it belonged to the return: sales remove-cost {cost.cost_id}")
-    if canceled.removed_from:
-        names = ", ".join(SELLING_COST_NAMES[category] for category in canceled.removed_from)
-        print(f"Changed after the return, so confirm again: {names}")
+    if canceled.changed:
+        names = ", ".join(SELLING_COST_NAMES[category] for category in canceled.changed)
+        print(f"Changed after the return, so check and confirm: {names}")
     _print_result(load_sale_row(store, canceled.sale))

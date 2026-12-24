@@ -803,10 +803,10 @@ def test_a_corrected_cost_of_a_return_still_belongs_to_the_return(store):
     store.change_sale_cost(label.cost_id, amount=Decimal("8.40"))
     store.change_sale_cost("C000001", amount=Decimal("31.30"))
     canceled = corrections.cancel_return(record.return_id)
-    # The return takes its own cost with it, and the corrected fee is still complete.
+    # The return takes its own cost with it. The other one stays, and is looked at again.
     assert [cost.cost_id for cost in store.list_sale_costs(sale.sale_id)] == ["C000001", "C000002"]
-    assert (canceled.still_counted, canceled.to_confirm) == ((), ())
-    assert _receipt(store, sale.sale_id)[0].realized_profit == Decimal("36.23")
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ("fees",))
+    assert _receipt(store, sale.sale_id)[0].economics.recorded_profit == Decimal("36.23")
 
 
 def test_a_cost_that_cannot_be_true_is_not_confirmed(browser, store):
@@ -969,10 +969,15 @@ def test_canceling_a_return_names_the_costs_that_changed_since(browser, store):
         ),
     )
     store.remove_sale_cost("C000001")
+    store.change_sale_cost("C000002", amount=Decimal("9"))
     canceled = _press(browser, "/sales/S000001/returns/R000001/cancel")
     page = _text(_follow(browser, canceled))
-    assert "The sale stands again. Changed since, so confirm again: marketplace fees." in page
+    assert (
+        "The sale stands again. Changed since, so check and confirm: marketplace fees and shipping "
+        "you paid." in page
+    )
     assert "Marketplace fees Not confirmed Unknown" in page
+    assert "Shipping you paid Not confirmed USD -9.00" in page
 
 
 def test_after_a_return_no_limit_is_claimed_while_fees_can_come_back(browser, store):

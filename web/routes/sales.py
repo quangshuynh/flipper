@@ -517,7 +517,7 @@ def _named(cost: SaleCostRecord) -> str:
 
 def _stands_again(canceled: CancelledReturn) -> str:
     """Say what the sale looks like now. A return takes back only what it had entered itself."""
-    if not canceled.still_counted and not canceled.to_confirm:
+    if not canceled.still_counted and not canceled.changed:
         return "The sale stands again as it was."
     text = "The sale stands again."
     if canceled.still_counted:
@@ -526,9 +526,9 @@ def _stands_again(canceled: CancelledReturn) -> str:
             f" Entered after the return and still counted: {costs}. "
             "Remove what belonged to the return."
         )
-    if canceled.removed_from:
-        names = listed([SELLING_COST_NAMES[category] for category in canceled.removed_from])
-        text += f" Changed since, so confirm again: {names}."
+    if canceled.changed:
+        names = listed([SELLING_COST_NAMES[category] for category in canceled.changed])
+        text += f" Changed since, so check and confirm: {names}."
     return text
 
 
@@ -546,7 +546,7 @@ async def cancel_return(request: Request, sale_id: str, return_id: str):
     except _CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
     message = f"{return_id} canceled. {_stands_again(canceled)}"
-    if canceled.still_counted or canceled.to_confirm:
+    if canceled.still_counted or canceled.changed:
         return redirect(f"{page}#accounting", message=message, edit_accounting="true")
     return redirect(page, message=message)
 

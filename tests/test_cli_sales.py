@@ -463,7 +463,7 @@ def test_a_canceled_return_names_the_costs_that_are_open_again(item):
     item("sales remove-cost C000001")
     assert item("sales cancel-return R000001") == (
         f"Canceled R000001. The sale stands again: S000001 | Q0001 | eBay | USD 200.00 | {TODAY}\n"
-        "Changed after the return, so confirm again: marketplace fees\n"
+        "Changed after the return, so check and confirm: marketplace fees\n"
         "Provisional profit: at most USD 41.00\n"
         "Still unknown: marketplace fees (sales costs S000001)\n"
     )

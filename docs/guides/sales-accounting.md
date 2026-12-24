@@ -117,8 +117,8 @@ them up: **Over both sales you lost** is what the item really cost you. While it
 page names what the returned sale lost you on its own.
 
 If it did not come back after all, **Cancel return** takes back what the return had entered. An
-amount that you entered afterwards stays, because it can belong to the sale. The page names it, and
-that kind of cost has to be confirmed again.
+amount that you entered or corrected afterwards stays, because it can belong to the sale. The page
+names it, and that kind of cost has to be confirmed again.
 
 **The sale never happened.** **Void this sale** takes it out of every total and puts the item back
 in stock. It stays readable under the list of sales, and **Restore this sale** brings it back.

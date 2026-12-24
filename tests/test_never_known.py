@@ -157,6 +157,23 @@ def test_a_cost_that_was_entered_is_asked_for_when_it_opens_again(store):
     assert _row(store).to_enter == ("shipping you paid",)
 
 
+def test_a_canceled_return_leaves_given_up_what_had_been_given_up(store):
+    CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(10000))
+    _sell(store, SellingCosts())
+    given_up = stop_asking_about_sale(store, "S000001")
+    corrections = SaleCorrections(store)
+    corrections.record_return("S000001", ReturnFacts("2026-11-25"))
+    assert _row(store).given_up == ()
+    corrections.cancel_return("R000001")
+    assert _row(store).given_up == given_up
+
+    # An amount that turned up in the meantime was found after all, so it is asked for.
+    corrections.record_return("S000001", ReturnFacts("2026-11-25"))
+    store.add_sale_cost("S000001", category="shipping_cost", amount=Decimal("9"))
+    corrections.cancel_return("R000002")
+    assert _row(store).to_enter == ("shipping you paid",)
+
+
 def test_a_return_brings_new_costs_and_so_new_questions(store):
     _sell(store, SellingCosts(1500, nothing_else=True))
     stop_asking_about_sale(store, "S000001")

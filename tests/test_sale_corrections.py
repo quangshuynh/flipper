@@ -688,7 +688,7 @@ def test_what_was_entered_after_a_return_is_not_taken_back_unnoticed(store):
     canceled = corrections.cancel_return("R000001")
 
     assert [cost.cost_id for cost in canceled.still_counted] == ["C000003"]
-    assert canceled.to_confirm == ("refunds",)
+    assert (canceled.to_confirm, canceled.changed) == (("refunds",), ())
     row = load_sale_row(store, canceled.sale)
     assert (row.profit_state, row.unknown_costs) == (ProfitState.PROVISIONAL, ("refunds",))
     # Taking the refund out and saying that there was none gives the sale back as it was.
@@ -710,6 +710,52 @@ def test_a_cost_that_was_removed_after_a_return_does_not_become_a_known_zero(sto
     assert (row.profit_state, row.unknown_costs) == (ProfitState.PROVISIONAL, ("marketplace fees",))
 
 
+def test_a_cost_that_was_changed_after_a_return_has_to_be_confirmed_again(store):
+    """The label for the way back may have been added to the one that was there."""
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, True))
+    corrections = SaleCorrections(store)
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, 0))
+    store.change_sale_cost("C000002", amount=Decimal("30.95"))
+    # Another note changes nothing about the money.
+    store.change_sale_cost("C000001", amount=Decimal("59.760"), note="Final value fee")
+
+    canceled = corrections.cancel_return("R000001")
+
+    assert (canceled.still_counted, canceled.to_confirm) == ((), ("shipping",))
+    assert canceled.changed == ("shipping",)
+    row = load_sale_row(store, canceled.sale)
+    assert (row.profit_state, row.unknown_costs) == (
+        ProfitState.PROVISIONAL,
+        ("shipping you paid",),
+    )
+
+
+def test_a_changed_cost_is_named_even_if_it_was_never_confirmed(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED)
+    store.add_sale_cost(sale.sale_id, category="marketplace_fee", amount=Decimal("59.76"))
+    corrections = SaleCorrections(store)
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, 0))
+    store.change_sale_cost("C000001", amount=Decimal("0.40"))
+
+    canceled = corrections.cancel_return("R000001")
+
+    assert (canceled.to_confirm, canceled.changed) == ((), ("fees",))
+
+
+def test_a_confirmation_that_was_taken_back_after_a_return_stays_open(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, True))
+    corrections = SaleCorrections(store)
+    # The return itself opens the shipping again, because the way back is not known.
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, 0, None))
+    assert confirmed(store, sale) == {"fees", "refunds", "adjustments"}
+    store.set_reconciliation_confirmation(sale.sale_id, "fees", confirmed=False)
+
+    canceled = corrections.cancel_return("R000001")
+
+    assert (canceled.to_confirm, canceled.changed) == (("fees",), ("fees",))
+    assert confirmed(store, sale) == {"shipping", "refunds", "adjustments"}
+
+
 def test_a_cost_replaced_after_a_return_has_to_be_confirmed_again(store):
     """The same amount under another number is something the owner entered later."""
     sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(5976, 1485, True))
@@ -722,7 +768,7 @@ def test_a_cost_replaced_after_a_return_has_to_be_confirmed_again(store):
     canceled = corrections.cancel_return("R000001")
 
     assert [cost.cost_id for cost in canceled.still_counted] == ["C000004"]
-    assert canceled.to_confirm == ("shipping",)
+    assert (canceled.to_confirm, canceled.changed) == (("shipping",), ("shipping",))
 
 
 def test_removing_an_amount_of_the_return_itself_changes_nothing_else(store):
