@@ -193,10 +193,10 @@ def stock_value(
     compared = {key: value for key, value in valued.items() if costs[key].recorded is not None}
     compared_value = sum(compared.values(), Decimal(0)) if compared else None
     compared_cost = sum((costs[key].recorded for key in compared), Decimal(0)) if compared else None
-    ages = {
-        item.internal_id: (today - date.fromisoformat(item.acquired_at)).days
+    ages = {  # an item can be from tomorrow, by a calendar that is ahead of UTC
+        item.internal_id: max(0, (today - date.fromisoformat(item.acquired_at)).days)
         for item in items
-        if item.acquired_at is not None and item.acquired_at <= today.isoformat()
+        if item.acquired_at is not None
     }
     unlisted = [
         ages[item.internal_id]

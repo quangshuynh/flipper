@@ -121,6 +121,15 @@ def test_waiting_times_leave_out_and_count_what_has_no_date(store):
     assert stock.without_date == 1
 
 
+def test_an_item_bought_today_has_waited_for_no_days(store):
+    store.set_clock("2026-12-22T20:00:00Z")
+    add(store, "A", "10", acquired="2026-12-22")
+    add(store, "B", "10", acquired="2026-12-23")  # by a calendar that is ahead of UTC
+    stock = load_portfolio(store, {}, today=TODAY).stock
+    assert (stock.average_days_held, stock.average_days_unlisted) == (0, 0)
+    assert stock.without_date == 0
+
+
 def test_months_keep_final_and_unfinished_results_apart(store):
     first, second, third = (add(store, name, "100.00") for name in ("A", "B", "C"))
     sell(store, first, "2026-10-20", 15000)
