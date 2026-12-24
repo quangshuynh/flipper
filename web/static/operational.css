@@ -167,7 +167,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .panel.form{max-width:980px}
 .form h2{margin:0}
 .form fieldset,.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
-.stack>.panel{margin:0;max-width:none}
+.stack>.panel{margin:0;max-width:none}.stack>.caution{margin:0}
 .detail-grid.is-uneven{align-items:start}
 .field{display:grid;align-content:start;gap:.3rem;min-width:0}
 .field>label{color:var(--ink-2);font-size:.85rem;font-weight:750}
@@ -278,7 +278,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .choices a{min-height:0;padding:.35rem .9rem;border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);font-size:.9rem;white-space:nowrap}
 .choices a::before{display:none}
 .choices a[aria-current=true]{background:var(--ink);color:var(--on-ink)}
-.copy-line{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;min-height:2.2rem}
+.copy-line{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;min-height:2.2rem}.copy-line button{flex:none}
 .field-hint.is-over{color:var(--loss-ink);font-weight:750}
 .form textarea{field-sizing:content}
 .form textarea[name=title]{min-height:0;resize:none}
@@ -346,7 +346,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .timeline li:last-child{padding-bottom:0}.timeline li:last-child::after{display:none}
 .timeline p{margin:0;overflow-wrap:anywhere}
 .timeline time{color:var(--muted);font-size:.82rem}
-.timeline li>div{min-width:0}
+.timeline li>div{min-width:0}.timeline li>form{flex:none}
 .timeline .is-undone>div>p{color:var(--muted)}
 .timeline.is-short{margin:0}
 .changes{display:grid;gap:.15rem;margin:.35rem 0}

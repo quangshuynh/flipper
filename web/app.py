@@ -533,9 +533,9 @@ def deal_compare(request: Request):
     if len(request.url.query) > 5_000:
         return page(400, error="These are more changes than one address can hold.")
     if len(set(keys)) != len(keys):
-        return page(400, error="Choose each of them only once.")
+        return page(400, error="Choose each deal only once.")
     if not 2 <= len(keys) <= 4:
-        return page(400, error="Choose two to four of them to compare.")
+        return page(400, error="Choose two to four deals to compare.")
     candidates, columns, problems = [], [], []
     for index, key in enumerate(keys):
         number = key.partition(":")[2]

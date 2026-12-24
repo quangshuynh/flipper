@@ -20,7 +20,7 @@
 <div><dt>Condition</dt><dd>{% if details.condition %}{{ conditions[details.condition] }}{% else %}{{ v.unknown('Not recorded') }}{% endif %}{% if details.cosmetic_grade %}<small>Looks: {{ grades[details.cosmetic_grade]|lower }}</small>{% endif %}</dd></div>
 {% if details.included %}<div><dt>Included</dt><dd>{{ details.included|join(', ') }}</dd></div>{% endif %}
 {% if details.missing %}<div><dt>Missing</dt><dd>{{ details.missing|join(', ') }}</dd></div>{% endif %}
-{% if warranty and warranty[0] != 'unknown' %}<div><dt>Warranty</dt><dd>{{ warranty[1] }}</dd></div>{% endif %}
+{% if warranty and warranty[0] != 'unknown' %}<div><dt>Warranty</dt><dd>{{ warranty[1]|unbroken }}</dd></div>{% endif %}
 </dl>
 {% if details.condition_notes %}<p class="preserve note-content">{{ details.condition_notes }}</p>{% endif %}
 {% else %}<p class="muted">Nothing is recorded about the product yet. The category decides what Flipper asks: a graphics card has memory and power connectors, a drive has health and hours.</p>{% endif %}

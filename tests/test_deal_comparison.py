@@ -297,9 +297,9 @@ def test_each_keeps_its_own_assumptions_when_one_before_it_is_missing(browser, s
 @pytest.mark.parametrize(
     ("numbers", "message"),
     [
-        (["P0001"], "Choose two to four of them to compare."),
-        (["P0001", "P0001"], "Choose each of them only once."),
-        ([f"P000{number}" for number in range(1, 6)], "Choose two to four of them to compare."),
+        (["P0001"], "Choose two to four deals to compare."),
+        (["P0001", "P0001"], "Choose each deal only once."),
+        ([f"P000{number}" for number in range(1, 6)], "Choose two to four deals to compare."),
     ],
 )
 def test_a_choice_that_cannot_be_compared_is_refused(browser, store, numbers, message):

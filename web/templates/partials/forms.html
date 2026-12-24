@@ -27,7 +27,7 @@
 {# ``first`` is the id of another text to read out before the hint. #}
 {% macro describe(scope, name, hint='', first='') %}{% set texts = [first, scope ~ '-' ~ name ~ '-hint' if hint else '', _id(scope, name) ~ '-newer' if _has_newer(scope, name) else '']|select|list %}{% if texts %} aria-describedby="{{ texts|join(' ') }}"{% endif %}{% endmacro %}
 
-{% macro _hint(scope, name, hint) %}{% if hint %}<p class="field-hint" id="{{ scope }}-{{ name }}-hint">{{ hint }}</p>{% endif %}{% endmacro %}
+{% macro _hint(scope, name, hint) %}{% if hint %}<p class="field-hint" id="{{ scope }}-{{ name }}-hint">{{ hint|unbroken }}</p>{% endif %}{% endmacro %}
 
 {# ``start_after`` puts the cursor into a field when the page opens. It is the id of the text above
    the form, which somebody who hears the page would otherwise miss. #}

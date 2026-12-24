@@ -17,15 +17,15 @@
 </figure>{% endmacro %}
 
 {% macro estimate_text(estimate, confidence) %}
-{% if estimate.value_cents is not none %}<div class="estimate"><p class="estimate-value"><strong>{{ estimate.value_cents|cents(price_currency) }}</strong>{% if estimate.range_low_cents != estimate.range_high_cents %} <span>between {{ estimate.range_low_cents|cents(price_currency) }} and {{ estimate.range_high_cents|cents(price_currency) }}</span>{% endif %}</p>
-<div><p class="estimate-confidence">{{ confidence }}</p><ul>{% for reason in estimate.reasons %}<li>{{ reason }}</li>{% endfor %}</ul></div></div>
-{% if estimate.limitations %}<details><summary>What this estimate leaves open</summary><ul>{% for text in estimate.limitations %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}
-{% else %}<p><strong>{{ confidence }}.</strong> {{ estimate.reasons|join(' ') }}</p>{% for text in estimate.limitations %}<p class="muted">{{ text }}</p>{% endfor %}{% endif %}
+{% if estimate.value_cents is not none %}<div class="estimate"><p class="estimate-value"><strong>{{ estimate.value_cents|cents(price_currency) }}</strong>{% if estimate.range_low_cents != estimate.range_high_cents %} <span>{% filter unbroken %}between {{ estimate.range_low_cents|cents(price_currency) }} and {{ estimate.range_high_cents|cents(price_currency) }}{% endfilter %}</span>{% endif %}</p>
+<div><p class="estimate-confidence">{{ confidence }}</p><ul>{% for reason in estimate.reasons %}<li>{{ reason|unbroken }}</li>{% endfor %}</ul></div></div>
+{% if estimate.limitations %}<details><summary>What this estimate leaves open</summary><ul>{% for text in estimate.limitations %}<li>{{ text|unbroken }}</li>{% endfor %}</ul></details>{% endif %}
+{% else %}<p><strong>{{ confidence }}.</strong> {{ estimate.reasons|join(' ')|unbroken }}</p>{% for text in estimate.limitations %}<p class="muted">{{ text|unbroken }}</p>{% endfor %}{% endif %}
 {% endmacro %}
 
-{% macro _rows(found, page, change, out=false) %}<ul class="ledger prices{% if out %} is-void{% endif %}">{% for row in found %}<li id="{{ row.record.comparable_id }}"><div><strong>{{ row.amount }}</strong> <span>{{ row.when }}{% if row.record.marketplace %} on {{ row.record.marketplace }}{% endif %}</span>
+{% macro _rows(found, page, change, out=false) %}<ul class="ledger prices{% if out %} is-void{% endif %}">{% for row in found %}<li id="{{ row.record.comparable_id }}"><div><strong>{{ row.amount }}</strong> <span>{{ row.when|unbroken }}{% if row.record.marketplace %} on {{ row.record.marketplace }}{% endif %}</span>
 <small>{{ row.condition }}.{% if row.record.title %} {{ row.record.title|sentence }}{% endif %}{% if row.record.url %} <a href="{{ row.record.url }}" target="_blank" rel="noopener noreferrer nofollow">Open the listing</a>{% endif %}</small>
-<small>{{ row.origin }}.{% if row.record.notes %} {{ row.record.notes }}{% endif %}</small></div>
+<small>{{ row.origin|unbroken }}.{% if row.record.notes %} {{ row.record.notes }}{% endif %}</small></div>
 {% if change %}<div class="card-actions"><a class="button secondary small" href="{{ page }}/comparables/{{ row.record.comparable_id }}" aria-label="Edit {{ row.amount }}, {{ row.when }}">Edit</a><form method="post" action="{{ page }}/comparables/{{ row.record.comparable_id }}/{{ 'count-again' if out else 'leave-out' }}"><button class="button secondary small" type="submit" aria-label="{{ 'Count' if out else 'Leave out' }} {{ row.amount }}, {{ row.when }}">{{ 'Count again' if out else 'Leave out' }}</button></form></div>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
 
 {% macro price_list(sold, asking, left_out, page, change=true) %}
