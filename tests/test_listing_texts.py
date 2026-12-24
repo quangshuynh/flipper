@@ -1,6 +1,7 @@
 """The text for selling an item: what is saved, and what a buyer may know."""
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -11,7 +12,12 @@ from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
 from marketplace.assistant import compose
-from marketplace.listing_texts import ListingTexts, listing_facts, warranty_for_buyers
+from marketplace.listing_texts import (
+    EarlierCondition,
+    ListingTexts,
+    listing_facts,
+    warranty_for_buyers,
+)
 from marketplace.listings import MarketplaceListings
 from marketplace.platforms import UnknownPlatformError, platform
 from marketplace.pricing import ItemPricing, parse_pricing
@@ -47,14 +53,24 @@ def texts(store):
     return ListingTexts(store)
 
 
-def _old_draft(store, *, title="", description="", defects="", asking=None, saved="2026-09-05"):
+def _old_draft(
+    store,
+    *,
+    title="",
+    description="",
+    condition=None,
+    defects="",
+    asking=None,
+    saved="2026-09-05",
+):
     """A draft from the page that wrote one text for eBay before there was one per marketplace."""
     with sqlite3.connect(store.path) as connection:
         connection.execute(
             """INSERT INTO listing_drafts (
-                inventory_internal_id, title, description, defects, asking_price_cents, updated_at
-            ) VALUES (1, ?, ?, ?, ?, ?)""",
-            (title, description, defects, asking, f"{saved}T10:00:00Z"),
+                inventory_internal_id, title, description, condition, defects, asking_price_cents,
+                updated_at
+            ) VALUES (1, ?, ?, ?, ?, ?, ?)""",
+            (title, description, condition, defects, asking, f"{saved}T10:00:00Z"),
         )
     connection.close()
 
@@ -114,6 +130,39 @@ def test_text_from_before_belongs_to_ebay_until_it_is_replaced(store, texts):
 def test_draft_without_a_text_is_not_a_saved_text(store, texts):
     _old_draft(store, defects="Scuff", asking=75_000)
     assert texts.by_platform("Q0001") == {}
+
+
+@pytest.mark.parametrize(
+    ("drafted", "label", "same"),
+    [
+        ("new", "New", "new"),
+        ("open_box", "Open box", "open_box"),
+        ("used", "Used", None),  # it did not say whether the item had been tested
+        ("for_parts", "For parts or not working", "for_parts"),
+    ],
+)
+def test_condition_from_before_is_offered_while_the_item_has_none(
+    store, texts, drafted, label, same
+):
+    _old_draft(store, condition=drafted)
+    assert texts.earlier_condition("Q0001") is None  # it has one of its own
+
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", replace(details.get("Q0001"), condition=None))
+
+    assert texts.earlier_condition("Q0001") == EarlierCondition(label, same)
+    # It is only an offer. Nothing about the item follows from it.
+    assert details.get("Q0001").condition is None
+    assert _facts(store).condition is None
+
+
+def test_draft_that_says_nothing_about_the_condition_offers_none(store, texts):
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", replace(details.get("Q0001"), condition=None))
+    assert texts.earlier_condition("Q0001") is None
+
+    texts.save_flaws("Q0001", "Scuff")
+    assert texts.earlier_condition("Q0001") is None
 
 
 def test_removing_a_text_leaves_the_other_marketplaces_alone(texts):

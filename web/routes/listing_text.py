@@ -151,6 +151,7 @@ def _show(
         tests=[check for check in found if check.field == "test"],
         photos=_photos(store, record),
         photo_ideas=photo_checklist(facts, chosen),
+        earlier_condition=ListingTexts(store).earlier_condition(record.inventory_id),
         **context,
     )
 

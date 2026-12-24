@@ -19,6 +19,7 @@
 </fieldset>
 
 <fieldset><legend>Condition</legend>
+{% if earlier_condition %}<p>Your listing draft from an earlier version says <strong>{{ earlier_condition.label }}</strong>. {% if not earlier_condition.condition %}Choose whether you have tested it.{% elif values.get('condition') == earlier_condition.condition %}It is filled in here. Nothing changes until you save.{% else %}Choose it here if it is still right.{% endif %}</p>{% endif %}
 <div class="field-row">{{ f.choice('details', 'condition', 'Condition', conditions.items(), values.get('condition', ''), 'Not recorded') }}{{ f.choice('details', 'cosmetic_grade', 'How it looks', grades.items(), values.get('cosmetic_grade', ''), 'Not recorded') }}</div>
 {{ f.area('details', 'condition_notes', 'What a buyer should know', values.get('condition_notes', ''), 'What you tested and how, how it was used, anything unusual. This goes into the listing text, where flaws have a list of their own.', maxlength=2000) }}
 {% if spec.checks %}<details><summary>What to check on this kind of item</summary><ul class="checklist">{% for entry in spec.checks %}<li>{{ entry }}</li>{% endfor %}</ul></details>{% endif %}

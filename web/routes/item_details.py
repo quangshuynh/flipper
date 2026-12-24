@@ -19,6 +19,7 @@ from inventory.details import (
     parse_details,
 )
 from inventory.store import InventoryRecord, InventoryStore
+from marketplace.listing_texts import ListingTexts
 from web.context import (
     open_store,
     post_fields,
@@ -49,14 +50,21 @@ def _render(
     *,
     sent: dict[str, str] | None = None,
     asked: str = "",
+    offered: str = "",
     **context,
 ):
-    """Render the form. ``sent`` came back, and ``asked`` is another category to preview."""
+    """Render the form. ``sent`` came back.
+
+    ``asked`` is another category to preview, and ``offered`` a condition for an item that has none.
+    """
     details = ItemDetailsRepository(store).get(record.inventory_id) or ItemDetails()
     form = _form(details, sent)
-    values = form.values
+    shown = details
     if asked and asked != details.category:
-        values = form_fields(replace(details, category=_spec(asked).key))
+        shown = replace(shown, category=_spec(asked).key)
+    if details.condition is None and offered in CONDITIONS:
+        shown = replace(shown, condition=offered)
+    values = form.values if shown is details else form_fields(shown)
     return item_page(
         request,
         record,
@@ -71,15 +79,21 @@ def _render(
         grades=COSMETIC_GRADES,
         warranties=WARRANTY_STATUSES,
         serials=ItemDetailsRepository(store).serials(record.inventory_id),
+        earlier_condition=ListingTexts(store).earlier_condition(record.inventory_id),
         **context,
     )
 
 
 @router.get("/inventory/{inventory_id}/details", response_class=HTMLResponse)
-def details_form(request: Request, inventory_id: str, category: str = ""):
-    """Show the form. ``category`` previews another category's questions without saving it."""
+def details_form(request: Request, inventory_id: str, category: str = "", condition: str = ""):
+    """Show the form, and save nothing.
+
+    ``category`` previews another category's questions, and ``condition`` fills in a condition that
+    the item does not have yet.
+    """
     store = open_store()
-    return _render(request, store, find_item(store, inventory_id), asked=category)
+    record = find_item(store, inventory_id)
+    return _render(request, store, record, asked=category, offered=condition)
 
 
 @router.post("/inventory/{inventory_id}/details")

@@ -16,11 +16,13 @@ from marketplace.listings import MarketplaceListings
 from marketplace.platforms import PLATFORMS
 from marketplace.pricing import ItemPricing, parse_pricing
 from tests.test_item_pages import _add, _follow, _text
+from tests.test_listing_texts import _old_draft
 from tests.web_client import local_client
 from web import security
 from web.app import app
 
 LISTING = "/inventory/Q0001/listing"
+DETAILS = "/inventory/Q0001/details"
 GPU = {
     "category": "gpu",
     "brand": "NVIDIA",
@@ -156,6 +158,53 @@ def test_missing_facts_are_named_with_the_place_to_enter_them(browser, store):
     assert "price" in required and "condition" in required
     assert f'href="{LISTING.removesuffix("/listing")}/pricing">Open pricing</a>' in page.text
     assert '/details#details-condition">Open details</a>' in page.text
+
+
+def test_condition_of_an_old_draft_is_taken_over_only_by_its_owner(browser, store):
+    _add(store, "RTX 4080")
+    _old_draft(store, condition="for_parts")
+
+    page = browser.get(LISTING)
+    named = "Your draft from an earlier version says For parts or not working ."
+    assert named in _checks(page)
+    assert "Condition Not decided" in _text(page)
+    form = browser.get(DETAILS)
+    assert "says For parts or not working . Choose it here if it is still right." in _text(form)
+    assert '<option value="for_parts" selected>' not in form.text
+
+    # Saving the form for another reason does not adopt it by the way.
+    browser.post(DETAILS, data={"category": "gpu", "brand": "NVIDIA", "condition": ""})
+    assert ItemDetailsRepository(store).get("Q0001").condition is None
+    assert named in _checks(browser.get(LISTING))
+
+    link = re.search(r'<a href="([^"]+)">Take it over</a>', page.text)[1]
+    assert link == f"{DETAILS}?condition=for_parts#details-condition"
+    form = browser.get(link.partition("#")[0])
+    assert '<option value="for_parts" selected>' in form.text
+    assert "It is filled in here. Nothing changes until you save." in _text(form)
+    assert ItemDetailsRepository(store).get("Q0001").condition is None
+
+    browser.post(DETAILS, data={"category": "gpu", "brand": "NVIDIA", "condition": "for_parts"})
+    for path in (LISTING, DETAILS):
+        assert "earlier version" not in _text(browser.get(path))
+    assert "Condition For parts or not working" in _text(browser.get(LISTING))
+
+
+def test_used_in_an_old_draft_leaves_open_whether_it_was_tested(browser, store):
+    _add(store, "RTX 4080")
+    _old_draft(store, condition="used")
+
+    page = browser.get(LISTING)
+    assert "says Used . Choose whether you have tested it" in _checks(page)
+    assert "Take it over" not in page.text
+    form = browser.get(DETAILS)
+    assert "says Used . Choose whether you have tested it." in _text(form)
+
+
+def test_address_of_the_details_form_cannot_replace_a_recorded_condition(browser, store, card):
+    for query in ("condition=for_parts", "condition=nonsense"):
+        page = browser.get(f"{DETAILS}?{query}")
+        assert '<option value="used_tested" selected>' in page.text
 
 
 def test_missing_flaws_are_entered_on_the_same_page(browser, card):

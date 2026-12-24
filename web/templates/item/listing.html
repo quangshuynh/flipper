@@ -37,6 +37,7 @@
 {% if draft.condition_help %}<p>{{ draft.condition_help }}</p>{% endif %}</section>{% endif %}
 {% if in_stock %}<section class="panel" aria-labelledby="checks-heading"><h2 id="checks-heading">Before you post</h2>
 {% if required %}{{ check_list(required) }}{% else %}<p>Nothing is missing.</p>{% endif %}
+{% if earlier_condition %}<p>Your draft from an earlier version says <strong>{{ earlier_condition.label }}</strong>. {% if earlier_condition.condition %}<a href="{{ page }}/details?condition={{ earlier_condition.condition }}#details-condition">Take it over</a>{% else %}<a href="{{ page }}/details#details-condition">Choose whether you have tested it</a>{% endif %}</p>{% endif %}
 {% if advice %}<h3>Worth a look</h3>{{ check_list(advice) }}{% endif %}
 {% if tests %}<details><summary>What to test on it</summary>{{ check_list(tests) }}</details>{% endif %}</section>{% endif %}
 <section class="panel"><details><summary>{{ 'About this text' if platform.key == 'plain' else 'About ' ~ platform.label }}</summary><ul class="checklist">{% for tip in platform.tips %}<li>{{ tip }}</li>{% endfor %}<li>Limits: {{ platform.limit_source }}.</li></ul>

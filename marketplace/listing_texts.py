@@ -38,6 +38,22 @@ _DRAFT_PLATFORM = "ebay"
 
 
 @dataclass(frozen=True)
+class EarlierCondition:
+    """The condition in that one draft, and the answer in the item's details that says the same."""
+
+    label: str
+    condition: str | None  # None when the owner has to decide between two answers
+
+
+_DRAFT_CONDITIONS = {
+    "new": EarlierCondition("New", "new"),
+    "open_box": EarlierCondition("Open box", "open_box"),
+    "used": EarlierCondition("Used", None),  # nobody was asked whether it had been tested
+    "for_parts": EarlierCondition("For parts or not working", "for_parts"),
+}
+
+
+@dataclass(frozen=True)
 class SavedText:
     """The owner's own version of a listing text for one marketplace."""
 
@@ -115,6 +131,19 @@ class ListingTexts:
                     (item["internal_id"],),
                 )
 
+    def earlier_condition(self, inventory_id: str) -> EarlierCondition | None:
+        """What the draft of an earlier version says, as long as the item has no condition itself.
+
+        It is only offered. Whether it is still right is for the owner to say.
+        """
+        item = self._store.get(inventory_id)
+        details = ItemDetailsRepository(self._store).get(item.inventory_id)
+        if details is not None and details.condition is not None:
+            return None
+        with self._store.reading() as connection:
+            draft = _draft(connection, item.internal_id)
+        return _DRAFT_CONDITIONS.get(draft["condition"]) if draft is not None else None
+
     def flaws(self, inventory_id: str) -> str:
         """What the owner recorded as wrong with an item. Empty when nothing was recorded."""
         item = self._store.get(inventory_id)
@@ -148,7 +177,7 @@ class ListingTexts:
 
 def _draft(connection: sqlite3.Connection, internal_id: int) -> sqlite3.Row | None:
     return connection.execute(
-        "SELECT title, description, defects, updated_at FROM listing_drafts "
+        "SELECT title, description, condition, defects, updated_at FROM listing_drafts "
         "WHERE inventory_internal_id = ?",
         (internal_id,),
     ).fetchone()
