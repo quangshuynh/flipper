@@ -29,6 +29,10 @@ ASSUMPTIONS = {
 }
 
 
+# 20 miles at 20 miles per gallon and 2.00 a gallon.
+_FUEL = {"one_way_miles": "10", "vehicle_mpg": "20", "gas_price": "2"}
+
+
 def _analyze(**values):
     manual = create_manual_opportunity(OPPORTUNITY)
     return analyze_deal(manual.opportunity, manual.inbound_shipping, ASSUMPTIONS | values)
@@ -39,12 +43,21 @@ def _analyze(**values):
     [
         ({"travel_cost": "10", "round_trip_minutes": "45"}, AmountStatus.ESTIMATED, "10"),
         ({"travel_cost": "10"}, AmountStatus.ESTIMATED, "10"),
-        ({"additional_travel_cost": "4"}, AmountStatus.ESTIMATED, "4"),
+        (_FUEL | {"additional_travel_cost": "2"}, AmountStatus.ESTIMATED, "4"),
         ({"round_trip_minutes": "45"}, AmountStatus.UNKNOWN, None),
-        ({"one_way_miles": "10"}, AmountStatus.UNKNOWN, None),
+        (_FUEL, AmountStatus.UNKNOWN, None),
+        ({"additional_travel_cost": "4"}, AmountStatus.UNKNOWN, None),
         ({}, AmountStatus.UNKNOWN, None),
     ],
-    ids=["amount and minutes", "amount", "parts", "only minutes", "incomplete parts", "nothing"],
+    ids=[
+        "amount and minutes",
+        "amount",
+        "parts",
+        "only minutes",
+        "no tolls",
+        "only tolls",
+        "nothing",
+    ],
 )
 def test_a_saved_copy_names_the_trip_cost_that_the_result_was_worked_out_with(trip, status, amount):
     evaluation, _ = _analyze(**trip)

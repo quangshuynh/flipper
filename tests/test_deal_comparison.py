@@ -140,6 +140,11 @@ def test_the_time_until_it_sells_and_the_trip_are_shown_once_somebody_knows_them
     assert _row(page, "The trip") == ["USD 6.00", "USD 6.00 24 miles, 50 minutes"]
     assert _row(page, "Profit")[1] == "USD 34.00"
 
+    blank = _compare(browser, "P0001", "P0002", d1_additional_travel_cost="", d1_one_way_miles="9")
+    assert _row(blank, "The trip")[1] == (
+        "Unknown 18 miles. It still needs the vehicle MPG, gas price, tolls and parking."
+    )
+
 
 def test_the_prices_that_were_found_stand_beside_each_other(browser, store):
     page = _planned(browser)

@@ -161,6 +161,7 @@ def test_tax_on_something_free_is_not_lost(store):
 
 def test_a_trip_can_be_worked_out_from_its_parts(store):
     trip = {"one_way_miles": "10", "vehicle_mpg": "30", "gas_price": "3.499"}
+    trip["additional_travel_cost"] = "0"
     # 20 miles take two thirds of a gallon, which is 2.3326… and counts as 2.34.
     plan = _saved(store, travel_cost="0.00", **trip)
     assert plan.trip_cents == 2_34
@@ -284,8 +285,21 @@ def test_there_is_no_deal_score_while_the_shipping_is_unknown(store):
 
 
 def test_part_of_a_trip_is_unknown_and_not_free(store):
-    plan = _saved(store, travel_cost="", one_way_miles="10")
-    assert plan.missing == ("cost of the trip",)
+    """A blank among the parts of a trip would otherwise count as zero in the price to pay."""
+    fuel = {"one_way_miles": "60", "vehicle_mpg": "25", "gas_price": "3.50"}
+    for parts, needed in (
+        ({"one_way_miles": "10"}, ("vehicle MPG", "gas price", "tolls and parking")),
+        (fuel, ("tolls and parking",)),
+        ({"additional_travel_cost": "5"}, ("one-way distance", "vehicle MPG", "gas price")),
+    ):
+        plan = _saved(store, travel_cost="0", target_profit="50", **parts)
+        assert plan.missing == ("cost of the trip",)
+        assert plan.limit == PurchaseLimit(None, ("cost of the trip",))
+        assert plan.at_asking.cost_cents is None
+        assert plan.trip.missing_inputs == needed
+
+    plan = _saved(store, travel_cost="0", target_profit="50", **fuel, additional_travel_cost="0")
+    assert (plan.missing, plan.trip_cents) == ((), 16_80)
 
 
 def test_a_new_plan_starts_with_visible_zeros_and_names_the_rest(store):

@@ -340,4 +340,8 @@ def _trip(cost: CostComponent, trip: TripEstimate | None) -> Fact:
         note.append(f"{trip.assumptions.round_trip_minutes} minutes")
     if cost.money is not None and not cost.money.amount and not note:
         return NONE
-    return replace(_amount(cost.money), note=", ".join(note))
+    text = ", ".join(note)
+    if trip is not None and trip.missing_inputs:
+        needs = f"It still needs the {', '.join(trip.missing_inputs)}."
+        text = f"{text}. {needs}" if text else needs
+    return replace(_amount(cost.money), note=text)

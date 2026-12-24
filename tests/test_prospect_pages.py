@@ -284,6 +284,12 @@ def test_a_trip_is_worked_out_from_distance_and_fuel(browser, store):
     assert "Cost of the trip USD 5.00 It would cost you USD 25.25" in text
     assert "Profit USD 46.75" in text
 
+    # Blank tolls are not free ones, so there is no result until somebody says what they are.
+    blank = form | {"additional_travel_cost": "", "target_profit": "10"}
+    text = _text(_follow(browser, _press(browser, f"{page}/plan", **blank)))
+    assert "No limit yet It still needs the cost of the trip. You can enter that below" in text
+    assert "about 1.0 gallons for USD 4.00. Flipper still needs the tolls and parking." in text
+
     zero = _press(browser, f"{page}/plan", **(form | {"vehicle_mpg": "0"}))
     assert zero.status_code == 400
     assert "vehicle MPG must be greater than 0" in zero.text.replace("Vehicle", "vehicle")

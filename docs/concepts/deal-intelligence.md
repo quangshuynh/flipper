@@ -87,8 +87,9 @@ The total enters the existing landed-cost calculation exactly once.
 
 Intermediate Decimal values retain their precision. Currency display rounds to the normal two-place
 money presentation; the calculation does not round fuel or cost early. Gas price is manually
-entered, not live or verified. Missing MPG or another required fuel input leaves fuel and total
-travel cost unknown rather than treating fuel as free.
+entered, not live or verified. Once one of the four cost inputs is known, a missing one leaves the
+total travel cost unknown and is named. Neither fuel nor tolls are free because nobody mentioned
+them, so an explicit 0 says that there are none.
 
 Travel time is sourcing-effort context. It is not time-to-sale and is not converted to wages or an
 opportunity cost. Flipper performs no geocoding, routing, traffic lookup, GPS tracking, gas-price

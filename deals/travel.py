@@ -96,40 +96,35 @@ class TripEstimate:
 
 
 def calculate_trip(assumptions: TripAssumptions) -> TripEstimate:
-    """Calculate trip facts without routing, geocoding, or external lookups."""
-    supplied_fuel_inputs = any(
-        value is not None
-        for value in (
-            assumptions.one_way_miles,
-            assumptions.vehicle_mpg,
-            assumptions.gas_price_per_gallon,
-        )
-    )
-    missing: list[str] = []
-    round_trip_miles = (
-        assumptions.one_way_miles * 2 if assumptions.one_way_miles is not None else None
-    )
-    if supplied_fuel_inputs:
-        if assumptions.one_way_miles is None:
-            missing.append("one-way distance")
-        if assumptions.vehicle_mpg is None:
-            missing.append("vehicle MPG")
-        if assumptions.gas_price_per_gallon is None:
-            missing.append("gas price")
+    """Calculate trip facts without routing, geocoding, or external lookups.
 
+    Once one part of what the trip costs is known, the others are needed as well. A blank one is
+    named instead of counting as zero. Minutes have no price, so they need nothing else.
+    """
+    miles, mpg = assumptions.one_way_miles, assumptions.vehicle_mpg
+    gas_price, additional = assumptions.gas_price_per_gallon, assumptions.additional_travel_cost
+    parts = {
+        "one-way distance": miles,
+        "vehicle MPG": mpg,
+        "gas price": gas_price,
+        "tolls and parking": additional,
+    }
+    missing = tuple(name for name, value in parts.items() if value is None)
+    if len(missing) == len(parts):
+        missing = ()  # nobody said anything about a cost
+
+    round_trip_miles = None if miles is None else miles * 2
     gallons = fuel_cost = None
-    if not missing and supplied_fuel_inputs:
-        gallons = round_trip_miles / assumptions.vehicle_mpg
-        gas_price = assumptions.gas_price_per_gallon
+    if None not in (miles, mpg, gas_price):
+        gallons = round_trip_miles / mpg
         fuel_cost = Money(gallons * gas_price.amount, gas_price.currency)
-
-    additional = assumptions.additional_travel_cost
     if missing:
         total = CostComponent.unknown()
-    elif fuel_cost is not None:
-        amount = fuel_cost.amount + (additional.amount if additional else Decimal("0"))
+    elif fuel_cost is None:
+        total = CostComponent.not_applicable()
+    else:
         total = CostComponent.estimated(
-            amount,
+            fuel_cost.amount + additional.amount,
             fuel_cost.currency,
             provenance=EvidenceProvenance(
                 ProvenanceKind.FLIPPER_CALCULATION,
@@ -137,18 +132,6 @@ def calculate_trip(assumptions: TripAssumptions) -> TripEstimate:
                 ("estimated fuel cost", "additional travel cost"),
             ),
         )
-    elif additional is not None:
-        total = CostComponent.estimated(
-            additional.amount,
-            additional.currency,
-            provenance=EvidenceProvenance(
-                ProvenanceKind.FLIPPER_CALCULATION,
-                "Flipper trip calculation",
-                ("additional travel cost",),
-            ),
-        )
-    else:
-        total = CostComponent.not_applicable()
 
     return TripEstimate(
         assumptions=assumptions,
@@ -156,7 +139,7 @@ def calculate_trip(assumptions: TripAssumptions) -> TripEstimate:
         estimated_gallons=gallons,
         estimated_fuel_cost=fuel_cost,
         total_travel_cost=total,
-        missing_inputs=tuple(missing),
+        missing_inputs=missing,
         provenance={
             "one_way_miles": USER_TRIP_ASSUMPTION,
             "vehicle_mpg": USER_TRIP_ASSUMPTION,

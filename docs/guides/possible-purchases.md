@@ -72,8 +72,10 @@ taken over from the last possible purchase that you planned, and the page says f
 the price, so the limit counts it as a share of the price.
 
 **Work out the trip from distance and fuel** calculates the cost of the trip from the miles one way,
-the miles per gallon, the gas price, and tolls and parking. Everything there is typed by you.
-Flipper looks up no route and no gas price. The minutes are for your own judgment and have no price.
+the miles per gallon, the gas price, and tolls and parking. Once you enter one of the four, it needs
+the others as well and names what is still blank, so enter 0 when there are no tolls. Everything
+there is typed by you. Flipper looks up no route and no gas price. The minutes are for your own
+judgment and have no price.
 
 ## Deal Score
 

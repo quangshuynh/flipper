@@ -88,6 +88,14 @@ def test_the_return_is_a_percentage_or_says_why_there_is_none(capsys, options, r
     assert f"Expected ROI: {roi}\n" in analyze(capsys, *options)[1]
 
 
+def test_a_trip_without_its_tolls_has_no_cost_yet(capsys):
+    trip = ("--one-way-distance", "10", "--vehicle-mpg", "20", "--gas-price", "4")
+    _, output, _ = analyze(capsys, "--expected-resale", "100", *trip)
+    assert "Landed acquisition cost: unknown\n" in output
+    assert "Estimated fuel cost: USD 4.00\nTotal modeled travel cost: unknown\n" in output
+    assert "Trip input needed: tolls and parking\n" in output
+
+
 def test_a_trip_is_told_in_miles_and_gallons(capsys):
     _, output, _ = analyze(
         capsys,

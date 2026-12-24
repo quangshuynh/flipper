@@ -57,17 +57,36 @@ def test_zero_distance_and_zero_gas_price_are_explicit_valid_assumptions():
 
 
 def test_missing_fuel_input_is_unknown_not_zero():
-    trip = trip_from_values(currency="USD", one_way_miles="12", gas_price_per_gallon="3.50")
+    trip = trip_from_values(
+        currency="USD", one_way_miles="12", gas_price_per_gallon="3.50", additional_travel_cost="0"
+    )
     assert trip.estimated_gallons is None
     assert trip.estimated_fuel_cost is None
     assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
     assert trip.missing_inputs == ("vehicle MPG",)
 
 
-def test_additional_expense_alone_is_a_complete_modeled_travel_cost():
+def test_blank_tolls_are_unknown_and_not_free():
+    trip = trip_from_values(
+        currency="USD", one_way_miles="60", vehicle_mpg="25", gas_price_per_gallon="3.50"
+    )
+    # What the fuel costs is known, and what the trip costs is not.
+    assert trip.estimated_fuel_cost == Money.of("16.80")
+    assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
+    assert trip.missing_inputs == ("tolls and parking",)
+
+
+def test_tolls_alone_say_nothing_about_the_fuel():
     trip = trip_from_values(currency="USD", additional_travel_cost="7.25")
     assert trip.estimated_fuel_cost is None
-    assert trip.total_travel_cost.money == Money.of("7.25")
+    assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
+    assert trip.missing_inputs == ("one-way distance", "vehicle MPG", "gas price")
+
+
+def test_minutes_have_no_price_so_nothing_is_missing():
+    trip = trip_from_values(currency="USD", round_trip_minutes="45")
+    assert trip.total_travel_cost.status is AmountStatus.NOT_APPLICABLE
+    assert trip.missing_inputs == ()
 
 
 @pytest.mark.parametrize(

@@ -481,7 +481,9 @@ def build_parser() -> argparse.ArgumentParser:
     deal_analyze.add_argument("--one-way-distance", type=exact_number, dest="one_way_miles")
     deal_analyze.add_argument("--vehicle-mpg", type=exact_number)
     deal_analyze.add_argument("--gas-price", type=exact_number)
-    deal_analyze.add_argument("--additional-travel-cost", type=exact_number)
+    deal_analyze.add_argument(
+        "--additional-travel-cost", type=exact_number, help="tolls and parking, 0 for none"
+    )
     deal_analyze.add_argument("--travel-minutes", type=whole_number, dest="round_trip_minutes")
     deal_analyze.add_argument("--other-acquisition-cost", type=exact_number)
     deal_analyze.add_argument("--expected-resale", type=exact_number)
