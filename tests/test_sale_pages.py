@@ -117,6 +117,19 @@ def test_every_line_from_the_payment_down_to_the_profit(store):
     assert row.realized_profit == Decimal("41.73")
 
 
+@pytest.mark.parametrize(
+    ("category", "label", "amount"),
+    [("repair", "Repairs and other costs", "-0.50"), ("rebate", "Money you got back", "0.50")],
+)
+def test_the_receipt_says_whether_money_went_out_or_came_back(store, category, label, amount):
+    sale = _sell(store, costs=ALL_KNOWN)
+    CostLedger(store).add_expense(
+        sale.inventory_id, category=category, amount="0.50", incurred_on="2026-04-28"
+    )
+    _, receipt = _receipt(store, sale.sale_id)
+    assert _amounts(receipt.item)[label] == Decimal(amount)
+
+
 def test_unknown_missing_and_zero_are_three_different_things(store):
     sale = _sell(store, costs={"fees": "0"})
     store.add_sale_cost(sale.sale_id, category="shipping_cost", amount=Decimal("5.47"))

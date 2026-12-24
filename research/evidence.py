@@ -117,7 +117,6 @@ class ComparableInput:
         # valid now. That also applies the field lengths of deals/comparables.py.
         try:
             self.comparable()
-            self._observation()
         except ValueError as exc:
             raise InventoryValidationError(str(exc)) from exc
         if not MIN_ADJUSTMENT_BPS <= self.adjustment_bps <= MAX_ADJUSTMENT_BPS:

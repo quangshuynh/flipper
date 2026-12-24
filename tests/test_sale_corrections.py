@@ -473,6 +473,22 @@ def test_a_return_does_not_ask_for_a_refund_that_was_paid_in_full_before(store):
     assert (row.unknown_costs, row.realized_profit) == ((), Decimal("-31.35"))
 
 
+def test_where_no_fee_was_charged_none_can_come_back(store):
+    """One zero answers both sides then. Where a fee is recorded, each side needs its answer."""
+    answer = parse_selling_costs({"fees": "0"})
+    sale = ManualSales(store).record("Q0001", LOCAL, SellingCosts(None, 0, True))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, None, 0))
+    assert "fees" not in confirmed(store, sale)
+    add_selling_costs(store, sale.sale_id, answer)
+    assert "fees" in confirmed(store, sale)
+
+    store.add(title="Fan", source="Shop", acquired_at="2026-11-01", acquisition_cost="10")
+    sale = ManualSales(store).record("Q0002", LOCAL, SellingCosts(500, 0, True))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, None, 0))
+    add_selling_costs(store, sale.sale_id, answer)
+    assert "fees" not in confirmed(store, sale)
+
+
 def test_the_refund_of_a_single_dollar_is_asked_for_too(store):
     sale = ManualSales(store).record(
         "Q0001", replace(LOCAL, price_cents=100), SellingCosts(0, 0, True)

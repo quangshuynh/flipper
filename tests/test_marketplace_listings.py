@@ -401,6 +401,9 @@ def test_a_price_is_old_after_thirty_days_until_it_is_kept_or_changed(store, lis
         return listings.get("L000001").price_is_old(date.fromisoformat(day))
 
     assert (is_old("2026-10-31"), is_old("2026-11-01")) == (False, True)
+    # On the day before, which a calendar behind UTC may still show, it is no negative number.
+    days = [started.days_at_price(date(2026, *day)) for day in ((9, 30), (10, 1), (10, 2))]
+    assert days == [0, 0, 1]
 
     kept = listings.keep_price("l000001", on="2026-11-05")
     assert (kept.asking_price_cents, kept.priced_on) == (25000, "2026-10-01")
@@ -510,6 +513,7 @@ def test_a_corrected_listing_date_moves_the_first_price_and_the_items_listed_dat
 
     # An ended listing can be corrected too, but not to a date after its end.
     listings.end("L000001", reason="ended", ended_on="2026-11-20")
+    assert listings.edit("L000001", **facts, listed_on="2026-11-15").listed_on == "2026-11-15"
     with pytest.raises(InventoryValidationError, match="after the price change on 2026-11-15"):
         listings.edit("L000001", **facts, listed_on="2026-11-18")
     listings.end("L000002", reason="ended", ended_on="2026-11-09")

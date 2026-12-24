@@ -348,6 +348,17 @@ def test_an_edit_keeps_the_text_of_the_note_out_of_the_history(store, offers):
     assert not any("Sam" in line or "555" in line for line in everything(store))
 
 
+def test_a_countered_offer_can_be_corrected_up_to_the_day_of_the_counter_offer(store, offers):
+    add(store)
+    offers.receive("Q0001", **OFFER)
+    offers.counter("O000001", amount="245", decided_on="2026-11-10")
+    with pytest.raises(InventoryValidationError, match="after the counter-offer on 2026-11-10"):
+        offers.edit("O000001", amount="230", received_on="2026-11-11", note="")
+    edited = offers.edit("O000001", amount="235", received_on="2026-11-10", note="")
+    assert (edited.amount_cents, edited.received_on) == (23500, "2026-11-10")
+    assert (edited.status, edited.counter_cents) == ("countered", 24500)
+
+
 def test_offers_need_an_item_in_stock_but_can_be_tidied_up_after_it_is_gone(store, offers):
     add(store)
     add(store, title="Example Ryzen 7 7700X")

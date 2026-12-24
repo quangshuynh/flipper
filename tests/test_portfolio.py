@@ -242,17 +242,30 @@ def test_what_buyers_paid_is_added_up_for_every_currency_on_its_own(store):
         currency="EUR",
         sold_at=datetime(2026, 11, 30, 23, 59, tzinfo=timezone.utc),
     )
+    canadian = add(store, "E", "10.00")
+    store.import_sale(
+        inventory_id=canadian,
+        marketplace="eBay",
+        external_order_id="2",
+        external_line_item_id="1",
+        marketplace_sku=canadian,
+        quantity=1,
+        gross_amount=Decimal("500"),
+        currency="CAD",
+        sold_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
+    )
     paid = paid_by_period(load_sales_report(store).rows)
     dollars, euros = Decimal("50"), Decimal("90.50")
     assert paid == {
+        "2025-01": {"CAD": Decimal("500")},
         "2025-12": {"USD": Decimal("20")},
-        "2025": {"USD": Decimal("20")},
+        "2025": {"USD": Decimal("20"), "CAD": Decimal("500")},
         "2026-11": {"EUR": euros},
         "2026-12": {"USD": Decimal("30")},
         "2026": {"USD": Decimal("30"), "EUR": euros},
-        "all": {"USD": dollars, "EUR": euros},
+        "all": {"USD": dollars, "CAD": Decimal("500"), "EUR": euros},
     }
-    assert list(paid["all"]) == ["USD", "EUR"]
+    assert list(paid["all"]) == ["USD", "CAD", "EUR"]  # ours first, the others by name
 
 
 def test_only_recent_months_are_listed_but_the_total_covers_everything(store):

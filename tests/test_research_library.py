@@ -433,6 +433,27 @@ def test_a_rejected_comparable_names_the_field(field, value, message):
         sold(**{field: value})
 
 
+@pytest.mark.parametrize(
+    ("facts", "message"),
+    [
+        ({"title": "x" * 301}, "title must be at most 300"),
+        ({"adjustment_bps": -10_001}, "percentage adjustment must be between"),
+        ({"adjustment_bps": 100_001}, "percentage adjustment must be between"),
+    ],
+)
+def test_a_price_keeps_to_the_limits_wherever_it_comes_from(facts, message):
+    """A form has checked its text already. This also holds for what a program puts together."""
+    price = {"evidence_type": ComparableType.SOLD, "price_cents": 300_00, "observed_on": TODAY}
+    assert ComparableInput(**price, title="x" * 300, adjustment_bps=100_000).url is None
+    with pytest.raises(InventoryValidationError, match=f"^{message}"):
+        ComparableInput(**price, **facts)
+
+
+def test_a_form_without_the_kind_of_price_is_refused():
+    with pytest.raises(InventoryValidationError, match="^evidence type must be"):
+        parse_comparable({"price": "300", "observed_date": "2026-12-22"}, today=TODAY)
+
+
 def test_the_date_of_an_asking_price_is_when_it_was_listed(store, comparables):
     with pytest.raises(InventoryValidationError, match="^listing date cannot be after"):
         asking(event_date="2026-12-23")
@@ -568,12 +589,14 @@ def test_an_import_adds_every_row_with_one_history_event(store, comparables):
     assert (offer.evidence_type, offer.price_cents) == (ComparableType.ACTIVE_ASKING, 350_00)
     assert (offer.buyer_shipping_cents, offer.event_date, offer.url) == (None, None, None)
     paste(comparables, sales(300))
+    paste(comparables, sales(310, 320, 330))
     assert [(event.kind, event.summary) for event in events(store)] == [
         (
             "comparables_imported",
             "Imported 1 sold price and 1 asking price: M000001 to M000002",
         ),
         ("comparables_imported", "Imported 1 sold price: M000003"),
+        ("comparables_imported", "Imported 3 sold prices: M000004 to M000006"),
     ]
 
 
@@ -922,6 +945,13 @@ def test_a_value_is_not_adopted_without_a_sale_or_from_before_that_sale(store, c
     assert values.history("Q0001") == []
 
 
+def test_an_estimate_from_sales_without_a_date_can_be_used(store, comparables, values):
+    add_item(store)
+    comparables.add("Q0001", sold(event_date=""))
+    estimate = comparables.estimate("Q0001", condition=None, today=TODAY)
+    assert values.adopt("Q0001", estimate, valued_on="2026-01-05").value_cents == 300_00
+
+
 def test_a_sale_dated_by_a_calendar_ahead_of_utc_can_be_used_at_once(store, comparables, values):
     add_item(store)
     comparables.add("Q0001", sold(event_date="2026-12-23", observed_date="2026-12-23"))
@@ -1097,6 +1127,12 @@ def test_a_rejected_judgment_records_nothing(store, values, changes, message):
     with pytest.raises(InventoryValidationError, match=f"^{message}"):
         values.set_own("Q0001", **({"value": "300", "valued_on": TODAY} | changes))
     assert (values.history("Q0001"), events(store)) == ([], [])
+
+
+def test_a_value_that_is_certain_has_no_range_around_it(store, values):
+    add_item(store)
+    value = values.set_own("Q0001", value="300", low="300", high="300", valued_on=TODAY)
+    assert (value.range_low_cents, value.value_cents, value.range_high_cents) == (30000,) * 3
 
 
 def test_the_current_value_of_every_item_is_read_at_once(store, values):

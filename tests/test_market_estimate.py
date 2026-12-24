@@ -257,6 +257,7 @@ def test_half_of_the_sales_being_recent_is_enough_for_high_confidence(fresh, age
     [
         ((90, 90, 91, 91, 91), MEDIUM, "Only 2 of 5 sold prices are dated within the last 90"),
         ((90, 91, 180, 900, None), MEDIUM, "Only 1 of 5 sold prices is dated within the last 90"),
+        ((91, 180, 180, 181, 900, None), MEDIUM, "The newest dated sale is 91 days old"),
         ((1, 180, 181, 900, 900), LOW, "Only 2 of 5 sold prices are dated within the last 180"),
         ((1, None, None, None, None), LOW, "Only 1 of 5 sold prices is dated within the last 180"),
     ],
@@ -379,16 +380,29 @@ def test_reasons_name_every_weakness_and_start_with_the_worst():
         assert any(fact in reason for reason in others)
 
 
+def test_sales_in_other_conditions_only_lower_the_confidence_by_one_step():
+    estimate = _estimate([_sold(condition=NEW)] * 5)
+    assert estimate.confidence is MEDIUM
+    [reason] = estimate.reasons
+    assert reason == "No sold price matches this item's condition without an adjustment."
+
+
 def test_a_reason_says_so_when_no_sale_is_a_clean_match():
     sales = [_sold(condition=NEW)] * 3 + [_sold(adjustment_bps=-500)] * 3
     [reason] = _estimate(sales).reasons
     assert reason.startswith("No sold price matches this item's condition")
 
 
+def test_a_gap_between_a_few_prices_is_the_one_between_all_of_them():
+    reasons = _estimate([_sold(price) for price in (60_00, 100_00, 130_00)]).reasons
+    assert any("They run from USD 60.00 to USD 130.00" in reason for reason in reasons)
+
+
 def test_high_confidence_is_explained_too():
     sales = [_sold(price, days_ago=12) for price in (90_00, 95_00, 100_00, 105_00, 110_00)]
     reasons = " ".join(_estimate([*sales, _sold(115_00, days_ago=10, condition=NEW)]).reasons)
-    for fact in ("6 sold prices", "10 days old", "USD 96.25 to USD 108.75", "5 of 6 sold prices"):
+    middle = "The middle half runs from USD 96.25 to USD 108.75"
+    for fact in ("6 sold prices", "10 days old", middle, "5 of 6 sold prices"):
         assert fact in reasons
 
 

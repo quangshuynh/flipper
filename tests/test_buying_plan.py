@@ -74,7 +74,7 @@ def _saved(store, prospect=None, **fields):
     return BuyingPlans(store).save(number, parse_buying(FORM | fields, currency=currency))
 
 
-def _found(store, number, *prices):
+def _found(store, number, *prices, condition=""):
     """Add what similar ones sold for, each as its price, its shipping, and percent to adjust."""
     comparables = Comparables(store)
     for price, shipping, percent in prices:
@@ -83,6 +83,7 @@ def _found(store, number, *prices):
             "price": price,
             "shipping": shipping,
             "adjustment_percent": percent,
+            "condition": condition,
             "event_date": "2026-12-20",
             "observed_date": "2026-12-22",
         }
@@ -223,6 +224,19 @@ def test_both_targets_have_to_be_met(store):
     assert plan.at(518_44).roi >= Decimal("0.25") > plan.at(518_45).roi
 
 
+def test_a_target_return_of_zero_asks_for_no_profit(store):
+    plan = _saved(store, target_roi="0")
+    assert plan.limit == plan.break_even == PurchaseLimit(649_56)
+
+
+@pytest.mark.parametrize(
+    ("asking", "tax"), [("99999.99", "8250.01"), ("12345.67", "1018.52"), ("0.07", "0.01")]
+)
+def test_at_the_asking_price_the_tax_is_the_one_that_was_typed(store, asking, tax):
+    plan = _saved(store, prospect={"base_price": asking}, tax=tax)
+    assert plan.at_asking.tax_cents == int(Decimal(tax) * 100)
+
+
 def test_a_target_that_no_price_can_reach_says_so(store):
     plan = _saved(store, target_profit="650")
     assert plan.limit.price_cents is None
@@ -344,6 +358,14 @@ def test_the_deal_score_is_never_surer_than_the_estimate_beside_it(store):
     score = BuyingPlans(store).get("P0002").deal_score(found, as_of=TODAY)
     assert score.confidence is DealScoreConfidence.MEDIUM
     assert "the condition is unknown" in score.confidence_reasons
+
+    # And while both are equally sure, each explains itself in its own words.
+    _saved(store, {"condition": "used_tested"})
+    found = _found(store, "P0003", *five, condition="used_tested")
+    estimate = Comparables(store).estimate("P0003", condition="used_tested", today=TODAY)
+    score = BuyingPlans(store).get("P0003").deal_score(found, as_of=TODAY)
+    assert (estimate.confidence, score.confidence) == (Confidence.HIGH, DealScoreConfidence.HIGH)
+    assert score.confidence_reasons[0] == "5 sold prices"
 
 
 def test_there_is_no_deal_score_while_the_shipping_is_unknown(store):
@@ -485,6 +507,8 @@ def test_a_plan_needs_its_prospect(store, plans):
         ({"travel_cost": "", "gas_price": "1e3"}, "gas price must be a number"),
         ({"travel_cost": "", "one_way_miles": "9" * 70}, "one-way distance must be"),
         ({"round_trip_minutes": "4.5"}, "travel time must be a whole number"),
+        ({"round_trip_minutes": "4²"}, "travel time must be a whole number"),
+        ({"maximum_sale_days": "9" * 10}, "most days until it sells must be a whole number"),
         ({"minimum_sale_days": "5"}, "both"),
         ({"minimum_sale_days": "9", "maximum_sale_days": "5"}, "at most the maximum"),
         ({"minimum_sale_days": "0", "maximum_sale_days": "5"}, "must be at least 1"),
@@ -492,11 +516,25 @@ def test_a_plan_needs_its_prospect(store, plans):
         ({"target_profit": "lots"}, "target profit must be a dollar amount"),
         ({"target_roi": "1001"}, "target return must be at most 1000%"),
         ({"fee_profile": "x"}, "choose a fee profile from the list"),
+        ({"fee_profile": "²"}, "choose a fee profile from the list"),
+        ({"fee_profile": "9" * 19}, "choose a fee profile from the list"),
     ],
 )
 def test_a_refused_plan_names_the_field(fields, message):
     with pytest.raises(InventoryValidationError, match=message):
         parse_buying(FORM | fields, currency="USD")
+
+
+def test_a_form_takes_every_number_that_can_be_stored():
+    form = {
+        "round_trip_minutes": "45",
+        "minimum_sale_days": "1",
+        "maximum_sale_days": "9" * 9,
+        "fee_profile": "9" * 18,
+    }
+    inputs = parse_buying(FORM | form, currency="USD")
+    assert inputs.assumptions["maximum_sale_days"] == "999999999"
+    assert inputs.fee_profile_id == 10**18 - 1
 
 
 def test_fee_profiles_are_for_us_dollars_only(store):
@@ -563,6 +601,17 @@ def _buy(store, number="P0001"):
             "a trip and USD 25.00 for other buying costs",
         ),
         ({"travel_cost": "", "other_acquisition_cost": ""}, ""),
+        # On foot. A trip that is known to cost nothing is nothing to spend.
+        (
+            {
+                "travel_cost": "",
+                "one_way_miles": "0",
+                "vehicle_mpg": "25",
+                "gas_price": "3.50",
+                "additional_travel_cost": "0",
+            },
+            "",
+        ),
     ],
 )
 def test_the_planned_costs_that_the_seller_does_not_get_are_named(store, planned, extras):
@@ -607,9 +656,12 @@ def test_an_amount_of_fees_typed_for_one_price_is_no_rate_for_another(store):
     assert priced.seller_shipping_cents == 18_00
 
 
-def test_without_a_plan_the_item_starts_like_any_other(store):
-    _prospect(store)
-    bought = _buy(store)
+def test_without_a_plan_the_item_starts_like_any_other(store, plans):
+    ebay = FeeProfiles(store).from_preset("ebay_no_store")
+    _saved(store, fee_profile=str(ebay.internal_id), target_profit="80")
+    # The page would start with the fees and the target of the last plan. Nobody has saved them.
+    assert plans.get(_prospect(store)).inputs.target_profit_cents == 80_00
+    bought = _buy(store, "P0002")
     other = add_item(store, NewItem(title="Something else"))
     pricing = ItemPricing(store)
     assert pricing.inputs(bought.inventory_id) == pricing.inputs(other.inventory_id)
