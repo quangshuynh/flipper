@@ -383,8 +383,9 @@ These read your own seller account and need the setup in
 | `python main.py ebay import-finances` | Record those that match a sale as its costs |
 
 The commands for orders and fees cover the last 30 days unless you give `--from` and `--to`.
-Importing the same days again adds nothing twice. Only the command line can import fees, refunds,
-and labels from eBay. In this area `--database PATH` comes at the end of the command.
+Importing the same days again adds nothing twice, and a kind of cost that you entered yourself is
+left out, with both amounts named. Only the command line can import fees, refunds, and labels from
+eBay. In this area `--database PATH` comes at the end of the command.
 
 ## Sign-in values
 

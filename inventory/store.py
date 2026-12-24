@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
-from inventory.amounts import MAX_USD_CENTS, clean_text, plain_number
+from inventory.amounts import MAX_USD_CENTS, clean_text, format_exact, plain_number
 from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
@@ -123,6 +123,10 @@ class SaleCostValidationError(ValueError):
 
 class SaleCostConflictError(SaleCostValidationError):
     """An external cost identity conflicts with persisted accounting data."""
+
+
+class SaleCostEnteredByHandError(SaleCostValidationError):
+    """The owner entered this kind of cost already, so one more would count it twice."""
 
 
 class ValuationValidationError(ValueError):
@@ -2163,7 +2167,13 @@ class InventoryStore:
         effect: str = "reduce",
         related_cost_id: str | None = None,
     ) -> tuple[SaleCostRecord, bool]:
-        """Atomically validate and persist one externally identified Finances cost."""
+        """Atomically validate and persist one externally identified Finances cost.
+
+        A cost of the same kind that the owner entered by hand is most likely this very one, and
+        only the owner can say which of the two amounts counts. It is refused for that reason. A
+        category that was confirmed without an amount is opened again instead, because eBay now
+        reports what the owner did not know about.
+        """
         if category not in SALE_COST_TYPES:
             raise SaleCostValidationError(f"cost type must be one of: {', '.join(SALE_COST_TYPES)}")
         transaction_id = self._required(external_transaction_id, "external transaction ID")
@@ -2240,6 +2250,14 @@ class InventoryStore:
                     )
                 connection.commit()
                 return self._sale_cost_record(existing), False
+            entered = self.recorded_costs(
+                connection, sale["internal_id"], category, effect=effect, source="manual"
+            )
+            if entered:
+                raise SaleCostEnteredByHandError(
+                    f"not added: you entered {format_exact(entered, component_currency)} "
+                    f"yourself, and eBay reports {format_exact(amount, component_currency)}"
+                )
             next_value = connection.execute(
                 "SELECT last_value + 1 FROM sale_cost_id_sequence WHERE singleton = 1"
             ).fetchone()[0]
@@ -2268,9 +2286,10 @@ class InventoryStore:
             connection.execute(
                 "UPDATE sale_cost_id_sequence SET last_value = ? WHERE singleton = 1", (next_value,)
             )
+            record = self.sale_in(connection, sale["sale_id"])
             self._record_sale_cost_event(
                 connection,
-                self.sale_in(connection, sale["sale_id"]),
+                record,
                 kind="sale_cost_added",
                 verb="imported from eBay Finances",
                 cost_id=cost_id,
@@ -2279,6 +2298,7 @@ class InventoryStore:
                 currency=component_currency,
                 effect=effect,
             )
+            self.review(connection, record, {CATEGORY_OF_COST[category]}, confirmed=False)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -2286,6 +2306,24 @@ class InventoryStore:
         finally:
             connection.close()
         return self.get_sale_cost(cost_id), True
+
+    @staticmethod
+    def recorded_costs(
+        connection: sqlite3.Connection,
+        sale_internal_id: int,
+        category: str,
+        *,
+        effect: str,
+        source: str,
+    ) -> Decimal | None:
+        """Add up what one source recorded of one kind of cost, or None when it recorded none."""
+        rows = connection.execute(
+            "SELECT amount_minor, amount_scale FROM sale_costs WHERE sale_internal_id = ? "
+            "AND category = ? AND effect = ? AND source = ?",
+            (sale_internal_id, category, effect, source),
+        ).fetchall()
+        amounts = [Decimal(row["amount_minor"]).scaleb(-row["amount_scale"]) for row in rows]
+        return sum(amounts, Decimal(0)) if amounts else None
 
     def _record_sale_cost_event(
         self,

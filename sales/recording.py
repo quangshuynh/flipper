@@ -144,7 +144,8 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
 
     Every amount given completes its category, so 0 says that there was nothing, or nothing more
     than what is already recorded. A cost that is left out stays as it is. An amount for a category
-    that is complete already is refused, because it would most likely be the same one again.
+    that is complete already is refused, because it would most likely be the same one again. So is
+    exactly the amount that eBay reported for it.
     """
     if not costs.reviewed:
         raise InventoryValidationError(
@@ -166,6 +167,14 @@ def add_selling_costs(store: InventoryStore, sale_id: str, costs: SellingCosts) 
                 raise InventoryValidationError(
                     f"{_COST_NAMES[kind]}: already confirmed for {sale.sale_id}, "
                     "so nothing was changed"
+                )
+            reported = store.recorded_costs(
+                connection, sale.internal_id, kind, effect="reduce", source="ebay_finances"
+            )
+            if cents and reported == _usd(cents):
+                raise InventoryValidationError(
+                    f"eBay already reported {format_money(cents)} of {_COST_NAMES[kind]} for "
+                    f"{sale.sale_id}; enter 0 if there is nothing more"
                 )
         _write_costs(store, connection, sale, costs)
         store.review(connection, sale, costs.reviewed, confirmed=True)

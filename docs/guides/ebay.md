@@ -102,10 +102,16 @@ An order does not say what eBay charged you. There are two ways to fill that in:
 
 The import takes over selling fees, shipping labels that you bought from eBay, refunds, and credits,
 when eBay names the order and the item they belong to. It leaves out everything that belongs to no
-single sale, such as a Store subscription. It never adds the same amount twice.
+single sale, such as a Store subscription. Importing the same days again adds nothing twice.
+
+A kind of cost that you entered yourself stays as it is. Flipper then leaves out what eBay reports
+for it and names both amounts, because they are most likely the same money. To count the amounts
+from eBay instead, remove your own with `sales remove-cost` and import again.
 
 Afterwards, look at the sale and confirm that there is nothing more. Flipper does not do that for
-you, because eBay does not know about a label that you bought at the post office.
+you, because eBay does not know about a label that you bought at the post office. When eBay reports
+something new for a kind of cost that you had confirmed, the result is provisional again until you
+have looked at it.
 
 ## What Flipper keeps
 

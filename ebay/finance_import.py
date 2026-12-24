@@ -8,10 +8,13 @@ from enum import Enum
 
 from ebay.finance_reconciliation import FinanceMatchStatus, reconcile_finance_transactions
 from ebay.finance_transactions import FinanceTransaction, TransactionClassification
+from inventory.amounts import format_exact
 from inventory.profile import require_own_records
 from inventory.store import (
+    CATEGORY_OF_COST,
     InventoryStore,
     SaleCostConflictError,
+    SaleCostEnteredByHandError,
     SaleCostRecord,
     SaleCostValidationError,
     SaleRecord,
@@ -38,9 +41,13 @@ MARKETPLACE_FEE_TYPES = frozenset(
 )
 
 
+_REOPENED = "you had confirmed these costs before; look at them and confirm again"
+
+
 class FinanceImportStatus(str, Enum):
     IMPORTED = "imported"
     ALREADY_IMPORTED = "already_imported"
+    ENTERED_BY_HAND = "entered_by_hand"
     UNSUPPORTED = "unsupported"
     UNMATCHED = "unmatched"
     AMBIGUOUS = "ambiguous"
@@ -222,17 +229,19 @@ def import_finance_transactions(
                         external_component_key=target_key,
                     )
                 if target is None:
+                    status, detail = _credit_without_a_cost(store, sale, candidate)
                     results.append(
                         FinanceImportResult(
                             match.transaction.transaction_id,
-                            FinanceImportStatus.UNSUPPORTED,
+                            status,
                             sale,
                             candidate.category,
-                            detail="credit has no unique unreversed imported component",
+                            detail=detail,
                         )
                     )
                     continue
                 related_cost_id = target.cost_id
+            unconfirmed = store.reconciliation_status(sale.sale_id)[1]
             try:
                 cost, created = store.import_ebay_finances_cost(
                     sale.sale_id,
@@ -244,6 +253,16 @@ def import_finance_transactions(
                     note=candidate.note,
                     effect=candidate.effect,
                     related_cost_id=related_cost_id,
+                )
+            except SaleCostEnteredByHandError as exc:
+                results.append(
+                    FinanceImportResult(
+                        match.transaction.transaction_id,
+                        FinanceImportStatus.ENTERED_BY_HAND,
+                        sale,
+                        candidate.category,
+                        detail=str(exc),
+                    )
                 )
             except SaleCostConflictError as exc:
                 results.append(
@@ -266,6 +285,7 @@ def import_finance_transactions(
                     )
                 )
             else:
+                reopened = created and CATEGORY_OF_COST[candidate.category] not in unconfirmed
                 results.append(
                     FinanceImportResult(
                         match.transaction.transaction_id,
@@ -275,6 +295,32 @@ def import_finance_transactions(
                         sale,
                         candidate.category,
                         cost,
+                        detail=_REOPENED if reopened else None,
                     )
                 )
     return results
+
+
+def _credit_without_a_cost(
+    store: InventoryStore, sale: SaleRecord, credit: _Candidate
+) -> tuple[FinanceImportStatus, str]:
+    """Explain a credit for something that eBay did not report as a cost of this sale."""
+    entered: dict[str, Decimal] = {}
+    for cost in store.list_sale_costs(sale.sale_id):
+        if cost.source == "manual" and cost.category == credit.category:
+            entered[cost.effect] = entered.get(cost.effect, Decimal(0)) + cost.amount
+    if not entered:
+        return (
+            FinanceImportStatus.UNSUPPORTED,
+            "credit has no unique unreversed imported component",
+        )
+    amount = format_exact(credit.amount, credit.currency)
+    if "increase" in entered:
+        came_back = format_exact(entered["increase"], sale.currency)
+        detail = f"not added: you entered {came_back} yourself, and eBay reports {amount}"
+    else:
+        detail = (
+            f"not added: eBay gave back {amount}. You entered this kind of cost yourself, so "
+            "enter what came back as well"
+        )
+    return FinanceImportStatus.ENTERED_BY_HAND, detail

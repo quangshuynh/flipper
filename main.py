@@ -354,12 +354,18 @@ def _print_finance_import(transactions: list[FinanceTransaction], store: Invento
     print(f"examined: {len(transactions)}")
     print(f"imported: {counts[FinanceImportStatus.IMPORTED]}")
     print(f"already imported: {counts[FinanceImportStatus.ALREADY_IMPORTED]}")
+    print(f"entered by hand: {counts[FinanceImportStatus.ENTERED_BY_HAND]}")
     print(f"unsupported: {counts[FinanceImportStatus.UNSUPPORTED]}")
     print(f"unmatched: {counts[FinanceImportStatus.UNMATCHED]}")
     print(f"ambiguous: {counts[FinanceImportStatus.AMBIGUOUS]}")
     print(f"insufficient identifiers: {counts[FinanceImportStatus.INSUFFICIENT_IDENTIFIERS]}")
     print(f"conflicts: {counts[FinanceImportStatus.CONFLICT]}")
     print(f"rejected: {counts[FinanceImportStatus.REJECTED]}")
+    if counts[FinanceImportStatus.ENTERED_BY_HAND]:
+        print("")
+        print("Your own amounts stayed as they are. To count what eBay reports instead, remove")
+        print("yours with sales remove-cost and import again. If both count, add the one from")
+        print("eBay with sales add-cost.")
     return not any(
         result.status in {FinanceImportStatus.CONFLICT, FinanceImportStatus.REJECTED}
         for result in results
