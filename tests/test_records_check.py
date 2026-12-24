@@ -391,6 +391,12 @@ def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
             "stands for 3 units",
         ),
         (
+            "UPDATE inventory_items SET quantity = 3 WHERE inventory_id = 'Q0004'",
+            Severity.NOTICE,
+            "Q0004",
+            "stands for 3 units, but S000005 is the sale of a single item",
+        ),
+        (
             "UPDATE sale_costs SET amount_minor = amount_minor + 100, "
             "category = category WHERE category = 'refund'",
             Severity.NOTICE,

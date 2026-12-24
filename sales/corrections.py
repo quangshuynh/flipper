@@ -472,7 +472,7 @@ class SaleCorrections:
     def _require_in_stock(
         self, connection: sqlite3.Connection, item: sqlite3.Row, action: str
     ) -> None:
-        """Refuse to give an item a second open sale, or to sell one that is archived."""
+        """Refuse a second open sale, and the sale of a lot or of something that is archived."""
         current = self._store.open_sale_in(connection, item["internal_id"])
         if current is not None:
             raise InventoryValidationError(
@@ -483,6 +483,11 @@ class SaleCorrections:
             raise InventoryValidationError(
                 f"{item['inventory_id']} is {item['status']}; bring it back to inventory before "
                 f"{action}"
+            )
+        if item["quantity"] != 1:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} stands for {item['quantity']} units now; correct its "
+                f"quantity before {action}"
             )
 
     @staticmethod

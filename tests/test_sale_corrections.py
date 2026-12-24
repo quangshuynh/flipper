@@ -655,6 +655,30 @@ def test_what_was_charged_stays_while_money_back_from_it_is_recorded(store):
     assert store.list_sale_costs(sale.sale_id) == []
 
 
+def test_the_quantity_of_something_sold_stays_one(store):
+    """Only a single item can be sold, so four of them would contradict the sale."""
+    corrections = SaleCorrections(store)
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    refusal = "Q0001 was sold as S000001, a sale of a single item, so its quantity can only be 1"
+    with pytest.raises(InventoryValidationError, match=f"^{refusal}$"):
+        store.update("Q0001", quantity=4)
+    assert store.get("Q0001").quantity == 1
+
+    returned = corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28"))
+    store.update("Q0001", quantity=4)
+    with pytest.raises(InventoryValidationError, match="4 units now; correct its quantity before"):
+        corrections.cancel_return(returned.return_id)
+    store.update("Q0001", quantity=1)
+    corrections.cancel_return(returned.return_id)
+
+    corrections.void(sale.sale_id)
+    store.update("Q0001", quantity=4)
+    with pytest.raises(InventoryValidationError, match="4 units now; correct its quantity before"):
+        corrections.restore(sale.sale_id)
+    store.update("Q0001", quantity=1)
+    assert corrections.restore(sale.sale_id).is_open
+
+
 def test_only_a_sale_that_counts_can_come_back(store):
     sale = ManualSales(store).record("Q0001", LOCAL)
     corrections = SaleCorrections(store)

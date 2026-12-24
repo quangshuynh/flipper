@@ -1720,6 +1720,14 @@ class InventoryStore:
                 )
         return self.get(inventory_id)
 
+    def _require_unsold(self, connection: sqlite3.Connection, item: sqlite3.Row) -> None:
+        sale = self.open_sale_in(connection, item["internal_id"])
+        if sale is not None:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} was sold as {sale.sale_id}, a sale of a single item, so "
+                "its quantity can only be 1"
+            )
+
     def rewrite_item(
         self, connection: sqlite3.Connection, row: sqlite3.Row, values: Mapping[str, object]
     ) -> dict[str, Change]:
@@ -1746,6 +1754,8 @@ class InventoryStore:
         )
         if checked["acquired_at"] != row["acquired_at"]:
             _require_bought_first(connection, row, checked["acquired_at"])
+        if checked["quantity"] not in (row["quantity"], 1):
+            self._require_unsold(connection, row)
         _require_unused_numbers(connection, checked, internal_id=row["internal_id"])
         connection.execute(
             """UPDATE inventory_items SET

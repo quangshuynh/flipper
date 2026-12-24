@@ -229,6 +229,13 @@ _CONTRADICTIONS: tuple[tuple[Severity, str, str], ...] = (
         WHERE item.quantity > 1 AND item.status IN ('acquired', 'listed')""",
         "stands for {quantity} units. A sale can only be recorded for a single item.",
     ),
+    (
+        Severity.NOTICE,
+        """SELECT item.inventory_id AS subject, item.quantity, sales.sale_id
+        FROM inventory_items AS item JOIN sales ON sales.inventory_internal_id = item.internal_id
+        WHERE item.quantity > 1 AND item.status = 'sold' AND {open_sale}""",
+        "stands for {quantity} units, but {sale_id} is the sale of a single item.",
+    ),
 )
 _NOT_VOIDED = "sales.internal_id NOT IN (SELECT sale_internal_id FROM sale_voids)"
 _OPEN_SALE = (
