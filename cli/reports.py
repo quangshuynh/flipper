@@ -441,6 +441,8 @@ def _monthly(store: InventoryStore, args: argparse.Namespace) -> None:
     _print_days_until_sold(
         portfolio.average_days_to_sell, portfolio.median_days_to_sell, portfolio.timed_sales
     )
+    if portfolio.total.returned_count:
+        print("Revenue leaves out sales that came back.")
     if portfolio.total.has_provisional:
         worse = "Provisional means that a cost is still unknown, which can only make it worse."
         if portfolio.total.provisional_bound is Bound.OPEN:

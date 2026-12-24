@@ -377,11 +377,15 @@ python main.py reports check
 `reports portfolio` compares the recorded values with what the stock cost. The difference is an
 estimate before selling costs, never income. `reports monthly`, `reports summary`, and
 `reports sales` keep realized and provisional profit apart, and `reports monthly` adds up every
-year once there is more than one. `--from` and `--to` limit `reports sales` to the sales of those
-days, `reports summary` to the sales and to what was written off then, and `reports inventory` to
-the items that you bought then. `reports valuation` compares what you expected an item to sell for
-with what its buyer paid, and says where each estimate came from: from the purchase, or else the
-last value you noted before the sale. One for [another
+year once there is more than one. Its revenue leaves out sales that came back, and it says so when
+there is one. `reports summary` and `reports sales` count what those buyers paid, and the refund as
+a selling cost, so their revenue is higher and the profit is the same. `--from` and `--to` limit
+`reports sales` to the sales of those days, `reports summary` to the sales and to what was written
+off then, and `reports inventory` to the items that you bought then.
+
+`reports valuation` compares what you expected an item to sell for with what its buyer paid, and
+says where each estimate came from: from the purchase, or else the last value you noted before the
+sale. One for [another
 condition](../guides/historical-insights.md#how-good-your-estimates-were) than the one sold does not
 count. `reports check` recalculates the books and exits with status 1 when records contradict each
 other. It corrects nothing.

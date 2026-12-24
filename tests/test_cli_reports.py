@@ -299,6 +299,19 @@ def test_what_was_archived_without_a_loss_is_named(fan, report):
     assert "Archived without" not in fan("reports summary")
 
 
+def test_the_months_say_that_their_revenue_leaves_out_what_came_back(flipper):
+    flipper('inventory add --title "Case fan" --acquired-at 2026-11-01 --cost 10')
+    flipper("sales record Q0001 --marketplace ebay --price 30 --buyer-shipping 0 --date 2026-11-10")
+    assert "came back" not in flipper("reports monthly")
+    flipper("sales return S000001 --refund 30")
+    # "All time" is in every list, so the return is too, however few months there are.
+    months = flipper("reports monthly --months 1")
+    assert months.startswith("2026-12 | 0 sold\nAll time | 0 sold | provisional profit: ")
+    assert " | 1 returned\nRevenue leaves out sales that came back.\n" in months
+    flipper("sales cancel-return R000001")
+    assert "came back" not in flipper("reports monthly")
+
+
 def test_more_than_one_year_has_a_line_for_each(flipper):
     known = "--marketplace local --buyer-shipping 0 --fees 0 --shipping-cost 0 --nothing-else"
     sold = (("2025-12-31", 30), ("2026-01-01", 25), ("2026-12-01", 40))
