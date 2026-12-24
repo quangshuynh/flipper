@@ -651,6 +651,40 @@ def test_what_was_bought_cannot_be_changed_or_bought_again(browser, store):
     assert FeeProfiles(store).list() == []
 
 
+def test_a_purchase_that_was_entered_by_mistake_is_taken_back(browser, store):
+    page = _watch(browser)
+    _price(browser, page)
+    token = re.search(r'name="save_token" value="([0-9a-f]{32})"', browser.get(page).text)[1]
+    _press(browser, f"{page}/snapshot", save_token=token)
+    _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560", all_in="yes")
+    assert "Watch it again" not in _text(browser.get(page))
+
+    archived = _press(browser, "/inventory/Q0001/archive", reason="entered_in_error")
+    item = _follow(browser, archived)
+    assert (
+        "Out of stock, because it was entered by mistake. If you still want to buy it, watch P0001 "
+        "again. Open P0001" in _text(item)
+    )
+    assert f'href="{page}">Open P0001</a>' in item.text
+
+    bought = browser.get(page)
+    assert (
+        "You entered it as Q0001 by mistake. If you watch it again, the prices you found move back "
+        "here. Watch it again Open Q0001" in _text(bought)
+    )
+    assert f'action="{page}/watch"' in bought.text
+    watched = _text(_follow(browser, _press(browser, f"{page}/watch")))
+    assert "You are watching P0001 again." in watched
+    assert "Prices you found" in watched
+
+    (copy,) = store.list_research_snapshots()
+    assert copy.inventory_id is None
+    _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560", all_in="yes")
+    (copy,) = store.list_research_snapshots()
+    assert copy.inventory_id == "Q0002"
+    assert "Out of stock. Its costs and history are kept." in _text(browser.get("/inventory/Q0001"))
+
+
 def test_the_form_for_a_purchase_that_does_not_exist_is_not_shown(browser, store):
     assert browser.get("/inventory/new?prospect=P0009").status_code == 404
 

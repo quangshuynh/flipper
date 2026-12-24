@@ -326,6 +326,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 /* One endless word, such as a pasted file name, must not push anything else off the page */
 .page-header h1,.next-step p,.panel-head p,.posting-side li,.field-hint,.table-wrap tbody :is(th,td):first-child{overflow-wrap:anywhere}
 .page-header>div,.next-step p,.panel-head>div{min-width:0}
+.page-actions:empty{display:none}
 .field{grid-template-columns:minmax(0,1fr)}
 @media(min-width:701px){.table-wrap tbody :is(th,td):first-child{min-width:10rem}}
 

@@ -139,3 +139,7 @@ compares what you expected with what really happened.
   stays readable as it was, with a link to the item.
 - **Pass on it** moves it out of the list, with a reason if you like. **Watch it again** brings it
   back at any time. Nothing is ever deleted, because the next offer may look like this one.
+- If you chose **I bought it** by mistake,
+  [take the item out of stock](inventory-attachments.md#take-an-item-out-of-stock) with the reason
+  **Entered by mistake**. The possible purchase then offers **Watch it again**, and the prices you
+  found move back to it.

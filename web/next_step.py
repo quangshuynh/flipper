@@ -18,6 +18,7 @@ from marketplace.listings import PRICE_REVIEW_DAYS, ListingRecord
 from marketplace.offers import OfferRecord
 from marketplace.pricing import PricingPlan
 from reports.service import ProfitState, SaleReportRow
+from research.prospects import ProspectRecord
 from research.values import ValueRecord
 from web.buying_advice import listed
 
@@ -48,11 +49,12 @@ def next_step(
     today: date,
     open_sales: Sequence[str] = (),
     why_no_value: str = "",
+    came_from: ProspectRecord | None = None,
 ) -> NextStep:
     """Work out the next step from what is recorded, without guessing at anything else.
 
     ``open_sales`` are the S-numbers of the sales of this item that count. ``why_no_value`` says why
-    there is no value although somebody looked.
+    there is no value although somebody looked. ``came_from`` is the possible purchase it was.
     """
     page = f"/inventory/{record.inventory_id}"
     active = [listing for listing in listings if listing.active]
@@ -68,6 +70,13 @@ def next_step(
     if record.status == "sold":
         return _after_sale(record, sale)
     if record.status == "archived":
+        if came_from is not None and came_from.bought_by_mistake:
+            found = came_from.prospect_id
+            return NextStep(
+                "Out of stock, because it was entered by mistake. If you still want to buy it, "
+                f"watch {found} again.",
+                ((f"Open {found}", f"/deals/opportunities/{found}"),),
+            )
         return NextStep("Out of stock. Its costs and history are kept.")
 
     waiting = [offer for offer in offers if offer.needs_answer]

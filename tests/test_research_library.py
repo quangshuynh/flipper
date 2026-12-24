@@ -11,7 +11,7 @@ from deals.categories import DealCategory
 from deals.comparables import MAX_COMPARABLES, ComparableCondition, ComparableType
 from deals.models import AmountStatus, Money, SourceIdentity
 from hardware.catalog import CATEGORIES
-from inventory.archive import archive_item
+from inventory.archive import archive_item, bring_back
 from inventory.details import CONDITIONS, ItemDetailsRepository, parse_details
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemHistory
@@ -197,6 +197,56 @@ def test_a_purchase_that_fails_leaves_everything_as_it_was(store, prospects, com
     assert store.list() == []
     with store.transaction() as connection:
         assert buy(store, connection) == "Q0001"
+
+
+def test_a_purchase_that_was_entered_by_mistake_can_be_taken_back(store, prospects, comparables):
+    prospects.create(FORM)
+    found = comparables.add("P0001", sold("300"))
+    with store.transaction() as connection:
+        buy(store, connection)
+    later = comparables.add("Q0001", asking("400"))
+
+    # A purchase that merely went wrong stays one.
+    bought = prospects.get("P0001")
+    for left in (False, True):
+        if left:
+            archive_item(store, "Q0001", reason="lost")
+        with pytest.raises(InventoryValidationError, match="if that was a mistake, archive Q0001"):
+            prospects.set_status("P0001", "watching")
+        assert prospects.get("P0001") == bought
+    assert bought.bought_by_mistake is False
+    archive_item(store, "Q0001", reason="entered_in_error")
+    assert prospects.get("P0001").bought_by_mistake is True
+
+    watched = prospects.set_status("P0001", "watching")
+    assert (watched.status, watched.inventory_id, watched.decided_at) == ("watching", None, None)
+    # What was found for the item since then is about the same product.
+    assert comparables.list("Q0001") == []
+    assert comparables.list("P0001") == [found, replace(later, owner="P0001")]
+    told = ItemHistory(store).list("Q0001")[0]
+    assert (told.subject_id, told.summary) == (
+        "P0001",
+        "P0001 is watched again, and the prices found moved back to it",
+    )
+    with store.transaction() as connection:
+        assert buy(store, connection) == "Q0002"
+    assert [price.owner for price in comparables.list("Q0002")] == ["Q0002", "Q0002"]
+
+
+def test_an_item_brought_back_does_not_belong_to_what_is_watched_again(store, prospects):
+    prospects.create(FORM)
+    with store.transaction() as connection:
+        buy(store, connection)
+    archive_item(store, "Q0001", reason="entered_in_error")
+    bring_back(store, "Q0001")
+    with pytest.raises(InventoryValidationError, match="P0001 was already bought as Q0001"):
+        prospects.set_status("P0001", "watching")
+    archive_item(store, "Q0001", reason="entered_in_error")
+    prospects.set_status("P0001", "watching")
+    assert ItemHistory(store).list("Q0001")[0].summary == "P0001 is watched again"
+    bring_back(store, "Q0001")
+    assert prospects.bought_as(store.get("Q0001").internal_id) is None
+    assert prospects.get("P0001").status == "watching"
 
 
 def _buy_again(store):

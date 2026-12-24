@@ -65,6 +65,7 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from reports.item_sales import load_item_sales, over_all
 from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
+from research.prospects import Prospects
 from research.values import ItemValues
 from sales.bounds import Bound
 
@@ -474,6 +475,10 @@ def _archive(store: InventoryStore, args: argparse.Namespace) -> None:
     print(f"Archived {record.inventory_id}: {archive_reason_label(record.archive_reason)}")
     _print_what_it_had_cost(record)
     print_still_online(store, record)
+    found = Prospects(store).bought_as(record.internal_id)
+    if found is not None and found.bought_by_mistake:
+        number = found.prospect_id
+        print(f"If you still want to buy it, watch {number} again (prospects watch {number}).")
 
 
 def _is_archived(store: InventoryStore, inventory_id: str) -> bool:

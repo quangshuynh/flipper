@@ -33,6 +33,7 @@ from deals.models import SourceIdentity
 from hardware.catalog import CATEGORIES
 from inventory.amounts import clean_text, parse_usd, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
+from inventory.events import record_event
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
@@ -88,6 +89,7 @@ class ProspectRecord:
     status: str
     note: str
     inventory_id: str | None  # the item it became, once it was bought
+    bought_by_mistake: bool  # that item was archived as entered by mistake
     created_at: str
     updated_at: str
     decided_at: str | None  # when it was passed on or bought
@@ -177,9 +179,13 @@ def _canonical(fields: Mapping[str, str]) -> dict[str, str]:
     return form
 
 
-_PROSPECT_SELECT = """SELECT prospects.*, inventory_items.inventory_id
+_PROSPECT_SELECT = """SELECT prospects.*, inventory_items.inventory_id,
+        COALESCE(inventory_items.status = 'archived'
+            AND item_archives.reason = 'entered_in_error', 0) AS bought_by_mistake
     FROM prospects
-    LEFT JOIN inventory_items ON inventory_items.internal_id = prospects.inventory_internal_id"""
+    LEFT JOIN inventory_items ON inventory_items.internal_id = prospects.inventory_internal_id
+    LEFT JOIN item_archives
+        ON item_archives.inventory_internal_id = prospects.inventory_internal_id"""
 
 
 def prospect_from(row: sqlite3.Row) -> ProspectRecord:
@@ -191,6 +197,7 @@ def prospect_from(row: sqlite3.Row) -> ProspectRecord:
         status=row["status"],
         note=row["note"],
         inventory_id=row["inventory_id"],
+        bought_by_mistake=bool(row["bought_by_mistake"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         decided_at=row["decided_at"],
@@ -262,6 +269,44 @@ def mark_bought(
     )
 
 
+def _take_back(connection: sqlite3.Connection, prospect: sqlite3.Row, *, at: str) -> None:
+    """Undo :func:`mark_bought` for an item that was entered by mistake.
+
+    Whatever was found for the item since is about the same product, so all of its prices move back.
+    """
+    if not prospect["bought_by_mistake"]:
+        raise InventoryValidationError(
+            f"prospect {prospect['prospect_id']} was already bought as {prospect['inventory_id']}; "
+            f"if that was a mistake, archive {prospect['inventory_id']} as entered by mistake first"
+        )
+    item = prospect["inventory_internal_id"]
+    connection.execute(
+        """UPDATE prospects
+        SET status = ?, inventory_internal_id = NULL, decided_at = NULL, updated_at = ?
+        WHERE internal_id = ?""",
+        (WATCHING, at, prospect["internal_id"]),
+    )
+    prices = connection.execute(
+        """UPDATE market_comparables SET inventory_internal_id = NULL, prospect_internal_id = ?
+        WHERE inventory_internal_id = ?""",
+        (prospect["internal_id"], item),
+    ).rowcount
+    connection.execute(
+        """UPDATE research_snapshots SET inventory_internal_id = NULL
+        WHERE opportunity_identity = ? AND inventory_internal_id = ?""",
+        (research_key(prospect["prospect_id"]), item),
+    )
+    moved = ", and the prices found moved back to it" if prices else ""
+    record_event(
+        connection,
+        item,
+        at=at,
+        kind="purchase_taken_back",
+        subject_id=prospect["prospect_id"],
+        summary=f"{prospect['prospect_id']} is watched again{moved}",
+    )
+
+
 class Prospects:
     """Keeps possible purchases until they are passed on or bought."""
 
@@ -299,7 +344,10 @@ class Prospects:
     def set_status(
         self, prospect_id: str, status: str, *, note: str | None = None
     ) -> ProspectRecord:
-        """Pass on a prospect or watch it again. The note stays as it is unless one is given."""
+        """Pass on a prospect or watch it again. The note stays as it is unless one is given.
+
+        One that was bought can be watched again once its item is archived as entered by mistake.
+        """
         if status not in {WATCHING, PASSED}:
             raise InventoryValidationError(
                 "status must be watching or passed; recording the purchase is what marks a "
@@ -307,8 +355,11 @@ class Prospects:
             )
         text = None if note is None else clean_text(note, "note", PROSPECT_NOTE_MAX, multiline=True)
         with self._store.transaction() as connection:
-            row = unbought_prospect_row(connection, prospect_id)
             at = self._store.now()
+            row = prospect_row(connection, prospect_id)
+            if status == WATCHING and row["status"] == BOUGHT:
+                _take_back(connection, row, at=at)
+            row = unbought_prospect_row(connection, prospect_id)
             # Only the first pass sets the date. Changing the note later is not a new decision.
             decided_at = (row["decided_at"] or at) if status == PASSED else None
             connection.execute(

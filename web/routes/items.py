@@ -446,6 +446,7 @@ def _overview(
     valuation = store.baseline_valuation(record.inventory_id)
     history = ItemHistory(store).list(record.inventory_id)
     entered = entered_when_it_left(store, record.inventory_id)
+    came_from = Prospects(store).bought_as(record.internal_id)
     return item_page(
         request,
         record,
@@ -464,6 +465,7 @@ def _overview(
             sale=sale_row,
             today=today(),
             open_sales=[sold.sale.sale_id for sold in sales.rows if sold.sale.is_open],
+            came_from=came_from,
         ),
         figures=item_figures(
             record,
@@ -500,7 +502,7 @@ def _overview(
             None,
         ),
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
-        came_from=Prospects(store).bought_as(record.internal_id),
+        came_from=came_from,
         archiving=leaving.values,
         item_cost=cost_in_words(record.cost_basis),
         refunded_cents=_refunded_cents(CostLedger(store).seller_refunds(record.inventory_id)),

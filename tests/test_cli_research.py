@@ -128,7 +128,25 @@ def test_buying_records_what_was_paid_and_never_the_asking_price(prospect):
     assert (details.category, details.condition) == ("gpu", "used_untested")
     assert Prospects(prospect.store).get("P0001").inventory_id == "Q0001"
     assert prospect.refused("prospects buy P0001 --cost 150").startswith(
-        "prospect P0001 was already bought as Q0001"
+        "prospect P0001 was already bought as Q0001 and can no longer be changed"
+    )
+
+
+def test_a_purchase_that_was_entered_by_mistake_is_taken_back(prospect):
+    prospect("comparables add P0001 --sold 240 --date 2026-12-02")
+    prospect("prospects buy P0001 --cost 150")
+    assert prospect.refused("prospects watch P0001").startswith(
+        "prospect P0001 was already bought as Q0001; if that was a mistake, archive Q0001 as "
+        "entered by mistake first"
+    )
+    assert prospect("inventory archive Q0001 --reason entered_in_error") == (
+        "Archived Q0001: Entered by mistake\n"
+        "If you still want to buy it, watch P0001 again (prospects watch P0001).\n"
+    )
+    assert prospect("prospects watch P0001").startswith("P0001 | watching | ")
+    assert "Prices found: 1\n" in prospect("prospects show P0001")
+    assert prospect("inventory archive Q0001 --reason entered_in_error") == (
+        "Archived Q0001: Entered by mistake\n"
     )
 
 
