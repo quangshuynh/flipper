@@ -18,10 +18,10 @@
 <div class="stack">
 {{ s.for_all_units(record, in_stock) }}
 <section class="panel" aria-labelledby="offer-title"><h2 id="offer-title">{{ offer.amount_cents|cents }} on {{ offer.label }}</h2>
-{% if check.remarks %}<ul class="checklist">{% for remark in check.remarks %}<li>{{ remark }}</li>{% endfor %}</ul>{% endif %}
+{% if check.remarks and offer.counter_cents is none %}<ul class="checklist">{% for remark in check.remarks %}<li>{{ remark }}</li>{% endfor %}</ul>{% endif %}
 <dl class="detail-list">
 <div><dt>Received on</dt><dd>{{ offer.received_on }}</dd></div>
-{% if offer.counter_cents is not none %}<div><dt>You asked in return</dt><dd>{{ offer.counter_cents|cents }}{% if offer.status == 'countered' %}<small>On {{ offer.decided_on }}</small>{% endif %}</dd></div>{% endif %}
+{% if offer.counter_cents is not none %}<div><dt>You asked in return</dt><dd>{{ offer.counter_cents|cents }}{% if offer.status == 'countered' %}<small>On {{ offer.decided_on }}</small>{% endif %}{% for remark in check.remarks %}<small>{{ remark|unbroken }}</small>{% endfor %}</dd></div>{% endif %}
 <div><dt>Answer</dt><dd>{% if offer.undecided and not in_stock %}None noted{% elif offer.undecided %}{{ 'Waiting for the buyer' if offer.status == 'countered' else 'Not answered yet' }}{% else %}{{ statuses[offer.status] }}<small>On {{ offer.decided_on }}</small>{% endif %}</dd></div>
 {% if offer.listing_id %}<div><dt>Listing</dt><dd><a href="/inventory/{{ record.inventory_id }}/listings/{{ offer.listing_id }}">{{ offer.listing_id }}</a></dd></div>{% endif %}
 <div><dt>Offer number</dt><dd>{{ offer.offer_id }}</dd></div>

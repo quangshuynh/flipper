@@ -429,6 +429,20 @@ def test_an_offer_shows_what_it_would_leave_before_it_is_answered(browser, store
 @pytest.mark.parametrize(
     ("amount", "said"),
     [
+        ("484.99", "USD 0.01 below the lowest you accept"),
+        ("485", "Exactly the lowest you accept"),
+        ("485.01", "USD 0.01 above the lowest you accept"),
+    ],
+)
+def test_an_offer_is_compared_with_the_lowest_price_to_the_cent(browser, store, item, amount, said):
+    _plan(store, item, asking_price="520", minimum_offer="485")
+    Offers(store).receive(item, amount=amount, received_on="2026-06-10", platform="ebay")
+    assert said in _text(browser.get(f"/inventory/{item}/offers/O000001"))
+
+
+@pytest.mark.parametrize(
+    ("amount", "said"),
+    [
         ("497", "99% of the USD 500.00 you ask there"),
         ("498", "USD 2.00 below the USD 500.00 you ask there"),
         ("499.99", "USD 0.01 below the USD 500.00 you ask there"),
@@ -530,8 +544,10 @@ def test_a_counter_offer_that_was_accepted_fills_in_the_sale(browser, store, ite
 
     assert "Counter-offer saved. Send it on the marketplace, if you have not yet." in text
     assert "At USD 500.00 The price you asked in return." in text
-    assert "You asked in return USD 500.00 On 2026-06-11 Answer Waiting for the buyer" in text
-    assert "USD 15.00 above the lowest you accept" in text
+    # What is said about a price stands beside that price: the offer itself was below the lowest.
+    assert "USD 480.00 on eBay Received on 2026-06-10 You asked in return USD 500.00" in text
+    compared = "USD 15.00 above the lowest you accept 96% of the USD 520.00 you ask there"
+    assert f"USD 500.00 On 2026-06-11 {compared} Answer Waiting for the buyer" in text
     assert "What did the buyer say?" in text
     # It is said which price would count, and who gives the answer.
     assert "The buyer said yes to USD 500.00 The buyer said no It expired" in text
@@ -539,7 +555,7 @@ def test_a_counter_offer_that_was_accepted_fills_in_the_sale(browser, store, ite
     assert "Take back your counter-offer?" in text and "accept USD 480.00 after all" in text
     row = _text(browser.get(f"/inventory/{item}/selling"))
     assert "USD 480.00 on eBay, you asked USD 500.00 It would earn you USD 26.16 at your" in row
-    assert "Received 2026-06-10. Note the answer" in row
+    assert "at your price. Received 2026-06-10. Note the answer" in row
 
     accepted = _press(browser, f"{path}/answer", status="accepted", decided_on="2026-06-12")
     assert accepted.headers["location"].startswith(f"/inventory/{item}/selling?")
