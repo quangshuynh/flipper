@@ -37,6 +37,11 @@ class OpportunityComparison:
     right_advantages: tuple[str, ...]
 
 
+def _earns(evaluation: DealEvaluation) -> bool:
+    profit = evaluation.economics.expected_net_profit
+    return profit is not None and profit.amount > 0
+
+
 def compare(left: DealEvaluation, right: DealEvaluation) -> OpportunityComparison:
     """Compare available dimensions; do not invent weights or force a winner."""
     left_wins: list[str] = []
@@ -77,13 +82,15 @@ def compare(left: DealEvaluation, right: DealEvaluation) -> OpportunityCompariso
         lower(
             "maximum time-to-sale", left.time_to_sale.maximum_days, right.time_to_sale.maximum_days
         )
-    left_velocity = left.economics.profit_velocity
-    right_velocity = right.economics.profit_velocity
-    money_higher(
-        "conservative profit velocity",
-        getattr(left_velocity, "conservative_profit_per_day", None),
-        getattr(right_velocity, "conservative_profit_per_day", None),
-    )
+    # A loss gets smaller per day the longer it takes, and that makes nothing better.
+    if _earns(left) and _earns(right):
+        left_velocity = left.economics.profit_velocity
+        right_velocity = right.economics.profit_velocity
+        money_higher(
+            "conservative profit velocity",
+            getattr(left_velocity, "conservative_profit_per_day", None),
+            getattr(right_velocity, "conservative_profit_per_day", None),
+        )
     lower("risk-factor count", len(left.risks), len(right.risks))
     if not left_wins and not right_wins:
         result = ComparisonResult.INSUFFICIENT_EVIDENCE

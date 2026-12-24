@@ -41,6 +41,11 @@ _BETTER = {
     "maximum time-to-sale": "should sell sooner",
     "conservative profit velocity": "leaves you more a day",
 }
+# The same about the better one of two losses.
+_LOSES_LESS = {
+    "expected net profit": "loses less",
+    "ROI": "loses a smaller share of its cost",
+}
 
 
 @dataclass(frozen=True)
@@ -103,16 +108,17 @@ def differences(candidates: Sequence[Candidate]) -> tuple[Difference, ...]:
     found = []
     for left, right in combinations(candidates, 2):
         result = compare(left.evaluation, right.evaluation)
-        better = (
-            [_BETTER[name] for name in names if name in _BETTER]
-            for names in (result.left_advantages, result.right_advantages)
-        )
-        found.append(
-            Difference(
-                (left.title, right.title), tuple(listed(texts) if texts else "" for texts in better)
-            )
-        )
+        better = (_better(left, result.left_advantages), _better(right, result.right_advantages))
+        found.append(Difference((left.title, right.title), better))
     return tuple(found)
+
+
+def _better(candidate: Candidate, advantages: Sequence[str]) -> str:
+    profit = candidate.evaluation.economics.expected_net_profit
+    loses = profit is not None and profit.amount < 0
+    words = _BETTER | _LOSES_LESS if loses else _BETTER
+    texts = [words[name] for name in advantages if name in words]
+    return listed(texts) if texts else ""
 
 
 # Where the deals come from

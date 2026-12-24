@@ -30,10 +30,11 @@ it. A listing on eBay is looked up again every time, and what eBay says about it
 overwritten by what you type. Nothing that you change on that page is stored.
 
 For each pair, Flipper names what each one is better at, among the things that are known about both:
-the profit, the return, the money tied up, the time until it sells, and the profit a day. It does
-not add these up, and it does not choose. Being better at everything that is known is still no
-advice to buy. Amounts in different currencies are not weighed against each other, although a
-return, which has no currency, is.
+the profit, the return, the money tied up, the time until it sells, and the profit a day. The last
+one counts only when both earn something, because a loss gets smaller per day the longer it takes.
+Flipper does not add these up, and it does not choose. Being better at everything that is known is
+still no advice to buy. Amounts in different currencies are not weighed against each other, although
+a return, which has no currency, is.
 
 ## Why Flipper has no sold prices of its own
 

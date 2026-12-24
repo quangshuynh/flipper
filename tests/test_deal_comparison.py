@@ -183,6 +183,33 @@ def test_one_that_is_better_at_nothing_is_said_so(browser, store):
     assert "Samsung 9100 PRO 4TB is not better at anything that is known about both." in text
 
 
+def test_of_two_losses_the_smaller_one_leaves_you_nothing_either(browser, store):
+    """Each of them has 70.00 of selling costs."""
+
+    def plan(title: str, resale: str, days: str, price: str = "430") -> None:
+        changes = {"expected_resale": resale, "minimum_sale_days": "3", "maximum_sale_days": days}
+        _planned(browser, CPU_PLAN | changes, **CPU | {"title": title, "base_price": price})
+
+    plan("Loses ten", "490", "10")
+    plan("Loses twenty", "480", "40")
+    text = _text(_compare(browser, "P0001", "P0002"))
+    assert "Loses ten loses less, loses a smaller share of its cost and should sell sooner." in text
+    assert "Loses twenty is not better at anything that is known about both." in text
+
+    # Twenty of 1,000.00 is a smaller share than ten of 430.00.
+    plan("A dear one", "1050", "40", price="1000")
+    text = _text(_compare(browser, "P0001", "P0003"))
+    assert "Loses ten loses less, ties up less money and should sell sooner." in text
+    assert "A dear one loses a smaller share of its cost." in text
+
+    # Neither one that breaks even nor one that earns something is told as a loss.
+    plan("Breaks even", "500", "10")
+    plan("Earns ten", "510", "10")
+    for better, other in ((4, 1), (5, 4), (5, 1)):
+        page = _compare(browser, f"P000{better}", f"P000{other}")
+        assert "leaves you more and has the higher return." in _text(page)
+
+
 def test_a_change_counts_only_for_this_comparison(browser, store):
     _planned(browser)
     _watch(browser, title="Another SSD", base_price="500")

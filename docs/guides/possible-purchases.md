@@ -109,8 +109,9 @@ sell, the Deal Score, and what is still unknown. Results of an [eBay search](eba
 be compared with them, too.
 
 - **What each is better at** says in words which one leaves you more, has the higher return, ties up
-  less money, or should sell sooner. It does not pick a winner: a small profit soon can be worth
-  more to you than a larger one later.
+  less money, or should sell sooner. When both would lose money, it says which one loses less, and
+  it compares the profit a day only when both earn something. It does not pick a winner: a small
+  profit soon can be worth more to you than a larger one later.
 - **Change the assumptions** lets you try other numbers. They count only for this comparison, and
   **Use the saved assumptions again** takes you back.
 
