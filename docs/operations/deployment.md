@@ -289,7 +289,8 @@ Then set `FLIPPER_DATA_DIR=/var/data/flipper-live` in Render's environment. Rend
 instance before it starts the new one, so the database is never replaced underneath a running
 server. The entrypoint gives the new directory to the app user, and startup finds the schema already
 current, so no data changes. That holds when your computer ran the same version of Flipper; a newer
-version on the server upgrades the database at its first start.
+version on the server upgrades the database at its first start, and keeps a copy from before the
+upgrade beside it.
 
 After the restart, run the same `verify-restore` and `fingerprint` commands again. The fingerprint
 must be unchanged.
@@ -357,9 +358,9 @@ Do not copy the local keyring token to the server. Reauthorizing is the supporte
 | Action | Effect on data |
 | --- | --- |
 | Restart service | None. Same disk, same database. |
-| Deploy a new commit | Old instance stops, new image starts on the same disk. Migrations run only if a newer schema ships. |
+| Deploy a new commit | Old instance stops, new image starts on the same disk. Migrations run only if a newer schema ships, after a copy of the database was kept beside it. The disk needs room for that copy. |
 | Change an environment variable | Redeploy as above |
-| Failed deploy (startup error, bad secret) | New instance never serves; the disk is unchanged |
+| Failed deploy (startup error, bad secret) | New instance never serves; the records are unchanged |
 
 A few seconds of downtime per deploy is expected with a disk.
 
@@ -384,7 +385,9 @@ directory plus a `FLIPPER_DATA_DIR` switch, as in the cutover.
 
 A bad application release is rolled back by redeploying the previous commit from Render. Data on the
 disk is unaffected, unless the release ran a new migration. Migrations are forward-only, and the app
-refuses a database newer than its code, so restore a pre-release backup in that case.
+refuses a database newer than its code. In that case go back to the [copy from before the
+upgrade](troubleshooting.md#i-want-to-go-back-to-an-older-version), which the log names, or restore
+a pre-release backup.
 
 ## Logs and privacy
 

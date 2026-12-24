@@ -422,7 +422,7 @@ def _is_demonstration(tables: tuple[_Table, ...]) -> bool:
 
 def _spreadsheets(copy: Path) -> tuple[bytes, bytes]:
     """The two CSV files Flipper already offers, built from the same copy as everything else."""
-    store = InventoryStore(copy, reuse_schema_check=True)
+    store = InventoryStore(copy, reuse_schema_check=True, copy_before_upgrade=False)
     try:
         return export_inventory_csv(store), export_sales_csv(store)
     except CsvExportError as exc:

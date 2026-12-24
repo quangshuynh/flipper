@@ -121,7 +121,8 @@ of them.
 Flipper asks for a serial number instead of taking it as part of the command, because your shell
 keeps a history of commands. It also reads one from standard input. Every command masks serial
 numbers except `inventory serial reveal`. `inventory serial remove` erases one from the database for
-good. Only a backup or an export that you made before can still have it:
+good. Only a backup, an export, or a copy from before an update can still have it, if it was made
+before:
 
 ```bash
 python main.py inventory serial add Q0001 --label GPU

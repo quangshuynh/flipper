@@ -59,9 +59,21 @@ purchase](guides/possible-purchases.md) instead.
 ### Where your records are
 
 Set `FLIPPER_DATA_DIR` to keep your records in another folder (see
-[Configuration](reference/configuration.md#storage-locations)). When you start a newer version of
-Flipper, it brings an older database up to date once, and it does not start if that fails. **Back up
-before you update**, because there is no way back to an older version except a backup.
+[Configuration](reference/configuration.md#storage-locations)).
+
+### Install a newer version
+
+The first start of a newer version, or its first command, brings your records up to date. Before it
+changes anything, Flipper keeps a copy of the database as it was, in the same folder. The copy is
+named after the old version of the database, for example `flipper_inventory.before-upgrade-v15.db`,
+and Flipper says where it is, in the window in which you started it. If there is no room for the
+copy, or if the upgrade fails, nothing is changed.
+
+An older version cannot open the upgraded records, so this copy is your [way
+back](operations/troubleshooting.md#i-want-to-go-back-to-an-older-version). Flipper never overwrites
+or deletes it. Delete it yourself once you are sure that you stay with the new version. It holds no
+attached files, because an upgrade does not touch them. A [backup](guides/data-export.md) from
+before the update has everything and can lie on another drive, so it is still a good idea.
 
 ### Sign in, and use your phone
 

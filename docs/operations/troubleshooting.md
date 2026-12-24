@@ -10,6 +10,26 @@ Set `FLIPPER_INVENTORY_DB` (or `FLIPPER_DATA_DIR`) before starting Uvicorn and c
 server migrates the selected database at startup. Do not point tests at a developer database. If
 every page says that these records are examples, you opened the [demo](../guides/demo.md).
 
+## Your records were not upgraded
+
+A newer version of Flipper keeps a copy of your database beside it before it changes anything. The
+message says why that was not possible, for example because there is no room on the drive. Your
+records are as they were. Free as much space as the database needs, or make its folder writable, and
+start Flipper again.
+
+## I want to go back to an older version
+
+An older version refuses records that a newer one has upgraded. The copy from before the upgrade
+lies beside the database and is named after the old version of the database, for example
+`flipper_inventory.before-upgrade-v15.db`:
+
+1. Stop Flipper, and install the older version again.
+2. Rename `flipper_inventory.db`, for example to `flipper_inventory.newer.db`.
+3. Copy the file from before the upgrade, and name the new copy `flipper_inventory.db`.
+
+Everything that you recorded after the upgrade is missing in it. Without such a copy, [restore a
+backup](../guides/data-export.md#restore) from before the upgrade.
+
 ## A profit stays provisional
 
 The page of the sale names what is still unknown: a selling cost that nobody confirmed, or a cost of

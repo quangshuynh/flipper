@@ -40,8 +40,9 @@ SQLite under `inventory/` is authoritative and versioned by ordered
 [migrations](testing-migrations.md). `storage_config.py` resolves writable locations for both faces.
 The web app migrates its database once during startup and fails to start on error. Request stores
 then skip the schema check, while each SQLite operation still opens and closes its own connection.
-Stores of the command line check migrations on every operation. Attachments are controlled local
-files.
+Stores of the command line check migrations on every operation. Before the first migration of older
+records, a [copy of the database](testing-migrations.md#schema-versions) is kept. Attachments are
+controlled local files.
 
 New facts about an item or a sale go into tables of their own, so an older table never changes its
 meaning. Three rules hold for all of them:

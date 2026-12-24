@@ -32,8 +32,13 @@ and non-reuse of Q-numbers. A presentation or documentation change should not ne
 Versions 1 to 15 are in `inventory/store.py`. Later ones are in `inventory/migrations.py`, one
 function each, in the order in which they run. Whatever a database lacks is applied in one
 transaction, so an upgrade happens completely or not at all. A version that was released is never
-edited, and there is no downgrade: [make a backup](../operations/backup-boundary.md) before you
-upgrade records that you need.
+edited, and there is no downgrade.
+
+Before the first change, `inventory/upgrade_copy.py` keeps a complete copy of the old database
+beside it, as `<name>.before-upgrade-v<old version>.db`, and the store logs where it is. A failure
+to make the copy stops the upgrade. An earlier copy is never overwritten, and one that is the same
+is used again, so an upgrade that fails at every start does not leave a new file each time. There is
+no copy of a database without records, of a demo, or of the scratch copy that an export works on.
 
 Schema v11 adds durable research snapshots. It preserves existing rows, creates no snapshot
 automatically, and stores bounded version-1 research payloads with authoritative UTC save times.

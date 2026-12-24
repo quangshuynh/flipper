@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -17,7 +18,10 @@ from inventory.costs import ALL_IN, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
 from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
+from inventory.upgrade_copy import keep_copy, worth_a_copy
 from marketplace.channels import own_ebay_listing
+
+logger = logging.getLogger(__name__)
 
 VALID_STATUSES = ("acquired", "listed", "sold", "archived")
 SALE_COST_TYPES = ("marketplace_fee", "shipping_cost", "refund", "other_adjustment")
@@ -552,12 +556,15 @@ class InventoryStore:
         clock=None,
         reuse_schema_check: bool = False,
         schema_verified: bool = False,
+        copy_before_upgrade: bool = True,
     ) -> None:
         """Create a store for one database path.
 
         ``schema_verified`` lets a caller that already ran ``initialize()`` successfully for this
         path in the current process skip the redundant check. It only takes effect together
         with ``reuse_schema_check``; the default store still checks on every operation.
+
+        ``copy_before_upgrade`` is only turned off for a file that is a copy itself.
         """
         if schema_verified and not reuse_schema_check:
             raise ValueError("schema_verified requires reuse_schema_check")
@@ -565,6 +572,7 @@ class InventoryStore:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._reuse_schema_check = reuse_schema_check
         self._initialized = schema_verified
+        self._copy_before_upgrade = copy_before_upgrade
 
     def _utc_now(self) -> str:
         value = self._clock()
@@ -584,7 +592,8 @@ class InventoryStore:
         return connection
 
     def initialize(self) -> None:
-        """Apply all pending migrations in order."""
+        """Apply all pending migrations in order, after keeping a copy of older records."""
+        kept = None
         connection = self._connect()
         try:
             has_migrations = connection.execute(
@@ -614,6 +623,13 @@ class InventoryStore:
             }
             if any(version > CURRENT_SCHEMA_VERSION for version in versions):
                 raise RuntimeError("inventory database schema is newer than this Flipper version")
+            if (
+                self._copy_before_upgrade
+                and versions
+                and not versions.issuperset(range(1, CURRENT_SCHEMA_VERSION + 1))
+                and worth_a_copy(connection)
+            ):
+                kept = keep_copy(self.path, max(versions))
             if 1 not in versions:
                 connection.execute(
                     """CREATE TABLE inventory_id_sequence (
@@ -1151,6 +1167,13 @@ class InventoryStore:
             raise
         finally:
             connection.close()
+        if kept is not None:
+            # A command shows this on its error stream, and the web app in its log.
+            logger.warning(
+                "Your records were upgraded for this version of Flipper. "
+                "A copy from before the upgrade is kept in %s",
+                kept,
+            )
 
     def _ensure_initialized(self) -> None:
         """Initialize once per store instance while keeping explicit checks repeatable."""
