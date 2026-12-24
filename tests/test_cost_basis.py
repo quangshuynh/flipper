@@ -79,6 +79,15 @@ def test_ambiguous_amounts_are_rejected_instead_of_guessed(text):
         parse_usd(text, "price")
 
 
+@pytest.mark.parametrize("text", ["1.250", "$1.000", "12.500", "0.100", "1,250.000"])
+def test_three_digits_after_a_point_are_not_taken_for_cents(text):
+    """In much of the world, 1.250 is more than a thousand. Stored as 1.25 nobody would notice."""
+    with pytest.raises(InventoryValidationError, match="^price must have at most two decimal"):
+        parse_usd(text, "price")
+    # A number that the program worked out has no such second reading.
+    assert parse_usd(Decimal("1.2500"), "price") == 125
+
+
 def test_dates_allow_a_local_calendar_ahead_of_utc_but_not_the_future():
     now = "2026-12-22T23:30:00Z"
     assert parse_day("2026-12-23", "sale date", now=now) == "2026-12-23"

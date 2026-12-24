@@ -45,11 +45,20 @@ def parse_usd(value: str | Decimal | int | None, label: str) -> int | None:
         cents = Decimal(text) * 100
     except InvalidOperation as exc:  # pragma: no cover - the pattern already excludes this
         raise InventoryValidationError(f"{label} must be a dollar amount such as 249.99") from exc
-    if cents != cents.to_integral_value():
+    typed = not isinstance(value, Decimal)
+    if cents != cents.to_integral_value() or (typed and _has_a_third_place(text)):
         raise InventoryValidationError(f"{label} must have at most two decimal places")
     if cents > MAX_USD_CENTS:
         raise InventoryValidationError(f"{label} is too large")
     return int(cents)
+
+
+def _has_a_third_place(text: str) -> bool:
+    """Whether a typed number has three digits after its point, such as 1.250.
+
+    In much of the world that is more than a thousand, so it is not even read as 1.25.
+    """
+    return len(text.partition(".")[2]) > 2
 
 
 def required_usd(value: str | Decimal | int | None, label: str) -> int:
@@ -67,9 +76,9 @@ def parse_percent(value: str | None, label: str, *, highest: int = 100) -> int |
         return None
     if not _PLAIN_AMOUNT.fullmatch(text):
         raise InventoryValidationError(f"{label} must be a percentage such as 13.6")
-    points = Decimal(text) * 100
-    if points != points.to_integral_value():
+    if _has_a_third_place(text):
         raise InventoryValidationError(f"{label} must have at most two decimal places")
+    points = Decimal(text) * 100
     if points > highest * 100:
         raise InventoryValidationError(f"{label} must be at most {highest}%")
     return int(points)

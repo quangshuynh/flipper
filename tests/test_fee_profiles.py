@@ -242,6 +242,8 @@ def test_a_rate_below_zero_keeps_its_size(points, text):
 
 
 def test_a_blank_percentage_is_unknown():
+    with pytest.raises(InventoryValidationError, match="^rate must have at most two decimal"):
+        parse_percent("1.000", "rate")  # 1 % or 1000 %?
     assert parse_percent(" ", "rate") is None
     assert parse_percent(None, "rate") is None
     assert parse_percent("%", "rate") is None
