@@ -106,6 +106,31 @@ def test_domain_rejects_currency_mismatch_and_negative_amount():
         )
 
 
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"components": [EconomicComponent("refund", Decimal("NaN"), "USD")]}, "component amounts"),
+        ({"components": [EconomicComponent("refund", Decimal(1), "USD", "add")]}, "effect must be"),
+        ({"sourcing_travel_cost": Decimal("-0.01")}, "sourcing travel cost must be finite"),
+        ({"sourcing_travel_cost": Decimal("Infinity")}, "sourcing travel cost must be finite"),
+        ({"additional_cost": Decimal("Infinity")}, "additional item cost must be finite"),
+    ],
+    ids=["no number", "no known effect", "negative trip", "endless trip", "endless extra cost"],
+)
+def test_no_result_is_worked_out_from_an_amount_that_cannot_be_one(wrong, message):
+    known = {
+        "gross": Decimal("10"),
+        "acquisition_cost": Decimal("1"),
+        "currency": "USD",
+        "acquisition_currency": "USD",
+        "components": [],
+    }
+    assert calculate_sale_economics(**known).recorded_profit == 9
+    assert calculate_sale_economics(**known, additional_cost=Decimal(-2)).recorded_profit == 11
+    with pytest.raises(ValueError, match=message):
+        calculate_sale_economics(**known | wrong)
+
+
 def test_v4_migration_preserves_sale_and_starts_with_zero_components(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     sale = sold_inventory(store)

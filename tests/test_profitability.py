@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from itertools import product
 
 import pytest
@@ -21,6 +22,7 @@ from sales.profitability import (
     price_for_net,
     price_for_profit,
     price_for_roi,
+    purchase_tax_cents,
     return_on_investment,
 )
 
@@ -292,6 +294,7 @@ def test_return_on_investment_is_a_ratio_of_the_item_cost():
     assert return_on_investment(2500, 10000) == Decimal("0.25")
     assert return_on_investment(-2500, 10000) == Decimal("-0.25")
     assert return_on_investment(0, 10000) == 0
+    assert return_on_investment(3, 1) == 3  # an item that cost a single cent still has a return
 
 
 @pytest.mark.parametrize(("profit", "cost"), [(None, 10000), (2500, None), (2500, 0), (0, 0)])
@@ -379,6 +382,10 @@ def test_profit_target_is_added_to_the_item_cost():
 )
 def test_roi_target_is_really_met_after_rounding(roi_bps, price):
     assert price_for_roi(333, roi_bps, assume()).price_cents == price
+
+
+def test_an_item_that_cost_one_cent_still_has_a_price_for_its_return():
+    assert price_for_roi(1, 10_000, assume(label=100)) == PriceTarget(102)
 
 
 def test_roi_price_for_a_free_item_is_refused_with_a_reason():
@@ -577,6 +584,48 @@ def test_target_price_matches_a_scan_with_random_fees(seed):
     assert_matches_scan(random_assumptions(random.Random(seed)), (0, 1, 9, 80, 400, 800))
 
 
+@pytest.mark.parametrize(
+    ("sale", "target", "price"),
+    [
+        (
+            {"percent": 169, "promoted": 1237, "payment": 6, "shipping": 1295, "tax": 932},
+            48_312,
+            55_834,
+        ),
+        (
+            {"percent": 846, "promoted": 84, "payment": 242, "shipping": 1295, "tax": 546},
+            58_806,
+            65_803,
+        ),
+        (
+            {
+                "percent": 1350,
+                "promoted": 573,
+                "payment": 3,
+                "tax": 504,
+                **ON_PRICE_ONLY,
+                "shipping": 500,
+            },
+            59_473,
+            73_934,
+        ),
+    ],
+)
+def test_four_roundings_in_the_same_direction_are_all_expected(sale, target, price):
+    # Rounding moves what these orders keep by more than 1.6 cents, which few orders ever reach.
+    assumptions = assume(fee_on_tax=True, **sale)
+    assert price_for_net(target, assumptions) == PriceTarget(price)
+    assert estimate_sale(price, assumptions).net_cents == target
+    assert estimate_sale(price - 1, assumptions).net_cents < target
+
+
+def test_a_tax_rate_of_zero_adds_nothing_even_to_a_very_large_price():
+    sale = assume(payment=299, tax=0)
+    price = price_for_net(10**9, sale).price_cents
+    assert estimate_sale(price, sale).net_cents == 10**9
+    assert estimate_sale(price - 1, sale).net_cents < 10**9
+
+
 TAX_IN_EVERY_FEE = {"percent": 4000, "promoted": 1000, "payment": 2141, "fee_on_tax": True}
 TAX_IN_THE_PAYMENT_FEE = {"percent": 3000, "promoted": 1999, "payment": 4629}
 
@@ -724,19 +773,32 @@ def test_purchase_limit_matches_a_scan(tax_bps):
 
 
 @pytest.mark.parametrize(
-    "wrong",
+    ("wrong", "name"),
     [
-        {"expected_price_cents": -1},
-        {"expected_price_cents": 99.99},
-        {"purchase_tax_bps": -1},
-        {"purchase_tax_bps": 10_001},
-        {"other_acquisition_cents": -1},
-        {"other_acquisition_cents": 5.5},
-        {"target_profit_cents": 20.5},
-        {"target_roi_bps": 25.5},
-        {"target_roi_bps": -10_001},
+        ({"expected_price_cents": -1}, "expected selling price"),
+        ({"expected_price_cents": 99.99}, "expected selling price"),
+        ({"purchase_tax_bps": -1}, "sales tax rate on the purchase"),
+        ({"purchase_tax_bps": 10_001}, "sales tax rate on the purchase"),
+        ({"purchase_tax_bps": Fraction(-1, 3)}, "sales tax rate on the purchase"),
+        ({"other_acquisition_cents": -1}, "other buying costs"),
+        ({"other_acquisition_cents": 5.5}, "other buying costs"),
+        ({"target_profit_cents": 20.5}, "target profit"),
+        ({"target_roi_bps": 25.5}, "target return"),
+        ({"target_roi_bps": -10_001}, "target return"),
     ],
 )
-def test_purchase_limit_rejects_numbers_that_are_not_whole_or_not_possible(wrong):
-    with pytest.raises(ValueError):
-        highest_purchase_price(**{"expected_price_cents": 10000, "assumptions": assume(), **wrong})
+@pytest.mark.parametrize("sale", [assume(), NOTHING_KNOWN], ids=["all known", "fees unknown"])
+def test_purchase_limit_rejects_numbers_that_are_not_whole_or_not_possible(wrong, name, sale):
+    with pytest.raises(ValueError, match=f"^{name} must be whole|^{name} must be a whole"):
+        highest_purchase_price(**{"expected_price_cents": 10000, "assumptions": sale, **wrong})
+
+
+@pytest.mark.parametrize("price", [-1, 99.99, True])
+def test_tax_is_only_worked_out_for_a_price_in_whole_cents(price):
+    with pytest.raises(ValueError, match="^purchase price must be a whole number of cents"):
+        purchase_tax_cents(price, 800)
+
+
+def test_a_worked_out_tax_rate_may_be_a_fraction_and_zero():
+    assert purchase_tax_cents(10_000, Fraction(2500, 3)) == 833
+    assert purchase_tax_cents(10_000, Fraction(0)) == 0

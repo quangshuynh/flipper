@@ -16,6 +16,7 @@ from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfileNotFoundError, FeeProfiles, preset_facts
 from marketplace.fees import preset
 from marketplace.pricing import ItemPricing, PricingInputs, parse_pricing, pricing_fields
+from sales.bounds import Bound
 
 OWN_FEES = PricingInputs(
     asking_price_cents=11999,
@@ -114,6 +115,27 @@ def test_every_recorded_cost_counts_and_unknown_parts_are_named(store, pricing):
     assert plan.unknown_costs == ("purchase tax",)
     assert plan.break_even.price_cents == 5676
     assert plan.asking.profit_cents == 10000 - 5676
+
+
+def test_a_loss_before_the_item_is_counted_makes_no_return_the_highest(store, pricing):
+    """The rest of the cost lowers the profit, but it spreads that loss over a higher cost."""
+    CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(3500, True, None, 800))
+    plan = pricing.save("Q0001", OWN_FEES)
+
+    low, high = plan.at(1000), plan.at(5000)
+    assert low.estimate.net_cents < 0 < high.estimate.net_cents
+    assert (low.bound, low.roi_bound) == (Bound.HIGHEST, Bound.OPEN)
+    assert (high.bound, high.roi_bound) == (Bound.HIGHEST, Bound.HIGHEST)
+
+    no_net = pricing.save("Q0001", replace(OWN_FEES, seller_shipping_cents=None)).at(5000)
+    assert (no_net.profit_cents, no_net.roi, no_net.roi_bound) == (None, None, Bound.HIGHEST)
+
+
+@pytest.mark.parametrize("unknown", ["own_rate_bps", "own_fixed_cents"])
+def test_half_a_fee_is_an_unknown_fee(pricing, unknown):
+    plan = pricing.save("Q0001", OWN_FEES)
+    half = replace(plan, inputs=replace(OWN_FEES, **{unknown: None}))
+    assert (half.schedule, half.fee_summary, half.missing) == (None, "", ("selling fees",))
 
 
 def test_without_a_purchase_price_the_net_is_known_but_no_profit_is_claimed(store, pricing):
@@ -304,13 +326,18 @@ def test_a_form_that_is_sent_back_unchanged_changes_nothing(inputs):
         ({"fee_rate_percent": "101", "fixed_fee": "0"}, "^fee rate must be at most 100%"),
         ({"fee_profile": "eBay"}, "^choose a fee profile from the list"),
         ({"fee_profile": "-1"}, "^choose a fee profile from the list"),
-        ({"fee_profile": "9" * 30}, "^choose a fee profile from the list"),
+        ({"fee_profile": "9" * 19}, "^choose a fee profile from the list"),
+        ({"fee_profile": "²"}, "^choose a fee profile from the list"),
         ({"target_roi": "1001"}, "^target return must be at most 1000%"),
     ],
 )
 def test_unusable_pricing_text_is_refused_by_name(fields, message):
     with pytest.raises(InventoryValidationError, match=message):
         parse_pricing(fields)
+
+
+def test_the_number_of_a_profile_may_be_as_long_as_the_database_can_count():
+    assert parse_pricing({"fee_profile": "9" * 18}).fee_profile_id == 10**18 - 1
 
 
 @pytest.mark.parametrize("own", [{"fee_rate_percent": "13.25"}, {"fixed_fee": "1"}])

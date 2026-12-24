@@ -59,7 +59,7 @@ def confirmed(store, sale):
     return store.list_reconciliation_confirmations().get(sale.internal_id, frozenset())
 
 
-def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012"):
+def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012", currency="USD"):
     return store.import_sale(
         inventory_id=inventory_id,
         marketplace="eBay",
@@ -68,7 +68,7 @@ def import_ebay(store, *, inventory_id="Q0001", order="12-34567-89012"):
         marketplace_sku=inventory_id,
         quantity=1,
         gross_amount=Decimal("400"),
-        currency="USD",
+        currency=currency,
         sold_at=datetime(2026, 11, 20, 18, tzinfo=timezone.utc),
     )
 
@@ -127,6 +127,33 @@ def test_a_sale_that_cannot_be_right_changes_nothing(store, facts, message):
         ManualSales(store).record("Q0001", facts)
     assert store.get("Q0001") == before
     assert store.list_sales(include_voided=True) == []
+
+
+def test_an_item_can_be_sold_on_the_day_it_was_bought(store):
+    ManualSales(store).record("Q0001", replace(LOCAL, sold_on="2026-11-01"))
+    assert store.get("Q0001").sold_at == "2026-11-01T12:00:00Z"
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"marketplace": " "}, "marketplace is required"),
+        ({"marketplace": "x" * 61}, "marketplace must be at most 60 characters"),
+        ({"note": "x" * 501}, "note must be at most 500 characters"),
+    ],
+)
+def test_the_words_of_a_sale_have_a_limit(wrong, message):
+    right = {
+        "marketplace": "x" * 60,
+        "sold_on": "2026-11-20",
+        "price": "420",
+        "buyer_shipping": "0",
+        "note": "x" * 500,
+    }
+    facts = parse_sale_facts(right)
+    assert (len(facts.marketplace), len(facts.note)) == (60, 500)
+    with pytest.raises(InventoryValidationError, match=message):
+        parse_sale_facts(right | wrong)
 
 
 def test_an_item_cannot_have_been_bought_after_it_was_sold(store):
@@ -201,6 +228,20 @@ def test_editing_a_manual_sale_moves_the_dates_and_keeps_both_values(store):
     assert ItemHistory(store).list("Q0001")[0].event_id == event.event_id
 
 
+def test_an_edited_sale_stays_between_the_purchase_and_the_return(store):
+    manual = ManualSales(store)
+    sale = manual.record("Q0001", LOCAL)
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28"))
+    for day, message in (
+        ("2026-10-31", "sale date 2026-10-31 is before Q0001 was bought on 2026-11-01"),
+        ("2026-11-29", "sale date 2026-11-29 is after the return on 2026-11-28"),
+    ):
+        with pytest.raises(InventoryValidationError, match=message):
+            manual.edit(sale.sale_id, replace(LOCAL, sold_on=day))
+    assert store.get_sale(sale.sale_id).sold_on == "2026-11-20"
+    assert manual.edit(sale.sale_id, replace(LOCAL, sold_on="2026-11-28")).sold_on == "2026-11-28"
+
+
 def test_what_was_taken_out_of_a_note_is_gone(store):
     """A note can be corrected and the history cannot, so the history never repeats one."""
     manual = ManualSales(store)
@@ -248,6 +289,50 @@ def test_voiding_and_restoring_brings_everything_back(store):
     assert store.get("Q0001").status == "sold"
 
 
+def test_the_history_tells_when_a_sale_was_recorded_voided_and_restored(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED)
+    corrections = SaleCorrections(store)
+    corrections.void(sale.sale_id, reason="Buyer never showed up")
+    corrections.restore(sale.sale_id)
+    corrections.void(sale.sale_id)
+
+    told = ItemHistory(store).list("Q0001")
+    assert [(event.kind, event.summary, event.changes) for event in told[:4]] == [
+        ("sale_voided", "Sale S000001 voided", {"status": ("sold", "acquired")}),
+        ("sale_restored", "Sale S000001 restored", {"status": ("acquired", "sold")}),
+        (
+            "sale_voided",
+            "Sale S000001 voided: Buyer never showed up",
+            {"status": ("sold", "acquired")},
+        ),
+        (
+            "sale_recorded",
+            "Sale S000001 recorded: USD 435.00 on Facebook Marketplace, sold 2026-11-20",
+            {"status": ("acquired", "sold")},
+        ),
+    ]
+    assert {event.subject_id for event in told[:4]} == {"S000001"}
+
+
+def test_the_listing_that_a_sale_ended_follows_the_sale(store):
+    listings = MarketplaceListings(store)
+    listing = listings.start(
+        "Q0001", platform="facebook", asking_price="430", listed_on="2026-11-05"
+    )
+
+    def ended():
+        [found] = listings.list("Q0001")
+        return found.ended_on
+
+    sale = ManualSales(store).record("Q0001", SHIPPED, listing_id=listing.listing_id)
+    corrections = SaleCorrections(store)
+    assert ended() == "2026-11-20"
+    corrections.void(sale.sale_id)
+    assert ended() is None
+    corrections.restore(sale.sale_id)
+    assert ended() == "2026-11-20"
+
+
 def test_a_voided_sale_cannot_come_back_over_a_newer_one(store):
     first = ManualSales(store).record("Q0001", LOCAL)
     corrections = SaleCorrections(store)
@@ -256,6 +341,24 @@ def test_a_voided_sale_cannot_come_back_over_a_newer_one(store):
     assert second.sale_id == "S000002"
     with pytest.raises(InventoryValidationError, match="since been sold as S000002"):
         corrections.restore(first.sale_id)
+
+
+def test_a_voided_sale_cannot_come_back_for_an_archived_item(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    corrections.void(sale.sale_id)
+    archive_item(store, "Q0001", reason="kept")
+    with pytest.raises(InventoryValidationError, match="Q0001 is archived; bring it back"):
+        corrections.restore(sale.sale_id)
+    assert (store.get_sale(sale.sale_id).voided, store.get("Q0001").status) == (True, "archived")
+
+
+def test_a_voided_sale_is_not_edited(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    SaleCorrections(store).void(sale.sale_id)
+    with pytest.raises(InventoryValidationError, match="S000001 is voided; restore it before"):
+        ManualSales(store).edit(sale.sale_id, replace(LOCAL, price_cents=41000))
+    assert facts_of(store.get_sale(sale.sale_id)) == LOCAL
 
 
 def test_a_voided_import_is_not_imported_again_silently(store):
@@ -370,6 +473,14 @@ def test_a_return_does_not_ask_for_a_refund_that_was_paid_in_full_before(store):
     assert (row.unknown_costs, row.realized_profit) == ((), Decimal("-31.35"))
 
 
+def test_the_refund_of_a_single_dollar_is_asked_for_too(store):
+    sale = ManualSales(store).record(
+        "Q0001", replace(LOCAL, price_cents=100), SellingCosts(0, 0, True)
+    )
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", None, 0, 0))
+    assert load_sale_row(store, store.get_sale(sale.sale_id)).unknown_costs == ("refunds",)
+
+
 def item_day(text):
     return datetime.fromisoformat(text).date()
 
@@ -418,6 +529,43 @@ def test_a_refund_cannot_exceed_what_is_left_of_the_sale(store):
     assert store.get("Q0001").status == "sold"
     assert SaleCorrections(store).list_returns() == []
 
+    # The buyer gave five dollars of the refund back, so that much can be refunded once more.
+    store.add_sale_cost(sale.sale_id, category="refund", amount=Decimal("5"), effect="increase")
+    with pytest.raises(InventoryValidationError, match=r"more than the USD 405.00"):
+        SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 40501))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 40500))
+
+
+def test_no_more_fees_come_back_than_were_recorded(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    with pytest.raises(InventoryValidationError, match=r"more than the USD 0.00 of fees recorded"):
+        corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, 1))
+    store.add_sale_cost(sale.sale_id, category="marketplace_fee", amount=Decimal("59.76"))
+    with pytest.raises(InventoryValidationError, match=r"more than the USD 59.76 of fees recorded"):
+        corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, 5977))
+    assert corrections.list_returns() == []
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", 42000, 5976))
+
+
+def test_only_a_sale_that_counts_can_come_back(store):
+    sale = ManualSales(store).record("Q0001", LOCAL)
+    corrections = SaleCorrections(store)
+    corrections.void(sale.sale_id)
+    with pytest.raises(InventoryValidationError, match="S000001 is voided, so nothing was return"):
+        corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28"))
+    assert corrections.list_returns() == []
+
+
+def test_the_amounts_of_a_return_are_dollars_and_the_sale_may_not_be(store):
+    sale, _ = import_ebay(store, currency="EUR")
+    corrections = SaleCorrections(store)
+    for amounts in ((1,), (None, 1), (None, None, 1)):
+        with pytest.raises(InventoryValidationError, match="was paid in EUR; record the return"):
+            corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28", *amounts))
+    corrections.record_return(sale.sale_id, ReturnFacts("2026-11-28"))
+    assert store.get("Q0001").status == "acquired"
+
 
 def test_canceling_a_return_puts_the_sale_back_exactly(store):
     store.transition_status("Q0001", "listed")
@@ -433,6 +581,10 @@ def test_canceling_a_return_puts_the_sale_back_exactly(store):
 
     assert load_sale_row(store, canceled.sale) == before
     assert (canceled.still_counted, canceled.to_confirm) == ((), ())
+    told = ItemHistory(store).list("Q0001")[0]
+    assert (told.kind, told.subject_id) == ("return_cancelled", "R000001")
+    assert told.summary == "R000001 canceled; sale S000001 stands again"
+    assert told.changes == {"status": ("listed", "sold")}
     assert store.get("Q0001") == item
     assert store.get("Q0001").listed_at == listed_at
     assert corrections.list_returns(sale.sale_id)[0].active is False
@@ -572,6 +724,7 @@ def test_a_return_leaves_an_item_sold_while_another_sale_counts(store):
 
     item = store.get("Q0001")
     assert (item.status, item.sold_at) == ("sold", second.sold_at)
+    assert SaleCorrections(store).stays_sold_as(second) is None  # the first one came back
     assert ItemHistory(store).list("Q0001")[0].changes == {}
     assert check_records(store).findings == ()
     # The second sale can come back like any other, and only then is the item in stock.
@@ -582,10 +735,16 @@ def test_a_return_leaves_an_item_sold_while_another_sale_counts(store):
 def test_a_void_leaves_an_item_sold_while_another_sale_counts(store):
     first, second = sell_twice(store)
     corrections = SaleCorrections(store)
+    store.add(title="Fan", source="Shop", acquired_at="2026-11-01", acquisition_cost="10")
+    other = ManualSales(store).record("Q0002", LOCAL)
+    assert corrections.stays_sold_as(first) == second.sale_id
+    assert corrections.stays_sold_as(second) == first.sale_id
+    assert corrections.stays_sold_as(other) is None
     corrections.void(second.sale_id)
     item = store.get("Q0001")
     assert (item.status, item.sold_at) == ("sold", first.sold_at)
     assert check_records(store).findings == ()
+    assert corrections.stays_sold_as(first) is None  # the voided one does not count any more
     corrections.void(first.sale_id)
     assert (store.get("Q0001").status, store.get("Q0001").sold_at) == ("acquired", None)
 

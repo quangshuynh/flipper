@@ -104,6 +104,9 @@ def test_switches_that_are_not_ticked_are_off_and_an_unknown_tax_rate_stays_unkn
     assert facts.schedule == FeeSchedule(on_buyer_shipping=False, on_sales_tax=False)
     assert facts.buyer_tax_bps is None
     assert (facts.source_url, facts.checked_on, facts.note) == ("", None, "")
+    # Sent back to the form, what is unknown is a blank field and not a word.
+    sent_back = profile_fields(facts)
+    assert (sent_back["buyer_tax"], sent_back["checked_on"], sent_back["note"]) == ("", "", "")
 
 
 @pytest.mark.parametrize(

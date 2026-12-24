@@ -149,9 +149,10 @@ def test_itemized_costs_add_up_exactly_and_unknown_parts_stay_visible(store):
     assert basis.complete
 
 
-def test_tax_cannot_be_added_on_top_of_an_all_in_price():
+@pytest.mark.parametrize("part", [{"tax": "14.85"}, {"shipping": "9.50"}, {"tax": "0"}])
+def test_tax_and_shipping_cannot_be_added_on_top_of_an_all_in_price(part):
     with pytest.raises(InventoryValidationError, match="everything you paid"):
-        parse_purchase_costs(price="180", all_in=True, tax="14.85")
+        parse_purchase_costs(price="180", all_in=True, **part)
 
 
 @pytest.mark.parametrize(
@@ -204,6 +205,7 @@ def test_expenses_are_voided_and_restored_instead_of_deleted(store):
     )
     assert (paste.expense_id, refund.expense_id) == ("E000001", "E000002")
     assert refund.signed_cents == -2500
+    assert ledger.seller_refunds("Q0001") == [refund]
     assert store.get("Q0001").cost_basis.recorded == Decimal("184.99")
 
     voided = ledger.void_expense("e000001", reason="Entered twice")
@@ -216,14 +218,18 @@ def test_expenses_are_voided_and_restored_instead_of_deleted(store):
     with pytest.raises(InventoryValidationError, match="not voided"):
         ledger.restore_expense("E000001")
 
-    kinds = [event.kind for event in reversed(ItemHistory(store).list("Q0001"))]
-    assert kinds == [
-        "added",
-        "expense_added",
-        "expense_added",
-        "expense_voided",
-        "expense_restored",
+    told = [(event.kind, event.summary) for event in reversed(ItemHistory(store).list("Q0001"))]
+    assert told[1:] == [
+        ("expense_added", "E000001: Cleaning and packing supplies USD 9.99 on 2026-11-02"),
+        ("expense_added", "E000002: Refund from the seller USD 25.00 on 2026-11-03"),
+        (
+            "expense_voided",
+            "E000001: Cleaning and packing supplies USD 9.99 voided (Entered twice)",
+        ),
+        ("expense_restored", "E000001: Cleaning and packing supplies USD 9.99 restored"),
     ]
+    ledger.void_expense("E000002")
+    assert ledger.seller_refunds("Q0001") == []
     assert len(ledger.list_expenses("Q0001")) == 2
 
 
@@ -255,8 +261,9 @@ def test_expenses_need_an_existing_item_and_expense(store):
         CostLedger(store).add_expense(
             "Q0009", category="repair", amount="5", incurred_on="2026-11-02"
         )
-    with pytest.raises(ExpenseNotFoundError):
-        CostLedger(store).void_expense("E000009")
+    for ask in (CostLedger(store).void_expense, CostLedger(store).get_expense):
+        with pytest.raises(ExpenseNotFoundError, match="expense E000009 was not found"):
+            ask("E000009")
 
 
 def test_an_unknown_part_keeps_a_fully_reviewed_sale_provisional(store):
