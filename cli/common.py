@@ -300,6 +300,13 @@ def heading(record: InventoryRecord) -> str:
     return f"{record.inventory_id}: {record.title}"
 
 
+def print_priced(record: InventoryRecord) -> None:
+    """Begin a list of amounts with the item, and say what they are for if it is several units."""
+    print(heading(record))
+    if record.quantity != 1:
+        print(f"Every amount is for all {record.quantity} units together, as its cost is")
+
+
 def capital(text: str) -> str:
     """Begin a line with text that also stands in the middle of one."""
     return f"{text[:1].upper()}{text[1:]}"

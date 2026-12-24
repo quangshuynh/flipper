@@ -2,6 +2,7 @@
 {% import "partials/values.html" as v %}
 {% import "partials/forms.html" as f with context %}
 {% import "partials/evidence.html" as e with context %}
+{% import "partials/selling.html" as s %}
 {% set any_price = sold or asking or left_out %}
 {% block item %}
 <div class="with-receipt">
@@ -23,6 +24,7 @@
 </section>
 
 <div class="stack">
+{{ s.for_all_units(record, in_stock) }}
 {% if any_price %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">What similar ones sold for</h2>
 {{ e.estimate_text(estimate, confidence) }}
 {% if chart %}{{ e.drawing(chart) }}{% endif %}

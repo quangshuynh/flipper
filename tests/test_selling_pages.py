@@ -59,6 +59,38 @@ def _offer(store, item, amount="480", received_on="2026-06-10", **fields):
     return Offers(store).receive(item, amount=amount, received_on=received_on, **where, **fields)
 
 
+def test_every_price_of_several_units_is_for_all_of_them(browser, store, item):
+    listing = _list(store, item)
+    offer = _offer(store, item, listing_id=listing.listing_id)
+    pages = [
+        f"/inventory/Q0001/{page}"
+        for page in (
+            "pricing",
+            "research",
+            "selling",
+            f"listings/{listing.listing_id}",
+            f"offers/{offer.offer_id}",
+        )
+    ]
+    for page in pages:
+        assert "stands for" not in _text(browser.get(page))
+
+    store.update(item, quantity=3)
+    for page in pages:
+        shown = browser.get(page)
+        assert (
+            "Q0001 stands for 3 units, and its cost is for all of them. "
+            "So is every amount on this page."
+        ) in _text(shown)
+        # What to do about it stands on every page once.
+        assert shown.text.casefold().count("set the quantity to 1</a>") == 1
+
+    archive_item(store, item, reason="kept")
+    left = _text(browser.get("/inventory/Q0001/pricing"))
+    assert "So is every amount on this page." in left
+    assert "set the quantity" not in left
+
+
 def _value(page, control):
     """What a field starts with, or the chosen option of a list."""
     select = re.search(rf'<select id="{control}".*?</select>', page.text, re.S)

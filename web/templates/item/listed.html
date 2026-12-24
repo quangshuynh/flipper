@@ -14,6 +14,7 @@
 {{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, fees, listing) }}
 </section>{% endif %}
 <div class="stack">
+{{ s.for_all_units(record, in_stock) }}
 <section class="panel" aria-labelledby="listing-title"><div class="panel-head"><h2 id="listing-title">{{ 'Listed' if listing.active else 'Was listed' }} on {{ listing.label }}</h2>{% if listing.url %}<a class="button secondary" href="{{ listing.url }}" target="_blank" rel="noopener noreferrer nofollow">Open on {{ listing.label }}</a>{% endif %}</div>
 <dl class="detail-list facts">
 <div><dt>{{ 'Asking price' if listing.active else 'Last asking price' }}</dt><dd>{{ listing.asking_price_cents|cents }}{% if prices|length > 1 %}<small>Since {{ prices[-1].effective_on }}</small>{% endif %}</dd></div>

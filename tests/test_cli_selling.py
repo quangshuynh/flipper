@@ -469,6 +469,21 @@ def test_an_offer_is_judged_by_the_fees_of_its_own_marketplace(item):
     )
 
 
+def test_every_price_of_several_units_is_for_all_of_them(item):
+    item('fees add --name "My eBay" --marketplace ebay --percent 13 --fixed 0')
+    item("offers add Q0001 --marketplace ebay --amount 200")
+    commands = ("inventory price Q0001 --fee-profile 1 --shipping-cost 0", "offers list")
+    for command in commands:
+        assert "units" not in item(command)
+
+    item("inventory update Q0001 --quantity 3")
+    plan, offers = map(item, commands)
+    assert plan.startswith(
+        "Q0001: RTX 3070\nEvery amount is for all 3 units together, as its cost is\n"
+    )
+    assert offers.endswith("of its cost. For all 3 units together.\n")
+
+
 def test_no_line_ends_between_a_currency_and_its_amount(item):
     item("inventory price Q0001 --fee-rate 13 --fixed-fee 0.40 --shipping-cost 14")
     item("inventory set-costs Q0001 --tax 9")  # so shipping is unknown, and a profit is a limit

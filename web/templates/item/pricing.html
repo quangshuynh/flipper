@@ -17,6 +17,7 @@
 </section>
 
 <div class="stack">
+{{ s.for_all_units(record, in_stock) }}
 {% if ladder.rungs %}<section class="panel" aria-labelledby="ladder-title"><h2 id="ladder-title">What each price would leave you</h2>
 {% if needs %}<p class="caution">Flipper cannot work out the profit yet. It still needs {{ needs|join(', ') }}{% if in_stock %}, which you can enter below{% if plan.cost_cents is none %} and under <a href="{{ page }}/costs">Costs</a>{% endif %}{% endif %}.</p>{% endif %}
 <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ladder-title"><table class="table-rows ladder"><thead><tr><th scope="col">If it sells for</th><th scope="col">Price</th><th scope="col">You receive</th><th scope="col">Profit</th><th scope="col">Return</th></tr></thead><tbody>

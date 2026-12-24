@@ -34,6 +34,9 @@ are the price and 8% of tax, which is an assumption that you can change.
 
 **Try another price** adds any other amount for one look, without saving it.
 
+If an item stands for [more than one unit](listings-and-offers.md#record-the-sale), its cost is for
+all of them, and so is every price here.
+
 ## Enter your assumptions
 
 | Field | What it means |

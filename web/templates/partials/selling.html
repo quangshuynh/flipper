@@ -3,6 +3,9 @@
 
 {% macro less(amount, currency='USD') %}{% if amount is none %}{{ v.unknown() }}{% elif amount == 0 %}{{ 0|cents(currency) }}{% else %}{{ (-amount)|cents(currency) }}{% endif %}{% endmacro %}
 
+{# What an item cost is for all of its units, so an amount that is set against it has to be, too. #}
+{% macro for_all_units(record, can_split=false) %}{% if record.quantity != 1 %}{% set item = '/inventory/' ~ record.inventory_id %}<p class="caution">{{ record.inventory_id }} stands for {{ record.quantity }} units, and its cost is for all of them. So is every amount on this page.{% if can_split %} To price each one by itself, <a href="{{ item }}/edit">set the quantity to 1</a>, <a href="{{ item }}/costs">correct its cost</a>, and add the others as items of their own.{% endif %}</p>{% endif %}{% endmacro %}
+
 {% macro estimate_lines(outcome, cost_cents, unknown_costs=()) %}
 {% set sale = outcome.estimate %}
 <dl>

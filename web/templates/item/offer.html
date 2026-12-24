@@ -16,6 +16,7 @@
 </section>
 
 <div class="stack">
+{{ s.for_all_units(record, in_stock) }}
 <section class="panel" aria-labelledby="offer-title"><h2 id="offer-title">{{ offer.amount_cents|cents }} on {{ offer.label }}</h2>
 {% if check.remarks %}<ul class="checklist">{% for remark in check.remarks %}<li>{{ remark }}</li>{% endfor %}</ul>{% endif %}
 <dl class="detail-list">

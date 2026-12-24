@@ -18,9 +18,9 @@ from cli.common import (
     day_or_today,
     edited,
     gain,
-    heading,
     line,
     money,
+    print_priced,
     print_unknown,
     print_unknown_costs,
     print_wrapped,
@@ -112,7 +112,7 @@ def _price(store: InventoryStore, args: argparse.Namespace) -> None:
 
 def _print_plan(store: InventoryStore, record: InventoryRecord, plan: PricingPlan) -> None:
     inputs = plan.inputs
-    print(heading(record))
+    print_priced(record)
     print(f"Asking price: {money(inputs.asking_price_cents)}")
     print(f"Lowest offer you accept: {money(inputs.minimum_offer_cents)}")
     if plan.profile is not None:
@@ -457,7 +457,9 @@ def _print_check(store: InventoryStore, offer: OfferRecord, *, indent: str = "")
     )
     estimate = f"At {format_money(check.outcome.price_cents)}: {_left(check.outcome, plan)}"
     shipping = _shipping_not_noted(check.listing)
-    sentences = filter(None, (estimate, *check.remarks, check.fees, shipping))
+    units = store.get(offer.inventory_id).quantity
+    together = f"For all {units} units together" if units != 1 else ""
+    sentences = filter(None, (estimate, *check.remarks, check.fees, shipping, together))
     print_wrapped(f"{'. '.join(sentences)}.", indent=indent)
     missing = check.outcome.estimate.missing
     return [

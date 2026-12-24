@@ -361,6 +361,17 @@ def test_a_price_is_either_sold_or_asked(prospect):
 # What an item is worth
 
 
+def test_a_value_of_several_units_is_for_all_of_them(item):
+    commands = ("inventory value Q0001", "comparables estimate Q0001")
+    for command in commands:
+        assert "units" not in item(command)
+    item("inventory update Q0001 --quantity 3")
+    for command in commands:
+        assert item(command).startswith(
+            "Q0001: RTX 3070\nEvery amount is for all 3 units together, as its cost is\n"
+        )
+
+
 def test_a_value_is_dated_and_the_earlier_ones_stay(item):
     assert item("inventory value Q0001").startswith("Q0001: RTX 3070\nCurrent value: unknown")
     assert item(

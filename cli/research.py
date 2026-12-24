@@ -17,11 +17,11 @@ from cli.common import (
     counted,
     day_or_today,
     edited,
-    heading,
     line,
     money,
     money_range,
     one_line,
+    print_priced,
     print_unknown,
     print_wrapped,
     report_day,
@@ -477,7 +477,7 @@ def _estimate_item(store: InventoryStore, record: InventoryRecord) -> MarketEsti
     estimate = Comparables(store).estimate(
         record.inventory_id, condition=details.condition if details else None, today=report_day()
     )
-    print(heading(record))
+    print_priced(record)
     _print_estimate(estimate, USD)
     return estimate
 
@@ -601,7 +601,7 @@ def _value(store: InventoryStore, args: argparse.Namespace) -> None:
 def _print_values(record: InventoryRecord, values: ItemValues) -> None:
     history = values.history(record.inventory_id)
     current = current_of(history)
-    print(heading(record))
+    print_priced(record)
     if current is None:
         print(f"Current value: {line(UNKNOWN, values.why_none(record.inventory_id))}")
     else:

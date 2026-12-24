@@ -59,8 +59,9 @@ Fill in **Record the sale** once you have been paid:
   it the result is not final.
 
 An item with a quantity above 1 cannot be sold in one step, because each unit needs its own price
-and cost. Set the quantity to 1 and [add the others](acquisition.md#add-an-item) as items of their
-own.
+and cost. Set the quantity to 1, correct the cost, and [add the others](acquisition.md#add-an-item)
+as items of their own. Until then, its cost is for all of its units together, and so is every asking
+price, offer, and value. The pages say so.
 
 A sale that eBay already knows can be [imported](ebay.md) instead, together with its fees.
 

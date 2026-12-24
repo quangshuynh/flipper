@@ -2,6 +2,7 @@
 {% import "partials/values.html" as v %}
 {% import "partials/forms.html" as f with context %}
 {% import "partials/sale_receipt.html" as r %}
+{% import "partials/selling.html" as s %}
 {% set page = '/inventory/' ~ record.inventory_id %}
 {% macro days(count) %}{{ 'today' if count == 0 else count ~ (' day' if count == 1 else ' days') }}{% endmacro %}
 {% macro shipping(cents) %}{% if cents is none %}shipping not noted{% elif cents == 0 %}free shipping or pickup{% else %}plus {{ cents|cents }} shipping{% endif %}{% endmacro %}
@@ -16,6 +17,7 @@
 </section>{% endif %}
 
 <div class="stack">
+{{ s.for_all_units(record) }}
 {% if sale %}<section class="panel" aria-labelledby="sold-title"><h2 id="sold-title">Sold on {{ sale.marketplace }}</h2><p>On {{ sale.sold_on }}, for {{ sale.gross_amount|money(sale.currency) }}. Its costs, a refund, or a return are recorded with <a href="/sales/{{ sale.sale_id }}">the sale</a>.</p></section>{% endif %}
 
 {% if in_stock or listings or ended %}<section class="panel" id="listings" aria-labelledby="listings-title">
