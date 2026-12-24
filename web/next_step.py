@@ -30,6 +30,11 @@ class NextStep:
     actions: tuple[tuple[str, str], ...] = ()
 
 
+def prices_of(accepted: Sequence[OfferRecord]) -> str:
+    """The agreed prices with their marketplaces, as part of a sentence."""
+    return listed([f"{format_money(one.agreed_cents)} on {one.label}" for one in accepted])
+
+
 def next_step(
     record: InventoryRecord,
     *,
@@ -67,12 +72,17 @@ def next_step(
 
     waiting = [offer for offer in offers if offer.needs_answer]
     countered = [offer for offer in offers if offer.undecided and not offer.needs_answer]
-    accepted = next((offer for offer in offers if offer.awaits_sale), None)
+    accepted = [offer for offer in offers if offer.awaits_sale]
     record_sale = ("Record the sale", f"{page}/selling#record-sale")
-    if accepted is not None:
+    if len(accepted) > 1:
         return NextStep(
-            f"You agreed on {format_money(accepted.agreed_cents)} on {accepted.label}. "
-            "Record the sale once you have been paid.",
+            f"You agreed on {prices_of(accepted)}. Only one of these buyers can get it, so reopen "
+            f"the other {'offer' if len(accepted) == 2 else 'offers'}.",
+            (("Open the offers", f"{page}/selling#offers"),),
+        )
+    if accepted:
+        return NextStep(
+            f"You agreed on {prices_of(accepted)}. Record the sale once you have been paid.",
             (record_sale,),
         )
     if waiting:

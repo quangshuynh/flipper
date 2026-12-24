@@ -17,7 +17,9 @@ from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from research.values import ItemValues
+from sales.corrections import ReturnFacts, SaleCorrections
 from sales.recording import ManualSales, SaleFacts, SellingCosts
+from tests.test_item_pages import _text
 from tests.web_client import local_client
 from web.app import app
 from web.context import today
@@ -608,3 +610,36 @@ def test_each_row_of_a_narrowed_list_leads_to_where_the_thing_is_done(browser, s
     assert _rows(browser, "/inventory?needs=files&status=acquired") == []
     assert len(_rows(browser, "/inventory?needs=nonsense")) == 2
     assert "Listing text" in browser.get("/inventory?needs=nonsense").text
+
+
+def test_two_agreements_on_one_item_are_both_named(browser, store):
+    """A canceled return and a voided sale bring the first agreement back beside the second."""
+    item = _agree(store)
+    corrections = SaleCorrections(store)
+    sale = ManualSales(store).record(item, SaleFacts("eBay", _ago(1), 8000, 0), KNOWN)
+    back = corrections.record_return(sale.sale_id, ReturnFacts(_ago(0), 8000, 0, 0))
+    second = Offers(store).receive(item, amount="90", received_on=_ago(0), platform="local")
+    Offers(store).decide(second.offer_id, "accepted", decided_on=_ago(0))
+    corrections.cancel_return(back.return_id)
+    corrections.void(sale.sale_id, reason="Mistake")
+
+    both = f"USD 80.00 on Facebook Marketplace and USD 90.00 on Local sale for {item}"
+    link = f"/inventory/{item}/selling#record-sale"
+    assert _tasks(browser)["accepted offers have no sale yet"] == (2, both, link)
+    page = _text(browser.get(f"/inventory/{item}"))
+    assert (
+        "You agreed on USD 80.00 on Facebook Marketplace and USD 90.00 on Local sale. Only one of "
+        "these buyers can get it, so reopen the other offer. Open the offers" in page
+    )
+    # Which price it was cannot be known, so none is filled in.
+    selling = browser.get(f"/inventory/{item}/selling")
+    assert re.search(r'id="sale-price" name="price" value=""', selling.text)
+
+    # Another item with an agreement leads to the list, which counts items.
+    other = _agree(store)
+    count, detail, link = _tasks(browser)["accepted offers have no sale yet"]
+    assert (count, detail) == (3, f"{item} and {other}")
+    assert sorted(_rows(browser, link)) == [item, other]
+
+    Offers(store).reopen(second.offer_id)
+    assert _tasks(browser)["accepted offers have no sale yet"][0] == 2

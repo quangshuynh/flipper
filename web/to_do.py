@@ -22,6 +22,7 @@ from reports.portfolio import STALE_VALUE_DAYS, is_stale
 from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
 from research.values import ItemValues, ValueRecord
 from web.buying_advice import listed
+from web.next_step import prices_of
 
 _NAMED = 4  # so many numbers are named before "and 7 more" says it better
 
@@ -271,15 +272,19 @@ def _where(items: Sequence[InventoryRecord], listings: Sequence[ListingRecord]) 
 
 
 def _agreements(items: Sequence[InventoryRecord], shelf: Shelf) -> Task | None:
-    """Accepted offers. An item has one of them at most, so each stands for one item."""
-    if not items:
+    """Accepted offers. An item has two of them when the return between them was canceled."""
+    agreed = [offer for item in items for offer in shelf.agreed[item.internal_id]]
+    if not agreed:
         return None
-    if len(items) == 1:
-        (offer,) = shelf.agreed[items[0].internal_id]
+    if len(agreed) == 1:
+        (offer,) = agreed
         detail = f"{format_money(offer.agreed_cents)} for {offer.inventory_id}, on {offer.label}"
         return Task(1, "accepted offer has no sale yet", detail, _place("sale", items))
-    detail = _names([item.inventory_id for item in items])
-    return Task(len(items), "accepted offers have no sale yet", detail, _place("sale", items))
+    if len(items) == 1:
+        detail = f"{prices_of(agreed)} for {items[0].inventory_id}"
+    else:
+        detail = _names([item.inventory_id for item in items])
+    return Task(len(agreed), "accepted offers have no sale yet", detail, _place("sale", items))
 
 
 def _unlisted(items: Sequence[InventoryRecord]) -> Task | None:

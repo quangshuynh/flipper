@@ -205,8 +205,12 @@ def _offer_fields(active: Sequence[ListingRecord]) -> dict[str, str]:
 
 
 def _sale_fields(active: Sequence[ListingRecord], offers: Sequence[OfferRecord]) -> dict[str, str]:
-    """Only an accepted offer says what the item sold for. An asking price does not."""
-    accepted = next((offer for offer in offers if offer.awaits_sale), None)
+    """Only an accepted offer says what the item sold for. An asking price does not.
+
+    Of two accepted offers, nobody knows yet which one it will be.
+    """
+    agreed = [offer for offer in offers if offer.awaits_sale]
+    accepted = agreed[0] if len(agreed) == 1 else None
     if accepted is not None:
         listing = next((one for one in active if one.listing_id == accepted.listing_id), None)
     else:
