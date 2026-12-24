@@ -48,10 +48,11 @@ refused, such as a purchase after the sale or a return before it.
 
 ## The history
 
-Every change to an item is written down with the moment, the old value, and the new one: edits,
-costs, listings, offers, sales, returns, and what you did to take something back. The history itself
-cannot be edited. That way a mistake stays visible, but it does no harm, because you can [correct
-it](../guides/inventory-attachments.md#history-and-mistakes).
+What you change on an item is written down with the moment, the old value, and the new one: edits,
+costs, planned prices, listings, offers, sales, returns, and what you did to take something back.
+The history itself cannot be edited. That is why it only says that a listing text or the note of a
+sale changed, and not what it said. A mistake stays visible that way, but it does no harm, because
+you can [correct it](../guides/inventory-attachments.md#history-and-mistakes).
 
 Versions before schema v16 kept no history. For the time before that, the page of an item says so
 instead of making something up.

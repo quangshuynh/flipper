@@ -12,14 +12,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from math import ceil
 from typing import TYPE_CHECKING
 
-from inventory.amounts import format_percent, parse_percent, parse_usd
+from inventory.amounts import format_money, format_percent, parse_percent, parse_usd
 from inventory.costs import CostBasis
 from inventory.errors import InventoryValidationError
+from inventory.events import Change, Scalar, changed_fields, record_event
 from marketplace.fee_profiles import FeeProfile, describe_fees, profile_in
 from sales.bounds import Bound, bound_of_return
 from sales.profitability import (
@@ -49,6 +50,12 @@ _AMOUNTS = {
     "shipping_cost": ("your shipping cost", "seller_shipping_cents"),
     "other_costs": ("other selling costs", "other_costs_cents"),
     "target_profit": ("target profit", "target_profit_cents"),
+}
+_FACT_LABELS = {
+    **{target: label for label, target in _AMOUNTS.values()},
+    "fee_profile": "fee profile",
+    "own_rate_bps": "fee rate",
+    "target_roi_bps": "target return",
 }
 
 
@@ -316,6 +323,60 @@ def write_pricing(
     )
 
 
+def _inputs_in(connection: sqlite3.Connection, inventory_internal_id: int) -> PricingInputs:
+    """An item's assumptions, or the ones that an item starts with."""
+    draft = connection.execute(
+        "SELECT * FROM listing_drafts WHERE inventory_internal_id = ?", (inventory_internal_id,)
+    ).fetchone()
+    extra = connection.execute(
+        "SELECT * FROM item_pricing WHERE inventory_internal_id = ?", (inventory_internal_id,)
+    ).fetchone()
+    inputs = PricingInputs()
+    if draft is not None:
+        inputs = replace(
+            inputs,
+            asking_price_cents=draft["asking_price_cents"],
+            minimum_offer_cents=draft["minimum_offer_cents"],
+            own_rate_bps=draft["fee_rate_bps"],
+            own_fixed_cents=draft["fixed_fee_cents"],
+            seller_shipping_cents=draft["shipping_cost_cents"],
+        )
+    if extra is not None:
+        inputs = replace(
+            inputs,
+            fee_profile_id=extra["fee_profile_internal_id"],
+            buyer_shipping_cents=extra["buyer_shipping_cents"],
+            other_costs_cents=extra["other_costs_cents"],
+            target_profit_cents=extra["target_profit_cents"],
+            target_roi_bps=extra["target_roi_bps"],
+        )
+    return inputs
+
+
+def _history_facts(connection: sqlite3.Connection, inputs: PricingInputs) -> dict[str, Scalar]:
+    """The assumptions as the history keeps them. The fees have their name, which outlives them."""
+    facts = {
+        "fee_profile" if name == "fee_profile_id" else name: value
+        for name, value in asdict(inputs).items()
+    }
+    if inputs.fee_profile_id is not None:
+        facts["fee_profile"] = profile_in(connection, inputs.fee_profile_id).name
+    return facts
+
+
+def _in_words(name: str, change: Change) -> str:
+    """One change for the history, such as "asking price USD 95.00 (was USD 110.00)"."""
+
+    def text(value: Scalar) -> str:
+        if isinstance(value, int):
+            return f"{format_percent(value)}%" if name.endswith("_bps") else format_money(value)
+        return str(value)
+
+    before, after = change
+    now = "cleared" if after is None else text(after)
+    return f"{_FACT_LABELS[name]} {now}{'' if before is None else f' (was {text(before)})'}"
+
+
 class ItemPricing:
     """Reads and changes the pricing assumptions of items."""
 
@@ -329,32 +390,7 @@ class ItemPricing:
         """Load one item's plan from a single consistent view of its records."""
         item = self._store.get(inventory_id)
         with self._store.reading() as connection:
-            draft = connection.execute(
-                "SELECT * FROM listing_drafts WHERE inventory_internal_id = ?",
-                (item.internal_id,),
-            ).fetchone()
-            extra = connection.execute(
-                "SELECT * FROM item_pricing WHERE inventory_internal_id = ?", (item.internal_id,)
-            ).fetchone()
-            inputs = PricingInputs()
-            if draft is not None:
-                inputs = replace(
-                    inputs,
-                    asking_price_cents=draft["asking_price_cents"],
-                    minimum_offer_cents=draft["minimum_offer_cents"],
-                    own_rate_bps=draft["fee_rate_bps"],
-                    own_fixed_cents=draft["fixed_fee_cents"],
-                    seller_shipping_cents=draft["shipping_cost_cents"],
-                )
-            if extra is not None:
-                inputs = replace(
-                    inputs,
-                    fee_profile_id=extra["fee_profile_internal_id"],
-                    buyer_shipping_cents=extra["buyer_shipping_cents"],
-                    other_costs_cents=extra["other_costs_cents"],
-                    target_profit_cents=extra["target_profit_cents"],
-                    target_roi_bps=extra["target_roi_bps"],
-                )
+            inputs = _inputs_in(connection, item.internal_id)
             profile = (
                 None
                 if inputs.fee_profile_id is None
@@ -363,7 +399,10 @@ class ItemPricing:
         return PricingPlan(inputs, profile, cost_in_cents(item.cost_basis), item.cost_basis.missing)
 
     def save(self, inventory_id: str, inputs: PricingInputs) -> PricingPlan:
-        """Replace an item's assumptions. The text of its listing draft is left alone."""
+        """Replace an item's assumptions. The text of its listing draft is left alone.
+
+        The history says what each of them was before.
+        """
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
             if item["status"] not in EDITABLE_STATUSES:
@@ -371,7 +410,20 @@ class ItemPricing:
                     f"{item['inventory_id']} is {item['status']}, so its prices can no longer be "
                     "planned"
                 )
-            if inputs.fee_profile_id is not None:
-                profile_in(connection, inputs.fee_profile_id)
-            write_pricing(connection, item["internal_id"], inputs, at=self._store.now())
+            at = self._store.now()
+            changes = changed_fields(
+                _history_facts(connection, _inputs_in(connection, item["internal_id"])),
+                _history_facts(connection, inputs),
+            )
+            write_pricing(connection, item["internal_id"], inputs, at=at)
+            if changes:
+                edited = ", ".join(_in_words(name, change) for name, change in changes.items())
+                record_event(
+                    connection,
+                    item["internal_id"],
+                    at=at,
+                    kind="pricing_edited",
+                    summary=f"Pricing: {edited}",
+                    changes=changes,
+                )
         return self.plan(inventory_id)

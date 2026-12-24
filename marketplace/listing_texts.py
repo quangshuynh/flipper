@@ -15,6 +15,7 @@ from hardware.catalog import UnknownCategoryError, category
 from inventory.amounts import clean_text
 from inventory.details import ItemDetails, ItemDetailsRepository, warranty_state
 from inventory.errors import InventoryValidationError
+from inventory.events import record_event
 from inventory.store import InventoryStore
 from marketplace.assistant import (
     Check,
@@ -73,25 +74,7 @@ class ListingTexts:
         """Every saved text of an item, the latest one first."""
         item = self._store.get(inventory_id)
         with self._store.reading() as connection:
-            draft = _draft(connection, item.internal_id)
-            rows = connection.execute(
-                "SELECT * FROM listing_platform_texts WHERE inventory_internal_id = ? "
-                "ORDER BY updated_at DESC, platform",
-                (item.internal_id,),
-            ).fetchall()
-        texts = [
-            SavedText(row["platform"], row["title"], row["body"], row["updated_at"]) for row in rows
-        ]
-        if draft is not None and (draft["title"] or draft["description"]):
-            texts.append(
-                SavedText(
-                    _DRAFT_PLATFORM, draft["title"], draft["description"], draft["updated_at"]
-                )
-            )
-        found: dict[str, SavedText] = {}
-        for text in texts:
-            found.setdefault(text.platform, text)
-        return found
+            return _texts_in(connection, item.internal_id)
 
     def save(self, inventory_id: str, platform_key: str, *, title: str, body: str) -> SavedText:
         """Keep the owner's version for one marketplace, in place of an earlier one."""
@@ -103,6 +86,7 @@ class ListingTexts:
         with self._store.transaction() as connection:
             item = self._editable(connection, inventory_id)
             at = self._store.now()
+            before = _texts_in(connection, item["internal_id"]).get(chosen.key)
             connection.execute(
                 """INSERT INTO listing_platform_texts (
                     inventory_internal_id, platform, title, body, updated_at
@@ -112,12 +96,30 @@ class ListingTexts:
                     updated_at = excluded.updated_at""",
                 (item["internal_id"], chosen.key, title, body, at),
             )
+            if before is None or (before.title, before.body) != (title, body):
+                record_event(
+                    connection,
+                    item["internal_id"],
+                    at=at,
+                    kind="listing_text_saved",
+                    summary=f"{_name_of_text(chosen)} saved",
+                )
         return SavedText(chosen.key, title, body, at)
 
     def remove(self, inventory_id: str, platform_key: str) -> None:
         """Go back to the text that follows the item's records."""
         with self._store.transaction() as connection:
             item = self._editable(connection, inventory_id)
+            if platform_key not in _texts_in(connection, item["internal_id"]):
+                return
+            record_event(
+                connection,
+                item["internal_id"],
+                at=self._store.now(),
+                kind="listing_text_cleared",
+                summary=f"{_name_of_text(platform(platform_key))} cleared, so it follows the "
+                "records again",
+            )
             connection.execute(
                 "DELETE FROM listing_platform_texts "
                 "WHERE inventory_internal_id = ? AND platform = ?",
@@ -156,13 +158,25 @@ class ListingTexts:
         flaws = clean_text(flaws, "flaws", FLAWS_MAX, multiline=True)
         with self._store.transaction() as connection:
             item = self._editable(connection, inventory_id)
+            at = self._store.now()
+            draft = _draft(connection, item["internal_id"])
+            before = draft["defects"] if draft is not None else ""
             connection.execute(
                 """INSERT INTO listing_drafts (inventory_internal_id, defects, updated_at)
                 VALUES (?, ?, ?)
                 ON CONFLICT (inventory_internal_id) DO UPDATE SET
                     defects = excluded.defects, updated_at = excluded.updated_at""",
-                (item["internal_id"], flaws, self._store.now()),
+                (item["internal_id"], flaws, at),
             )
+            if flaws != before:
+                record_event(
+                    connection,
+                    item["internal_id"],
+                    at=at,
+                    kind="flaws_edited",
+                    summary=_flaws_changed(before, flaws),
+                    changes={"flaws": (before or None, flaws or None)},
+                )
         return flaws
 
     def _editable(self, connection: sqlite3.Connection, inventory_id: str) -> sqlite3.Row:
@@ -173,6 +187,39 @@ class ListingTexts:
                 "changed"
             )
         return item
+
+
+def _texts_in(connection: sqlite3.Connection, internal_id: int) -> dict[str, SavedText]:
+    """The saved texts as the open connection sees them, the latest one first."""
+    draft = _draft(connection, internal_id)
+    rows = connection.execute(
+        "SELECT * FROM listing_platform_texts WHERE inventory_internal_id = ? "
+        "ORDER BY updated_at DESC, platform",
+        (internal_id,),
+    ).fetchall()
+    texts = [
+        SavedText(row["platform"], row["title"], row["body"], row["updated_at"]) for row in rows
+    ]
+    if draft is not None and (draft["title"] or draft["description"]):
+        texts.append(
+            SavedText(_DRAFT_PLATFORM, draft["title"], draft["description"], draft["updated_at"])
+        )
+    found: dict[str, SavedText] = {}
+    for text in texts:
+        found.setdefault(text.platform, text)
+    return found
+
+
+def _name_of_text(chosen: Platform) -> str:
+    """What the history calls a text. It never repeats one, because it can never be edited."""
+    return "Plain listing text" if chosen.key == "plain" else f"Listing text for {chosen.label}"
+
+
+def _flaws_changed(before: str, after: str) -> str:
+    """Say it in one line, such as "Flaws to disclose: Scuff on the lid (was None)"."""
+    now, earlier = ("; ".join(flaws.splitlines()) for flaws in (after, before))
+    outcome = f": {now}" if now else " cleared"
+    return f"Flaws to disclose{outcome}{f' (was {earlier})' if earlier else ''}"
 
 
 def _draft(connection: sqlite3.Connection, internal_id: int) -> sqlite3.Row | None:

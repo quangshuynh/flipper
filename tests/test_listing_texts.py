@@ -9,6 +9,7 @@ import pytest
 from inventory.archive import archive_item
 from inventory.details import ItemDetailsRepository, parse_details
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
+from inventory.events import ItemHistory
 from inventory.intake import add_item, parse_new_item
 from inventory.store import InventoryStore
 from marketplace.assistant import compose
@@ -225,6 +226,56 @@ def test_saving_text_or_flaws_changes_no_other_record(store, texts):
     assert ItemPricing(store).inputs("Q0001") == prices
     assert store.list_sales() == []
     assert MarketplaceListings(store).list("Q0001") == []
+
+
+# History
+
+
+def test_history_says_that_a_text_changed_but_never_what_it_said(store, texts):
+    text = {"title": "RTX 4080 FE", "body": "Ask Sam about pickup."}
+    texts.save("Q0001", "ebay", **text)
+    texts.save("Q0001", "ebay", **text)  # the same again is no change
+    texts.save("Q0001", "ebay", title="RTX 4080 FE", body="Pickup possible.")
+    texts.save("Q0001", "plain", title="", body="For anywhere")
+    texts.remove("Q0001", "ebay")
+    texts.remove("Q0001", "ebay")  # there is none any more
+    texts.remove("Q0001", "mercari")  # and never was one
+
+    events = ItemHistory(store).list("Q0001")
+    assert [event.summary for event in events[:-1]] == [
+        "Listing text for eBay cleared, so it follows the records again",
+        "Plain listing text saved",
+        "Listing text for eBay saved",
+        "Listing text for eBay saved",
+    ]
+    assert {event.kind for event in events[:-1]} == {"listing_text_saved", "listing_text_cleared"}
+    assert all(not event.changes for event in events)
+    assert "Sam" not in repr(events)
+
+
+def test_history_says_so_when_a_text_from_before_is_cleared(store, texts):
+    _old_draft(store, title="Old title", description="Old text")
+    texts.save("Q0001", "ebay", title="Old title", body="Old text")
+    assert [event.kind for event in ItemHistory(store).list("Q0001")] == ["added"]
+
+    texts.remove("Q0001", "ebay")
+    assert ItemHistory(store).list("Q0001")[0].kind == "listing_text_cleared"
+
+
+def test_history_keeps_the_flaws_that_were_replaced(store, texts):
+    texts.save_flaws("Q0001", "None")
+    texts.save_flaws("Q0001", "Scuff on the shroud\nOne fan rattles")
+    texts.save_flaws("Q0001", "Scuff on the shroud\nOne fan rattles")
+    texts.save_flaws("Q0001", "")
+
+    cleared, changed, first, _added = ItemHistory(store).list("Q0001")
+    assert {event.kind for event in (cleared, changed, first)} == {"flaws_edited"}
+    assert first.summary == "Flaws to disclose: None"
+    assert changed.summary == ("Flaws to disclose: Scuff on the shroud; One fan rattles (was None)")
+    assert changed.changes == {"flaws": ("None", "Scuff on the shroud\nOne fan rattles")}
+    assert cleared.summary == (
+        "Flaws to disclose cleared (was Scuff on the shroud; One fan rattles)"
+    )
 
 
 # What a buyer may know

@@ -38,16 +38,22 @@ belong to one item each. If another item has one already, Flipper names it.
 
 ## History and mistakes
 
-Flipper writes down every change of an item with the values before and after it. Nothing is ever
-removed from the history, so you can always see what a number used to be. For the same reason it
-does not repeat the note of a listing, an offer, a sale, or a trip. It only says that the note
-changed. Why a buyer returned something stands on the page of the sale and not in the history.
+Flipper writes down what you change on an item, with the values before and after it. The prices that
+you plan and the flaws that you disclose are part of it. Nothing is ever removed from the history,
+so you can always see what a number used to be.
+
+For the same reason some words are not repeated there. Of the texts that you write for a listing,
+and of the note of a listing, an offer, a sale, or a trip, the history only says that they changed.
+Why a buyer returned something stands on the page of the sale. Serial numbers never appear in it.
+Your [fees](pricing-and-fees.md) are a setting: if you change them, every item that uses them
+follows without an entry of its own.
 
 A mistake is taken back where it happened:
 
 | What went wrong | How to take it back |
 | --- | --- |
 | An edit of the item, of its purchase costs, or of its details | **Undo this edit** in the history |
+| A price that you planned, or a flaw | Enter the earlier one again. The history says what it was |
 | A cost that was never spent | **Void** it on the Costs tab, and **Restore** it if it was right |
 | A sale that never happened | **Void this sale** on the [page of the sale](sales-accounting.md#when-something-went-wrong) |
 | A return that did not happen | **Cancel return** on the page of the sale |

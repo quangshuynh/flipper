@@ -400,6 +400,18 @@ def test_published_fees_are_copied_the_first_time_they_are_chosen(browser, store
     assert f'<option value="{profile.internal_id}" selected>Mercari</option>' in again.text
 
 
+def test_the_history_shows_the_price_that_was_replaced(browser, store):
+    _add(store, "RTX 4080", paid="400")
+    for price in ("620", "599.99"):
+        saved = _press(browser, PRICING, **TEN_PERCENT, asking_price=price)
+        assert "Pricing saved." in _text(_follow(browser, saved))
+
+    history = _text(browser.get("/inventory/Q0001/history"))
+    assert "Pricing: asking price USD 599.99 (was USD 620.00)" in history
+    assert "Pricing: asking price USD 620.00, fee rate 10%, fixed fee USD 0.00" in history
+    assert "Undo this edit" not in history
+
+
 def test_the_plan_of_a_sold_item_stays_readable_but_not_changeable(browser, store):
     _add(store, paid="80")
     _plan(store, asking_price="150")

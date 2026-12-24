@@ -64,7 +64,7 @@ Find the flip → Understand the economics → Acquire it → Track inventory
 
 **Your records**
 
-- Keeps a history of every change to an item, and can undo an edit.
+- Keeps a history of what you change on an item, and can undo an edit.
 - Makes verified backups, restores them, exports everything as CSV and JSON, and checks its own
   books by adding them up a second time ([your data](docs/guides/data-export.md)).
 

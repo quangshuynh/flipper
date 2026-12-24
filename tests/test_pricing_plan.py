@@ -8,8 +8,10 @@ from decimal import Decimal
 import pytest
 
 from inventory.archive import archive_item
+from inventory.corrections import ItemCorrections
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfileNotFoundError, FeeProfiles, preset_facts
 from marketplace.fees import preset
@@ -215,6 +217,62 @@ def test_a_removed_profile_cannot_be_chosen_and_nothing_is_saved(store, pricing)
     with closing(sqlite3.connect(store.path)) as connection:
         for table in ("listing_drafts", "item_pricing"):
             assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
+
+
+# --- History ---
+
+
+def test_the_history_says_what_every_price_was_before(store, pricing):
+    pricing.save("Q0001", replace(OWN_FEES, minimum_offer_cents=10000))
+    profile = FeeProfiles(store).create(preset_facts(preset("ebay_no_store")))
+    pricing.save(
+        "Q0001",
+        PricingInputs(
+            asking_price_cents=10999,
+            fee_profile_id=profile.internal_id,
+            seller_shipping_cents=1200,
+            target_roi_bps=2550,
+        ),
+    )
+
+    changed, first, _added = ItemHistory(store).list("Q0001")
+    assert first.kind == changed.kind == "pricing_edited"
+    assert first.summary == (
+        "Pricing: asking price USD 119.99, lowest offer USD 100.00, fee rate 13.25%, "
+        "fixed fee USD 0.30, your shipping cost USD 12.00"
+    )
+    assert changed.summary == (
+        "Pricing: asking price USD 109.99 (was USD 119.99), lowest offer cleared "
+        f"(was USD 100.00), fee profile {profile.name}, fee rate cleared (was 13.25%), "
+        "fixed fee cleared (was USD 0.30), target return 25.5%"
+    )
+    assert changed.changes == {
+        "asking_price_cents": (11999, 10999),
+        "minimum_offer_cents": (10000, None),
+        "fee_profile": (None, profile.name),
+        "own_rate_bps": (1325, None),
+        "own_fixed_cents": (30, None),
+        "target_roi_bps": (None, 2550),
+    }
+    # A price can simply be entered again, so there is no undo for it.
+    assert ItemCorrections(store).undoable("Q0001") == frozenset()
+
+
+def test_the_history_tells_no_costs_from_unknown_ones(store, pricing):
+    pricing.save("Q0001", PricingInputs(buyer_shipping_cents=None, seller_shipping_cents=0))
+    assert ItemHistory(store).list("Q0001")[0].summary == (
+        "Pricing: shipping charged to the buyer cleared (was USD 0.00), your shipping cost USD 0.00"
+    )
+
+
+def test_a_price_that_stays_the_same_is_not_in_the_history(store, pricing):
+    pricing.save("Q0001", PricingInputs())  # the form as it is before anything is entered
+    assert [event.kind for event in ItemHistory(store).list("Q0001")] == ["added"]
+
+    pricing.save("Q0001", OWN_FEES)
+    pricing.save("Q0001", OWN_FEES)
+    kinds = [event.kind for event in ItemHistory(store).list("Q0001")]
+    assert kinds == ["pricing_edited", "added"]
 
 
 # --- Form text ---
