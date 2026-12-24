@@ -59,10 +59,12 @@ needed:
 type,price,shipping,date,condition,marketplace,title,url,notes
 ```
 
-`type` is `sold` or `asking`, amounts are in US dollars, and dates look like `2026-12-05`. Rows that
-are copied from a spreadsheet work as they are, and there is a link to an empty one. Up to 100 rows
-are taken at a time. Flipper adds all of them or none, and names every row that it could not read. A
-row that is already in the list is skipped. An item or a possible purchase can hold 100 prices.
+`type` is `sold` or `asking`, amounts are in US dollars, and dates look like `2026-12-05`.
+`condition` takes the names that you see on the pages, such as "Used, tested working", and the short
+ones of the commands, such as `used_tested`. Rows that are copied from a spreadsheet work as they
+are, and there is a link to an empty one. Up to 100 rows are taken at a time. Flipper adds all of
+them or none, and names every row that it could not read. A row that is already in the list is
+skipped. An item or a possible purchase can hold 100 prices.
 
 ## How the estimate is made
 

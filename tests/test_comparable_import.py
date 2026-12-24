@@ -14,6 +14,7 @@ from research.comparable_import import (
     parse_comparables,
     template_csv,
 )
+from web.evidence import CONDITION_CHOICES
 
 TODAY = date(2026, 12, 22)
 
@@ -246,6 +247,15 @@ def test_impossible_future_and_unclear_dates_are_refused(text):
 )
 def test_conditions_are_read_from_values_and_labels(text, condition):
     assert _read("condition", text).condition is condition
+
+
+@pytest.mark.parametrize(("key", "name"), CONDITION_CHOICES)
+def test_the_names_of_the_pages_are_taken_back(key, name):
+    for text in (name, name.upper(), name.lower()):
+        assert _read("condition", text).condition is ComparableCondition(key)
+        # In a file with commas, a spreadsheet puts a name with a comma in quotation marks.
+        [row] = _parse(f'type,price,condition,title\nsold,100,"{text}",Ryzen\n')
+        assert (row.condition, row.title) == (ComparableCondition(key), "Ryzen")
 
 
 @pytest.mark.parametrize("text", ["Used", "mint", "tested", "-"])

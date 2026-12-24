@@ -24,6 +24,7 @@ from deals.comparables import (
     ComparableCondition,
     ComparableType,
 )
+from inventory.details import CONDITIONS
 
 IMPORT_COLUMNS: tuple[str, ...] = (
     "type",
@@ -47,7 +48,20 @@ _TYPES = {
     "asking": ComparableType.ACTIVE_ASKING,
     "active": ComparableType.ACTIVE_ASKING,
 }
-_CONDITIONS = {condition.value.replace("_", " "): condition for condition in ComparableCondition}
+
+
+def _words(text: str) -> str:
+    """The words alone, so that "Used, tested" and "used_tested" are the same."""
+    return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+
+
+_SHORT_CONDITIONS = {_words(condition.value): condition for condition in ComparableCondition}
+# The pages show longer names, and what they show is taken back.
+_CONDITIONS = (
+    _SHORT_CONDITIONS
+    | {_words(name): ComparableCondition(key) for key, name in CONDITIONS.items()}
+    | {"not stated": ComparableCondition.UNKNOWN}
+)
 _AMOUNT = re.compile(r"\$? ?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)")
 # Everything but tab and line feed, plus the halves of characters that a wrong decoding leaves.
 _HIDDEN_CHARACTER = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
@@ -311,11 +325,10 @@ def _read_condition(cell: str) -> ComparableCondition:
     cell = _clean(cell)
     if not cell:
         return ComparableCondition.UNKNOWN
-    # Only the words count, so "Used, tested" and "used_tested" are the same.
-    words = " ".join(re.findall(r"[^\W_]+", cell.casefold()))
-    if words not in _CONDITIONS:
-        raise _CellError(f"must be one of {', '.join(_CONDITIONS)}, or blank, {_found(cell)}")
-    return _CONDITIONS[words]
+    if (condition := _CONDITIONS.get(_words(cell))) is None:
+        known = ", ".join(_SHORT_CONDITIONS)
+        raise _CellError(f"must be one of {known}, or blank, {_found(cell)}")
+    return condition
 
 
 def _read_line(cell: str, *, limit: int) -> str:
