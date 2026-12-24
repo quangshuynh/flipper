@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import mimetypes
 import re
-import sqlite3
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -15,12 +14,10 @@ from urllib.parse import urlencode
 
 import anyio
 from fastapi import HTTPException, Request
-from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.concurrency import run_in_threadpool
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from acquisition import acquire_opportunity
 from deals.analysis import ASSUMPTION_NAMES, analyze_deal, score_deal
@@ -53,7 +50,7 @@ from research.evidence import Comparables
 from research.links import search_links
 from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
-from web import ebay_account, evidence, live_listing, security as web_security
+from web import ebay_account, errors, evidence, live_listing, security as web_security
 from web.buying_advice import listed
 from web.context import (
     ROOT,
@@ -108,6 +105,7 @@ mimetypes.add_type("text/javascript", ".js")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 # One central, deny-by-default boundary in front of every route; see web/security.py.
 app.middleware("http")(web_security.security_middleware)
+errors.register(app)
 for pages in (
     results,
     items,
@@ -216,40 +214,6 @@ def _deal(request: Request, key: str) -> Callable[..., Candidate]:
         found = research_store.evidence_set(_research_session(request), key, as_of=_today())
         return partial(from_listing, f"/deals/ebay/{identity}", *_ebay_listing(identity), found)
     raise LookupError("no such kind of deal")
-
-
-@app.exception_handler(sqlite3.Error)
-@app.exception_handler(RuntimeError)
-async def database_error(request: Request, _exc: sqlite3.Error):
-    return _render(
-        request,
-        "error.html",
-        section="",
-        title="Database unavailable",
-        message=(
-            "Flipper could not read the local inventory database. Check the path and try again."
-        ),
-        status_code=503,
-    )
-
-
-@app.exception_handler(StarletteHTTPException)
-async def web_http_error(request: Request, exc: StarletteHTTPException):
-    if not request.url.path.startswith(("/inventory", "/sales", "/deals")):
-        return await http_exception_handler(request, exc)
-    message = (
-        "The requested local record does not exist."
-        if exc.status_code == 404
-        else "The request could not be completed."
-    )
-    return _render(
-        request,
-        "error.html",
-        section="",
-        title="Record not found" if exc.status_code == 404 else "Request error",
-        message=message,
-        status_code=exc.status_code,
-    )
 
 
 # One scrypt verification at a time bounds CPU and memory under login floods. The others wait

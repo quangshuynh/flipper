@@ -51,7 +51,7 @@ from web.context import (
     submitted_forms,
     today,
 )
-from web.item_page import CORRECTABLE, explain, find_item, item_page
+from web.item_page import CORRECTABLE, RecordKey, explain, find_item, item_page
 from web.item_summary import item_figures
 from web.next_step import next_step
 from web.to_do import NEEDS, load_shelf
@@ -481,7 +481,7 @@ def history(request: Request, inventory_id: str):
 
 
 @router.post("/inventory/{inventory_id}/history/{event_id}/undo")
-async def undo_edit(request: Request, inventory_id: str, event_id: int):
+async def undo_edit(request: Request, inventory_id: str, event_id: RecordKey):
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)

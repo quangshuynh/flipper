@@ -40,7 +40,7 @@ from enum import Enum
 from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import Request
-from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from ebay.compliance import ACCOUNT_DELETION_PATH
 from web.passwords import PasswordHash, PasswordHashError, parse_password_hash
@@ -529,6 +529,32 @@ def _reject(status_code: int, message: str) -> PlainTextResponse:
     return PlainTextResponse(message, status_code=status_code)
 
 
+# Shown to somebody who is not signed in, so it needs neither the database nor a template. The
+# reload sends the same form again, and with it everything that was typed.
+_SIGNED_OUT_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>You are signed out · Flipper</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/operational.css">
+</head>
+<body class="login-body">
+  <main class="login-shell">
+    <section class="panel login-panel" aria-labelledby="signed-out-title">
+      <h1 id="signed-out-title">You are signed out</h1>
+      <p>No changes were made. Your session had ended before you sent this form.</p>
+      <p>To keep what you typed, <a href="/login" target="_blank">sign in in a new tab</a>, then
+      come back here and reload this page. Your browser asks whether to send the form again.</p>
+    </section>
+  </main>
+</body>
+</html>
+"""
+
+
 # Login throttling
 
 
@@ -651,7 +677,7 @@ async def security_middleware(request: Request, call_next):
             if method in SAFE_METHODS:
                 response = login_redirect(request)
             else:
-                response = _reject(401, "Sign in required. No changes were made.")
+                response = HTMLResponse(_SIGNED_OUT_PAGE, status_code=401)
             apply_security_headers(response, config, access, path)
             return response
 

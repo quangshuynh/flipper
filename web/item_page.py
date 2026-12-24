@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Path, Request
 
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.store import InventoryNotFoundError, InventoryRecord, InventoryStore
 from web.context import render
 
 IN_STOCK = ("acquired", "listed")
+# The number of a record in an address. SQLite cannot even look for a larger one.
+RecordKey = Annotated[int, Path(le=2**63 - 1)]
 
 # What a service raises when the owner has to correct something. The text of each says what.
 CORRECTABLE = (InventoryValidationError, RecordNotFoundError)

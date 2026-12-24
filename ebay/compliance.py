@@ -104,7 +104,7 @@ async def receive_account_deletion_notification(request: Request) -> Response:
     raw_body = await read_body(request, NOTIFICATION_LIMIT_BYTES)
     try:
         notification = json.loads(raw_body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # also for endless numbers and nesting
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Request body must be valid JSON",

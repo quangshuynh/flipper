@@ -1340,7 +1340,7 @@ def test_browser_errors_are_generic(hosted, monkeypatch, password_hash):
     )
     response = client.get("/")
     assert response.status_code == 500
-    assert response.text == "Internal Server Error"
+    assert "Something went wrong" in response.text
     missing = hosted.client.get("/inventory/Q9999")
     assert missing.status_code == 404
     for text in (response.text, missing.text):

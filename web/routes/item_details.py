@@ -25,7 +25,7 @@ from web.context import (
     redirect,
     submitted_forms,
 )
-from web.item_page import CORRECTABLE, explain, find_item, item_page
+from web.item_page import CORRECTABLE, RecordKey, explain, find_item, item_page
 
 router = APIRouter()
 
@@ -108,7 +108,7 @@ async def add_serial(request: Request, inventory_id: str):
 
 
 @router.post("/inventory/{inventory_id}/serials/{serial_key}/show", response_class=HTMLResponse)
-async def show_serial(request: Request, inventory_id: str, serial_key: int):
+async def show_serial(request: Request, inventory_id: str, serial_key: RecordKey):
     """Show one full number. It is a form so that the number is never part of an address."""
     await post_fields(request)
     store = open_store()
@@ -130,7 +130,7 @@ async def show_serial(request: Request, inventory_id: str, serial_key: int):
 
 
 @router.post("/inventory/{inventory_id}/serials/{serial_key}/remove")
-async def remove_serial(request: Request, inventory_id: str, serial_key: int):
+async def remove_serial(request: Request, inventory_id: str, serial_key: RecordKey):
     await post_fields(request)
     store = open_store()
     record = find_item(store, inventory_id)

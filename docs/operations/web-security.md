@@ -164,10 +164,11 @@ in `web/security.py`:
 Every other route is private, including routes added later: dashboard, Deals, Research History,
 inventory and attachments, sales and accounting, Insights, Analyze, Settings, the page for backups
 and exports, the eBay pages, and every mutation. Unauthenticated private `GET`s redirect to login.
-Unauthenticated mutations get `401 Sign in required. No changes were made.` before any route or
-domain code runs; they are never redirected. The tests keep a classification table of every
-registered route and fail when a new route is not classified. FastAPI's generated `/docs`, `/redoc`,
-and `/openapi.json` are not served by the private app.
+Unauthenticated mutations get a `401` page, which says that no changes were made, before any route
+or domain code runs; they are never redirected. The page also says how to send the form again after
+signing in. The tests keep a classification table of every registered route and fail when a new route
+is not classified. FastAPI's generated `/docs`, `/redoc`, and `/openapi.json` are not served by the
+private app.
 
 A form may be 256 KiB long, and a notification from eBay 64 KiB. Anything longer is refused with
 `413` before it is read into memory, also from somebody who is not signed in.
