@@ -160,6 +160,7 @@ def test_a_number_that_no_trip_can_have_is_refused_with_a_sentence(fan):
         ("travel Q0001 --fuel -4", "fuel expense must be a number of 0 or more"),
         ("travel Q0001 --fuel 7.125", "fuel expense must have at most two decimal places"),
         ("travel Q0001 --clear --miles 4", "use --clear without other options"),
+        ("travel Q0001 --clear", "no trip is recorded for Q0001, so there is nothing to clear"),
     ],
 )
 def test_a_wrong_answer_changes_no_cost(fan, command, message):

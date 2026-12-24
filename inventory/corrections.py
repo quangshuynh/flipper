@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -67,6 +67,8 @@ class ItemCorrections:
                     "this history entry is not an edit that can be undone"
                 )
             if not _in_force(event.changes, _current_values(connection, item)):
+                if _is_undone(event, events.values()):
+                    raise InventoryValidationError("this edit was already undone")
                 raise InventoryValidationError(
                     "something this edit set was changed again later; undo the newer edit first"
                 )
@@ -108,6 +110,14 @@ def _current_values(connection: sqlite3.Connection, item: sqlite3.Row) -> dict[s
         **purchase_facts(connection, item),
         **(facts(details) if details else {}),
     }
+
+
+def _is_undone(event: ItemEvent, events: Collection[ItemEvent]) -> bool:
+    """Whether an undo of this edit still stands. One that was undone itself put it back."""
+    return any(
+        later.reverts_event_id == event.event_id and not _is_undone(later, events)
+        for later in events
+    )
 
 
 def _in_force(changes: Mapping[str, Change], current: Mapping[str, object]) -> bool:

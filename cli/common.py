@@ -411,13 +411,15 @@ def add_asking_options(parser: argparse.ArgumentParser) -> None:
 
 
 def asks_again(args: argparse.Namespace, *, others: Iterable[object]) -> bool | None:
-    """Read those options: ``None`` without any. They do not go together with an amount."""
+    """Read those options: ``None`` without any. Neither goes together with anything else."""
     if not (args.never_known or args.ask_again):
         return None
-    if (args.never_known and args.ask_again) or any(value not in (None, False) for value in others):
+    if args.never_known and args.ask_again:
+        raise InventoryValidationError("choose --never-known or --ask-again, not both")
+    if any(value not in (None, False) for value in others):
         option = "--never-known" if args.never_known else "--ask-again"
         raise InventoryValidationError(
-            f"{option} stands on its own; enter an amount with a command of its own"
+            f"{option} stands on its own; enter the rest with another command"
         )
     return args.ask_again
 

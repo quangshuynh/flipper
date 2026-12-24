@@ -397,7 +397,7 @@ def test_the_history_shows_what_an_edit_replaced_and_undo_puts_it_back(cpu):
     assert "    Purchase price: USD 75.00 -> USD 80.00\n" in cpu("inventory undo Q0001 3")
     assert cpu.store.get("Q0001").cost_basis.purchase_price == Decimal("80.00")
     # The edit is still in the history, and cannot be undone twice.
-    cpu.refused("inventory undo Q0001 3")
+    assert cpu.refused("inventory undo Q0001 3") == "this edit was already undone"
 
 
 def test_the_history_uses_the_words_and_units_that_each_edit_had(cpu):

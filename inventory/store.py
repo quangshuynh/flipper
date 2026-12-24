@@ -3601,7 +3601,9 @@ class InventoryStore:
     def clear_sourcing_travel(self, inventory_id: str) -> SourcingTravelRecord:
         record = self.get_sourcing_travel(inventory_id)
         if record is None:
-            raise SourcingTravelValidationError("actual sourcing travel was not found")
+            raise SourcingTravelValidationError(
+                f"no trip is recorded for {inventory_id}, so there is nothing to clear"
+            )
         with self.transaction() as connection:
             erased = self._travel_facts(connection, record.inventory_internal_id)
             erased.pop("note")

@@ -312,17 +312,7 @@ class ManualSales:
         store = self._store
         with store.transaction() as connection:
             item = store.item_row(connection, inventory_id)
-            existing = store.open_sale_in(connection, item["internal_id"])
-            if existing is not None:
-                raise InventoryValidationError(
-                    f"{item['inventory_id']} already has sale {existing.sale_id}; void that sale "
-                    "if it was recorded by mistake, or record a return if the item came back"
-                )
-            if item["status"] == "archived":
-                raise InventoryValidationError(
-                    f"{item['inventory_id']} is archived; bring it back to inventory before "
-                    "recording a sale"
-                )
+            self._require_in_stock(connection, item)
             if item["quantity"] != 1:
                 raise InventoryValidationError(
                     f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
@@ -369,6 +359,24 @@ class ManualSales:
                     at=at,
                 )
         return store.get_sale(sale_id)
+
+    def require_in_stock(self, inventory_id: str) -> None:
+        """Refuse an item that is sold or archived, before anything about a new sale is asked."""
+        with self._store.reading() as connection:
+            self._require_in_stock(connection, self._store.item_row(connection, inventory_id))
+
+    def _require_in_stock(self, connection: sqlite3.Connection, item: sqlite3.Row) -> None:
+        existing = self._store.open_sale_in(connection, item["internal_id"])
+        if existing is not None:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} already has sale {existing.sale_id}; void that sale "
+                "if it was recorded by mistake, or record a return if the item came back"
+            )
+        if item["status"] == "archived":
+            raise InventoryValidationError(
+                f"{item['inventory_id']} is archived; bring it back to inventory before "
+                "recording a sale"
+            )
 
     def _insert(
         self,

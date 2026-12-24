@@ -381,11 +381,18 @@ def test_an_item_that_is_gone_does_not_ask_for_its_price_either(run):
     "command",
     [
         "inventory set-costs Q0001 --never-known --price 5",
-        "inventory set-costs Q0001 --never-known --ask-again",
         "sales costs S000001 --never-known --fees 5",
         "sales costs S000001 --ask-again --nothing-else",
     ],
 )
 def test_the_statement_stands_alone(run, store, command):
     _sell(store, SellingCosts(1500))
-    assert "on its own" in run.refused(command)
+    assert "stands on its own; enter the rest with another command" in run.refused(command)
+
+
+@pytest.mark.parametrize("command", ["inventory set-costs Q0001", "sales costs S000001"])
+def test_the_two_statements_exclude_each_other(run, store, command):
+    _sell(store, SellingCosts(1500))
+    assert run.refused(f"{command} --never-known --ask-again") == (
+        "choose --never-known or --ask-again, not both"
+    )

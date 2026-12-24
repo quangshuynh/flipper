@@ -347,8 +347,10 @@ def _show_sale(store: InventoryStore, args: argparse.Namespace) -> None:
 
 
 def _record_sale(store: InventoryStore, args: argparse.Namespace) -> None:
+    sales = ManualSales(store)
+    sales.require_in_stock(args.inventory_id)
     listing = listing_behind(store, args, asks="say where it was sold")
-    sale = ManualSales(store).record(
+    sale = sales.record(
         args.inventory_id,
         parse_sale_facts(
             {

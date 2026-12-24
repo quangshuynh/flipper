@@ -146,6 +146,25 @@ def test_an_edit_of_another_field_does_not_stand_in_the_way(store, corrections):
     assert (record.title, record.notes) == ("Ryzen 7 7700X", "Tested in my own PC")
 
 
+def test_an_edit_that_was_undone_says_so_instead_of_naming_a_newer_one(store, corrections):
+    store.update("Q0001", title="Second title")
+    edit = newest(store).event_id
+    corrections.undo("Q0001", edit)
+    undo = newest(store).event_id
+    with pytest.raises(InventoryValidationError, match="this edit was already undone"):
+        corrections.undo("Q0001", edit)
+    store.update("Q0001", title="Third title")
+    with pytest.raises(InventoryValidationError, match="this edit was already undone"):
+        corrections.undo("Q0001", edit)
+
+    # Taking the undo back puts the edit in force again, until a newer one stands in its way.
+    corrections.undo("Q0001", newest(store).event_id)
+    corrections.undo("Q0001", undo)
+    store.update("Q0001", title="Fourth title")
+    with pytest.raises(InventoryValidationError, match="undo the newer edit first"):
+        corrections.undo("Q0001", edit)
+
+
 def test_a_price_changed_on_the_costs_page_counts_as_a_newer_edit(store, corrections):
     store.update("Q0001", acquisition_cost="190.00")
     edit = newest(store).event_id
