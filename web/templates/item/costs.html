@@ -15,7 +15,10 @@
 {% for name in basis.unknown_travel %}<div><dt>{{ name[0]|upper }}{{ name[1:] }}</dt><dd>{{ v.unknown() }}</dd></div>{% endfor %}
 <div class="receipt-total"><dt>{{ 'Total' if basis.complete else 'Known so far' }}</dt><dd>{{ v.usd(basis.recorded) }}</dd></div>
 </dl>
-{% if basis.missing %}<p>Still unknown: {{ basis.missing|join(', ') }}. Profit stays provisional until you enter {{ 'it' if basis.missing|length == 1 else 'them' }}, with 0 where there was none.</p>{% endif %}
+{% if basis.to_enter %}{% set it = 'it' if basis.to_enter|length == 1 else 'them' %}<p>Still unknown: {{ basis.to_enter|join(', ') }}. No sale has a final result until you enter {{ it }}, with 0 where there was none.</p>
+<form method="post" action="{{ page }}/costs/never-known"><button class="button secondary small" type="submit">I will never know {{ it }}</button></form>{% endif %}
+{% if basis.given_up %}{% set it = 'it' if basis.given_up|length == 1 else 'them' %}<p>You will never know: {{ basis.given_up|join(', ') }}. No sale has a final result without {{ it }}.</p>
+<form method="post" action="{{ page }}/costs/ask-again"><button class="button secondary small" type="submit">Ask for {{ it }} again</button></form>{% endif %}
 </section>
 
 <div class="stack">

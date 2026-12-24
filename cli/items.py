@@ -133,7 +133,7 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
     basis = record.cost_basis
     if basis.itemized or basis.additions + basis.travel:
         print("Costs")
-        print_cost_so_far(basis, indent="  ")
+        print_cost_so_far(record, indent="  ")
 
     details = ItemDetailsRepository(store).get(record.inventory_id)
     if details is not None:

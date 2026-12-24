@@ -81,6 +81,7 @@ _SERIALS_WHY = (
 _ATTACHMENTS_WHY = "They can be large, and receipts can show names and addresses."
 _TABLE_NOTES = {
     "app_profile": "Real data (live) or demonstration data (demo).",
+    "costs_never_known": "Unknown costs that you do not want to be asked for.",
     "fee_profiles": "Selling fees of a marketplace, used for estimates.",
     "inventory_attachments": "The photos, receipts and other files kept with an item.",
     "inventory_items": "Your items. inventory_id is the Q-number.",

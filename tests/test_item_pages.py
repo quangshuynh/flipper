@@ -840,8 +840,8 @@ def test_costs_add_up_on_the_receipt_and_say_what_is_missing(browser, store):
     fields = {"price": "420.00", "tax": "33.60"}
     page = _follow(browser, browser.post("/inventory/Q0001/costs", data=fields))
     assert "Known so far USD 453.60" in _text(page)
-    assert "Still unknown: inbound shipping. Profit stays provisional until you enter it" in _text(
-        page
+    assert "Still unknown: inbound shipping. No sale has a final result until you enter it" in (
+        _text(page)
     )
 
     browser.post("/inventory/Q0001/costs", data={**fields, "shipping": "0"})

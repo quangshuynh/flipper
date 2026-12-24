@@ -14,6 +14,7 @@ from inventory.costs import (
     parse_purchase_costs,
 )
 from inventory.errors import InventoryValidationError, RecordNotFoundError
+from inventory.never_known import ask_again, stop_asking
 from inventory.store import (
     InventoryRecord,
     InventoryStore,
@@ -30,7 +31,7 @@ from web.context import (
     submitted_forms,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, explain, find_item, item_page
+from web.item_page import CORRECTABLE, asking, explain, find_item, item_page
 
 router = APIRouter()
 
@@ -122,6 +123,25 @@ async def save_purchase_costs(request: Request, inventory_id: str):
             request, store, record, purchase=fields, error_message=explain(exc), status_code=400
         )
     return redirect(f"/inventory/{record.inventory_id}/costs", message="Purchase costs saved.")
+
+
+@router.post("/inventory/{inventory_id}/costs/never-known")
+async def stop_asking_for_costs(request: Request, inventory_id: str):
+    """Take a cost that nobody will ever know off the list of things to do. It stays unknown."""
+    return await _ask(request, inventory_id, again=False)
+
+
+@router.post("/inventory/{inventory_id}/costs/ask-again")
+async def ask_for_costs_again(request: Request, inventory_id: str):
+    return await _ask(request, inventory_id, again=True)
+
+
+async def _ask(request: Request, inventory_id: str, *, again: bool):
+    await post_fields(request)
+    store = open_store()
+    item = find_item(store, inventory_id).inventory_id
+    names = ask_again(store, item) if again else stop_asking(store, item)
+    return redirect(f"/inventory/{item}/costs", message=asking(names, item, again=again))
 
 
 @router.post("/inventory/{inventory_id}/expenses")

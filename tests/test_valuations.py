@@ -264,7 +264,7 @@ def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_
     assert re.search(r"<dt>Estimated on</dt><dd>\d{4}-\d\d-\d\d \d\d:\d\d UTC</dd>", overview)
     detail = client.get(f"/sales/{sale.sale_id}").text
     assert "Estimate vs actual" in detail
-    assert "incomplete" in detail
+    assert "This result is not final." in detail
     insights = re.sub(r"<[^>]+>", "", client.get("/insights").text)
     assert "One sold item had an estimate from before its sale" in insights
     assert "to sell for USD 100.10, and the buyer paid USD 110.10" in insights

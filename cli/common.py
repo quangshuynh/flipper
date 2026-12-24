@@ -370,15 +370,55 @@ def print_unknown(names: Iterable[str], *, indent: str = "") -> None:
 
 def print_unknown_costs(basis: CostBasis, inventory_id: str) -> None:
     """Name what is still unknown about the cost of an item, each with the command to enter it."""
-    trip = basis.unknown_travel
-    others = [name for name in basis.missing if name not in trip]
+    trip = [name for name in basis.to_enter if name in basis.unknown_travel]
+    others = [name for name in basis.to_enter if name not in trip]
     for names, command in ((others, "set-costs"), (trip, "travel")):
         if names:
             print_wrapped(f"Still unknown: {', '.join(names)} (inventory {command} {inventory_id})")
+    print_given_up(basis.given_up, f"inventory set-costs {inventory_id}")
 
 
-def print_cost_so_far(basis: CostBasis, *, indent: str = "") -> None:
+def print_given_up(names: Iterable[str], command: str, *, indent: str = "") -> None:
+    """Name the unknown costs that nobody is asked for, with the command that changes that."""
+    if given_up := ", ".join(names):
+        print_wrapped(f"You will never know: {given_up} ({command} --ask-again)", indent=indent)
+
+
+def print_cost_so_far(record: InventoryRecord, *, indent: str = "") -> None:
+    basis = record.cost_basis
     print(f"{indent}Cost so far: {dollars(basis.recorded)}")
     if basis.recorded is None and (known := basis.additions + basis.travel):
         print(f"{indent}Known without the purchase price: {dollars(known)}")
-    print_unknown(basis.missing, indent=indent)
+    print_unknown(basis.to_enter, indent=indent)
+    command = f"inventory set-costs {record.inventory_id}"
+    print_given_up(basis.given_up, command, indent=indent)
+
+
+def add_asking_options(parser: argparse.ArgumentParser) -> None:
+    """Let a command that takes costs also take the statement that there is nothing to enter."""
+    parser.add_argument(
+        "--never-known",
+        action="store_true",
+        help="you will never know what is still unknown, so do not ask for it any more",
+    )
+    parser.add_argument(
+        "--ask-again", action="store_true", help="ask for what you said you will never know"
+    )
+
+
+def asks_again(args: argparse.Namespace, *, others: Iterable[object]) -> bool | None:
+    """Read those options: ``None`` without any. They do not go together with an amount."""
+    if not (args.never_known or args.ask_again):
+        return None
+    if (args.never_known and args.ask_again) or any(value not in (None, False) for value in others):
+        option = "--never-known" if args.never_known else "--ask-again"
+        raise InventoryValidationError(
+            f"{option} stands on its own; enter an amount with a command of its own"
+        )
+    return args.ask_again
+
+
+def print_asking(names: Iterable[str], *, again: bool) -> None:
+    named = ", ".join(names)
+    done = "Asked for again" if again else "Not asked for any more"
+    print_wrapped(f"{done}: {named}" if named else "Nothing changed")

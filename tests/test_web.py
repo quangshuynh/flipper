@@ -516,10 +516,9 @@ def test_sales_states_components_missing_categories_and_months(monkeypatch, tmp_
     assert "marketplace fees, shipping you paid, refunds, other costs and credits" in detail.text
     assert "C000001, recorded by you" in detail.text
     assert "<span>label</span>" in detail.text
-    assert "Accounting incomplete" in detail.text
     assert "Recorded profit (provisional)" in detail.text
     assert "Recorded margin (provisional)" in detail.text
-    assert "Final realized profit, margin, and ROI are unavailable" in detail.text
+    assert "This result is not final." in detail.text
     assert "Realized profit" in complete_detail.text
     assert "Realized margin" in complete_detail.text
     assert "Recorded profit (provisional)" not in complete_detail.text
@@ -598,7 +597,7 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
     )
     partial = client.get(f"/sales/{sale.sale_id}")
     assert "Recorded profit (provisional)" in partial.text
-    assert "Final realized profit, margin, and ROI are unavailable" in partial.text
+    assert "This result is not final." in partial.text
     assert "USD 40.83" in partial.text
 
     invalid_tax = client.post(
@@ -619,7 +618,7 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
     complete = client.get(adjustments.headers["location"])
     assert "Realized profit" in complete.text
     assert "Recorded profit (provisional)" not in complete.text
-    assert "Final realized profit, margin, and ROI are unavailable" not in complete.text
+    assert "This result is not final." not in complete.text
     assert "USD 40.83" in complete.text
 
 
@@ -666,12 +665,12 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
     assert "Recorded profit (provisional)" in detail.text
     assert "Recorded margin (provisional)" in detail.text
     assert "Until then it is unknown" in detail.text
-    assert "Final realized profit, margin, and ROI are unavailable" in detail.text
+    assert "This result is not final." in detail.text
     assert "provisional" in listing.text and "100.0% margin" in listing.text
     assert (
         '<td data-label="Selling costs"><span class="unknown-value">Unknown</span>' in listing.text
     )
-    assert "The profit is provisional until then." in inventory.text
+    assert "Sold, but the result is not final." in inventory.text
     assert "Provisional, at most. Some costs are unknown" in inventory.text
     # The whole price of a free item, and still not a result that was realized.
     assert "<span>Provisional</span><strong>USD 75.00</strong>" in dashboard.text

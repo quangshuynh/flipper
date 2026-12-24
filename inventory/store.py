@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
 from inventory.amounts import MAX_USD_CENTS, clean_text, format_exact, plain_number
-from inventory.costs import ALL_IN, ITEMIZED, CostBasis
+from inventory.costs import ALL_IN, COST_PARTS, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
 from inventory.migrations import CURRENT_SCHEMA_VERSION, apply_pending
@@ -68,8 +68,8 @@ _DIRECTIONS = {"reduce": "cost", "increase": "credit"}
 _UNSET = object()
 # What a trip to fetch an item can cost, and what each part is called while it is unknown.
 _TRAVEL_EXPENSES = {
-    "fuel_cost": "fuel for the trip",
-    "additional_expense": "other expenses of the trip",
+    "fuel_cost": COST_PARTS["trip_fuel"],
+    "additional_expense": COST_PARTS["trip_other"],
 }
 # Every inventory read uses this query, so a record always carries its complete cost basis.
 _ITEM_SELECT = """SELECT inventory_items.*,
@@ -82,6 +82,8 @@ _ITEM_SELECT = """SELECT inventory_items.*,
            FROM item_expenses
           WHERE item_expenses.inventory_internal_id = inventory_items.internal_id
             AND item_expenses.voided_at IS NULL) AS expenses_cents,
+        (SELECT group_concat(part) FROM costs_never_known AS given_up
+          WHERE given_up.inventory_internal_id = inventory_items.internal_id) AS never_known,
         item_archives.archived_at, item_archives.reason AS archive_reason,
         item_archives.note AS archive_note
     FROM inventory_items
@@ -95,7 +97,9 @@ _ITEM_SELECT = """SELECT inventory_items.*,
 _SALE_SELECT = """SELECT sales.*, inventory_items.inventory_id,
         manual_sales.note AS manual_note,
         sale_voids.voided_at, sale_voids.reason AS void_reason,
-        sale_returns.return_id, sale_returns.returned_on, sale_returns.reason AS return_reason
+        sale_returns.return_id, sale_returns.returned_on, sale_returns.reason AS return_reason,
+        (SELECT group_concat(part) FROM costs_never_known AS given_up
+          WHERE given_up.sale_internal_id = sales.internal_id) AS never_known
     FROM sales
     JOIN inventory_items ON inventory_items.internal_id = sales.inventory_internal_id
     LEFT JOIN manual_sales ON manual_sales.sale_internal_id = sales.internal_id
@@ -194,6 +198,7 @@ class InventoryRecord:
     expenses_cents: int = 0
     travel_expense: Decimal = Decimal(0)
     unknown_travel: tuple[str, ...] = ()
+    never_known: tuple[str, ...] = ()  # parts of the cost that the owner has given up
     archived_at: str | None = None
     archive_reason: str | None = None
     archive_note: str = ""
@@ -223,6 +228,7 @@ class InventoryRecord:
             expenses=Decimal(self.expenses_cents) / 100,
             travel=self.travel_expense,
             unknown_travel=self.unknown_travel,
+            never_known=self.never_known,
         )
 
 
@@ -306,6 +312,11 @@ def _was_ever_listed(connection: sqlite3.Connection, internal_id: int) -> bool:
     return found is not None
 
 
+def _split(joined: str | None) -> tuple[str, ...]:
+    """Take apart what ``group_concat`` has joined, which is ``NULL`` without any row."""
+    return tuple(joined.split(",")) if joined else ()
+
+
 def _usd(cents: int | None) -> Decimal | None:
     return None if cents is None else Decimal(cents) / 100
 
@@ -367,6 +378,7 @@ class SaleRecord:
     return_id: str | None = None
     returned_on: str | None = None
     return_reason: str = ""
+    never_known: tuple[str, ...] = ()  # kinds of selling costs that the owner has given up
 
     @property
     def is_manual(self) -> bool:
@@ -2602,6 +2614,11 @@ class InventoryStore:
             "WHERE sale_internal_id = ? AND category = ?",
             [(sale_internal_id, category) for category in sorted(current - wanted)],
         )
+        # What was found out after all is asked for like anything else if it ever opens again.
+        connection.executemany(
+            "DELETE FROM costs_never_known WHERE sale_internal_id = ? AND part = ?",
+            [(sale_internal_id, category) for category in sorted(wanted)],
+        )
         connection.executemany(
             "INSERT INTO sale_reconciliation_confirmations "
             "(sale_internal_id, category, confirmed_at) VALUES (?, ?, ?)",
@@ -3199,13 +3216,18 @@ class InventoryStore:
             return_id=row["return_id"],
             returned_on=row["returned_on"],
             return_reason=row["return_reason"] or "",
+            never_known=_split(row["never_known"]),
         )
 
     def get(self, inventory_id: str) -> InventoryRecord:
         with self.reading() as connection:
-            row = connection.execute(
-                f"{_ITEM_SELECT} WHERE inventory_items.inventory_id = ?", (inventory_id.upper(),)
-            ).fetchone()
+            return self.item_in(connection, inventory_id)
+
+    def item_in(self, connection: sqlite3.Connection, inventory_id: str) -> InventoryRecord:
+        """Return one item as the caller's transaction sees it, or raise."""
+        row = connection.execute(
+            f"{_ITEM_SELECT} WHERE inventory_items.inventory_id = ?", (inventory_id.upper(),)
+        ).fetchone()
         if row is None:
             raise InventoryNotFoundError(f"inventory item {inventory_id} was not found")
         return self._record(row)
@@ -3512,6 +3534,12 @@ class InventoryStore:
                 "DELETE FROM sourcing_travel WHERE inventory_internal_id = ?",
                 (record.inventory_internal_id,),
             )
+            # Whatever nobody knows about this trip says nothing about another one.
+            connection.execute(
+                "DELETE FROM costs_never_known WHERE inventory_internal_id = ? "
+                "AND part IN ('trip_fuel', 'trip_other')",
+                (record.inventory_internal_id,),
+            )
             record_event(
                 connection,
                 record.inventory_internal_id,
@@ -3611,6 +3639,7 @@ class InventoryStore:
                 for name, label in _TRAVEL_EXPENSES.items()
                 if row["trip"] is not None and row[f"{name}_minor"] is None
             ),
+            never_known=tuple(COST_PARTS[part] for part in _split(row["never_known"])),
             archived_at=row["archived_at"],
             archive_reason=row["archive_reason"],
             archive_note=row["archive_note"] or "",

@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from inventory.amounts import required_usd
+from inventory.never_known import ask_again_about_sale, stop_asking_about_sale
 from inventory.store import (
     CATEGORY_OF_COST,
     COST_OF_CATEGORY,
@@ -58,7 +59,7 @@ from web.context import (
     submitted_forms,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, explain, refusals
+from web.item_page import CORRECTABLE, asking, explain, refusals
 
 router = APIRouter()
 
@@ -67,6 +68,7 @@ _CORRECTABLE = (*CORRECTABLE, SaleCostValidationError, SaleCostNotFoundError)
 # What the list can be narrowed down to. Older links use these names too.
 STATES = {
     "": "All sales",
+    "to_enter": "Costs still to enter",
     "unknown_costs": "Some cost is unknown",
     "incomplete": "No selling cost confirmed yet",
     "partially_reconciled": "Some selling costs confirmed",
@@ -89,6 +91,8 @@ def _find(store: InventoryStore, sale_id: str) -> SaleRecord:
 def _shown(row: SaleReportRow, state: str) -> bool:
     if state == "returned":
         return row.sale.returned
+    if state == "to_enter":
+        return bool(row.to_enter)
     if state == "unknown_costs":
         return bool(row.unknown_costs)
     return not state or row.reconciliation_state == state
@@ -246,6 +250,30 @@ async def save_selling_costs(request: Request, sale_id: str):
         fields,
         _after_costs(store, sale.sale_id, "Selling costs saved."),
     )
+
+
+@router.post("/sales/{sale_id}/costs/never-known")
+async def stop_asking_for_selling_costs(request: Request, sale_id: str):
+    """Take a sale off the list of things to do although some of its costs stay unknown."""
+    return await _ask(request, sale_id, again=False)
+
+
+@router.post("/sales/{sale_id}/costs/ask-again")
+async def ask_for_selling_costs_again(request: Request, sale_id: str):
+    return await _ask(request, sale_id, again=True)
+
+
+async def _ask(request: Request, sale_id: str, *, again: bool):
+    await post_fields(request)
+    store = open_store()
+    sale = _find(store, sale_id).sale_id
+    page = f"/sales/{sale}"
+    change = ask_again_about_sale if again else stop_asking_about_sale
+    try:
+        names = change(store, sale)
+    except CORRECTABLE as exc:
+        return redirect(page, error_message=explain(exc))
+    return redirect(page, message=asking(names, sale, again=again))
 
 
 @router.post("/sales/{sale_id}/accounting")

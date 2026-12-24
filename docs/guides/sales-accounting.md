@@ -64,6 +64,9 @@ possibility: the marketplace can give fees back. As long as you have not said ho
 reads "so far" and claims no limit. When the purchase price itself is unknown, there is no profit at
 all. The same goes for a sale that came back while you do not know the refund.
 
+If nobody can find out a cost any more, choose **I will never know it**. The result stays as open as
+it is, but the sale is [not asked about any more](acquisition.md#when-you-will-never-know).
+
 [Reports](reports-dashboard.md) keep the two apart. A provisional profit is never added to what you
 have realized.
 

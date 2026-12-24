@@ -13,6 +13,7 @@ from datetime import date
 from ebay.seller_oauth import SellerOAuthConfig
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS
+from inventory.costs import COST_PARTS
 from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.listings import ListingRecord, MarketplaceListings
@@ -96,7 +97,8 @@ def _has_no_price(item: InventoryRecord, shelf: Shelf) -> bool:
     A sold item is left out, because its sale already names everything that it still needs.
     """
     lost = item.status == "archived" and item.archive_reason in WRITE_OFF_REASONS
-    return item.cost_basis.recorded is None and (_in_stock(item) or lost)
+    asked_for = COST_PARTS["purchase_price"] in item.cost_basis.to_enter
+    return asked_for and (_in_stock(item) or lost)
 
 
 def _needs_value(item: InventoryRecord, shelf: Shelf) -> bool:
@@ -197,7 +199,7 @@ def to_do(
         _items(
             "price", waiting["price"], "item has no purchase price", "items have no purchase price"
         ),
-        _sales([row for row in sales if row.unknown_costs]),
+        _sales([row for row in sales if row.to_enter]),
         _values(waiting["value"], shelf),
         _items(
             "files",
@@ -290,14 +292,14 @@ def _sales(rows: Sequence[SaleReportRow]) -> Task | None:
         return Task(
             1,
             "sale has unknown costs, so its profit is not final",
-            f"{sale_id}: {', '.join(rows[0].unknown_costs)}",
+            f"{sale_id}: {', '.join(rows[0].to_enter)}",
             f"/sales/{sale_id}",
         )
     return Task(
         len(rows),
         "sales have unknown costs, so their profit is not final",
         _names([row.sale.sale_id for row in rows]),
-        "/sales?state=unknown_costs",
+        "/sales?state=to_enter",
     )
 
 

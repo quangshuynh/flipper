@@ -223,6 +223,10 @@ class SaleCorrections:
             store.write_confirmations(
                 connection, sale.internal_id, self._reviewed_after(connection, sale, before, facts)
             )
+            # The return has costs of its own, which nobody has given up yet.
+            connection.execute(
+                "DELETE FROM costs_never_known WHERE sale_internal_id = ?", (sale.internal_id,)
+            )
             connection.execute(
                 """INSERT INTO sale_returns (
                     return_id, sale_internal_id, returned_on, reason, sale_cost_ids_json,

@@ -15,8 +15,8 @@ those when there are several. A line disappears when nothing is left to do.
 | Listings still online for something that is gone | Active listings of items that are sold or archived. | Ending the listing on the marketplace, then in Flipper |
 | Accepted offers without a sale | Offers for items in stock that you and the buyer agreed on. | Recording the sale, or reopening the offer |
 | Items not listed yet | Items with the status **acquired**. | Listing or archiving the item |
-| Items without a purchase price | Items in stock, and items that you wrote off, because their loss is unknown without it. Something you got for free has a price, which is zero. | Entering what you paid |
-| Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them |
+| Items without a purchase price | Items in stock, and items that you wrote off, because their loss is unknown without it. Something you got for free has a price, which is zero. | Entering what you paid, or [saying that you will never know it](acquisition.md#when-you-will-never-know) |
+| Sales with unknown costs | Sales with a selling cost that you have not confirmed, or with an unknown cost of the item. | Confirming or entering each of them, or saying that you will never know it |
 | Items that need a value | Items in stock without a value, with one for another condition than the item is in now, or with one that is older than 90 days. | A new value on the item's **Research** tab |
 | Items without photos or files | Items in stock without an attachment. | Attaching a file; the item page shows the command |
 | Listed items that are not linked to eBay | Items listed on eBay that lack the item ID or the SKU by which Flipper recognizes them. Only once you have [connected eBay](ebay.md), because Flipper reads nothing from it before. An item that is only listed somewhere else needs no link. | Entering both |
@@ -27,7 +27,8 @@ checks as the dashboard, so a number and its list always agree.
 
 Under **Not known**, that filter also finds what nothing on the dashboard asks for: items in stock
 whose cost is not fully known, items in stock without a condition, and every item without a purchase
-date.
+date. A cost that you will never know is part of this too. In the list of sales, **Costs still to
+enter** leaves it out, and **Some cost is unknown** includes it.
 
 ## Where your money is
 

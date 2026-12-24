@@ -128,7 +128,10 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
         listing_id=listed.listing_id,
     )
     step = _facts(store)[1]
-    assert "still unknown" in step.text and "provisional" in step.text
+    assert step.text == (
+        "Sold, but the result is not final. "
+        "Still unknown: shipping you paid, refunds, other costs and credits."
+    )
     assert step.actions[0] == (
         "Complete the costs",
         f"/sales/{sale.sale_id}?edit_accounting=true#accounting",

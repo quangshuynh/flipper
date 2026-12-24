@@ -535,6 +535,33 @@ def _no_replaced_entries(connection: sqlite3.Connection) -> None:
         )
 
 
+def _costs_nobody_will_know(connection: sqlite3.Connection) -> None:
+    """v28: costs of which the owner said that nobody will ever know them.
+
+    They stay unknown in every result. Flipper only stops asking for them. A row belongs either to
+    an item or to one of its sales, and names one part of what that cost.
+    """
+    connection.execute(
+        f"""CREATE TABLE costs_never_known (
+            internal_id INTEGER PRIMARY KEY,
+            inventory_internal_id INTEGER,
+            sale_internal_id INTEGER,
+            part TEXT NOT NULL,
+            noted_at TEXT NOT NULL CHECK ({_timestamp_check("noted_at")}),
+            UNIQUE (inventory_internal_id, part),
+            UNIQUE (sale_internal_id, part),
+            CHECK (
+                CASE WHEN sale_internal_id IS NULL
+                THEN inventory_internal_id IS NOT NULL AND part IN (
+                    'purchase_price', 'purchase_tax', 'inbound_shipping', 'trip_fuel', 'trip_other')
+                ELSE inventory_internal_id IS NULL AND part IN (
+                    'fees', 'shipping', 'refunds', 'adjustments') END),
+            {_item_link()},
+            FOREIGN KEY (sale_internal_id) REFERENCES sales(internal_id) ON DELETE RESTRICT
+        )"""
+    )
+
+
 MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (16, _item_history),
     (17, _item_costs),
@@ -548,6 +575,7 @@ MIGRATIONS: tuple[tuple[int, Migration], ...] = (
     (25, _sent_back_to_the_seller),
     (26, _condition_of_a_value),
     (27, _no_replaced_entries),
+    (28, _costs_nobody_will_know),
 )
 
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1][0]

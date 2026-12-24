@@ -54,6 +54,17 @@ none.
 The **Costs** tab of the item adds everything up like a receipt. You can correct what you paid at
 any time, also after the sale. The profit of the sale follows.
 
+### When you will never know
+
+Some amounts are gone for good, such as the price of something you have had for years. Choose **I
+will never know it** below the total. The cost stays unknown: Flipper counts nothing for it, and no
+result becomes final without it. It only stops asking, so the item or its sale leaves the [list of
+things to do](reports-dashboard.md#what-needs-doing). If the amount turns up after all, enter it
+like any other. **Ask for it again** takes the statement back.
+
+This covers what is unknown at that moment. When something else turns out to be missing later,
+Flipper asks for that.
+
 ### Costs that came later
 
 **Added since** is for everything you spend on the item afterwards. Choose what it was for:

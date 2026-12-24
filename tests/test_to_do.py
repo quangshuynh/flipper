@@ -12,6 +12,7 @@ from ebay.seller_oauth import SellerOAuthConfig, credential_store_from_environme
 from inventory.archive import archive_item
 from inventory.costs import CostLedger, PurchaseCosts
 from inventory.details import ItemDetailsRepository, parse_details
+from inventory.never_known import stop_asking, stop_asking_about_sale
 from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
@@ -235,7 +236,7 @@ CASES = {
         "sale has unknown costs, so its profit is not final",
         "/sales/{0}",
         "sales have unknown costs, so their profit is not final",
-        "/sales?state=unknown_costs",
+        "/sales?state=to_enter",
         _confirm_costs,
     ),
     "no value": Case(
@@ -431,6 +432,28 @@ def test_what_is_gone_needs_no_value_or_photo_but_a_loss_needs_its_price(browser
             f"/sales/{sale.sale_id}",
         ),
     }
+
+
+def test_nobody_is_asked_for_a_cost_that_they_will_never_know(browser, store):
+    unpriced, item = _ready(store), _ready(store)
+    for number in (unpriced, item):
+        CostLedger(store).set_purchase_costs(number, PurchaseCosts(None))
+    sale = _sell(store, item, SellingCosts(1500)).sale_id
+    assert list(_tasks(browser)) == [
+        "item has no purchase price",
+        "sale has unknown costs, so its profit is not final",
+    ]
+    assert _rows(browser, "/sales?state=to_enter") == [sale]
+
+    stop_asking(store, unpriced)
+    stop_asking_about_sale(store, sale)
+    assert _tasks(browser) == {}
+    assert _rows(browser, "/inventory?needs=price") == []
+    assert _rows(browser, "/sales?state=to_enter") == []
+
+    # They are still unknown, and whoever looks for unknown costs finds them.
+    assert _rows(browser, "/inventory?needs=costs") == [unpriced]
+    assert _rows(browser, "/sales?state=unknown_costs") == [sale]
 
 
 def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, store):

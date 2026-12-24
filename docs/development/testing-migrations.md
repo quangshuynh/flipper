@@ -83,6 +83,7 @@ entered stays unknown.
 | 25 | `item_archives` | Allows one more reason: the item was sent back to the seller. SQLite cannot change the check of a table, so the table is rebuilt |
 | 26 | `market_values` | Which condition an item was in when it was valued. A value counts only for that one. A value from before does not say it, and counts unless the item is for parts |
 | 27 | `item_events`, `market_values` | A trigger each. `INSERT OR REPLACE` deletes the old row without asking the trigger that refuses a deletion, so this one refuses the insert |
+| 28 | `costs_never_known` | Unknown costs of an item or of a sale that the owner will never find out. They stay unknown in every result, and only the list of things to do leaves them out |
 
 Listings, offers, prospects, comparables, expenses, and returns have counters like the one for
 Q-numbers, so their numbers are never used twice.

@@ -203,11 +203,23 @@ def _after_sale(record: InventoryRecord, sale: SaleReportRow | None) -> NextStep
     address = f"/sales/{sale.sale.sale_id}"
     if sale.profit_state is ProfitState.REALIZED:
         return NextStep("Sold, and every cost is confirmed.", (("Open the sale", address),))
-    if sale.unknown_costs:
+    if sale.to_enter:
+        of_item = len(sale.to_enter) == len(sale.cost_basis.to_enter)
         return NextStep(
-            f"Sold, but these costs are still unknown: {', '.join(sale.unknown_costs)}. "
-            "The profit is provisional until then.",
-            (("Complete the costs", f"{address}?edit_accounting=true#accounting"),),
+            f"Sold, but the result is not final. Still unknown: {', '.join(sale.to_enter)}.",
+            (
+                (
+                    "Complete the costs",
+                    f"/inventory/{record.inventory_id}/costs"
+                    if of_item
+                    else f"{address}?edit_accounting=true#accounting",
+                ),
+            ),
+        )
+    if sale.given_up:
+        return NextStep(
+            f"Sold. Some of its costs nobody will ever know: {', '.join(sale.given_up)}.",
+            (("Open the sale", address),),
         )
     return NextStep(
         "Sold. The profit cannot be worked out from what is recorded.",

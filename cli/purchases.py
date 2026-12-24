@@ -142,7 +142,7 @@ def _buy(store: InventoryStore, args: argparse.Namespace) -> None:
     print(f"Bought {prospect.prospect_id} as {heading(record)}")
     print(f"Acquired on: {record.acquired_at or 'unknown'}")
     print(f"Asking price: {asking_price(prospect)}")
-    print_cost_so_far(record.cost_basis)
+    print_cost_so_far(record)
     if planned := BuyingPlans(store).get(prospect.prospect_id).extras:
         print_wrapped(
             f"You planned {planned}. This is not copied. Enter what you really spent with "

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -10,6 +10,7 @@ from fastapi import HTTPException, Path, Request
 
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.store import InventoryNotFoundError, InventoryRecord, InventoryStore
+from web.buying_advice import listed
 from web.context import render, sentence
 
 IN_STOCK = ("acquired", "listed")
@@ -77,6 +78,19 @@ def refusals(problems: Mapping[str, str] | None, **on_page: bool) -> dict[str, A
     lost = [text for form, text in problems.items() if not on_page[form]]
     at_the_top = {"error_message": " ".join([*lost, "Nothing was saved."])} if lost else {}
     return {"problems": problems, **at_the_top}
+
+
+def asking(names: Sequence[str], number: str, *, again: bool) -> str:
+    """Say which unknown costs of an item or a sale Flipper asks for from now on, or does not."""
+    if names:
+        costs = listed(names)
+        return (
+            f"Flipper asks for the {costs} again."
+            if again
+            else f"Flipper does not ask for the {costs} any more."
+        )
+    already = "asks for every unknown cost" if again else "was not asking for any cost"
+    return f"Nothing changed. Flipper {already} of {number}."
 
 
 def explain(error: Exception) -> str:

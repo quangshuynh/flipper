@@ -40,6 +40,15 @@ PURCHASE_FIELD_LABELS = {
     "inbound_shipping_cents": "inbound shipping",
 }
 
+# The parts of what an item cost that can be unknown, and what they are called then.
+COST_PARTS = {
+    "purchase_price": "purchase price",
+    "purchase_tax": "purchase tax",
+    "inbound_shipping": "inbound shipping",
+    "trip_fuel": "fuel for the trip",
+    "trip_other": "other expenses of the trip",
+}
+
 # Category key -> (label, effect on what the item has cost).
 EXPENSE_CATEGORIES: dict[str, tuple[str, str]] = {
     "repair": ("Repair or service", COST),
@@ -68,6 +77,7 @@ class CostBasis:
     expenses: Decimal = Decimal(0)
     travel: Decimal = Decimal(0)  # what is known about the trip to fetch it
     unknown_travel: tuple[str, ...] = ()  # expenses of that trip without an amount
+    never_known: tuple[str, ...] = ()  # parts that the owner has given up
 
     @property
     def additions(self) -> Decimal:
@@ -91,16 +101,26 @@ class CostBasis:
         if not self.itemized:
             return ()
         parts = (
-            ("purchase tax", self.purchase_tax),
-            ("inbound shipping", self.inbound_shipping),
+            (COST_PARTS["purchase_tax"], self.purchase_tax),
+            (COST_PARTS["inbound_shipping"], self.inbound_shipping),
         )
         return tuple(name for name, amount in parts if amount is None)
 
     @property
     def missing(self) -> tuple[str, ...]:
         """Plain names of the parts that are still unknown."""
-        price = ("purchase price",) if self.purchase_price is None else ()
+        price = (COST_PARTS["purchase_price"],) if self.purchase_price is None else ()
         return (*price, *self.unknown_additions, *self.unknown_travel)
+
+    @property
+    def to_enter(self) -> tuple[str, ...]:
+        """The unknown parts that the owner may still find out."""
+        return tuple(name for name in self.missing if name not in self.never_known)
+
+    @property
+    def given_up(self) -> tuple[str, ...]:
+        """The unknown parts that nobody will ever know. No result is final without them."""
+        return tuple(name for name in self.missing if name in self.never_known)
 
     @property
     def complete(self) -> bool:

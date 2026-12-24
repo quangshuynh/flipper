@@ -402,8 +402,11 @@ def test_a_final_sale_says_so_and_an_open_one_names_what_is_missing(browser, sto
     assert "Left after selling costs USD 169.23 Purchase price USD -132.00" in final
     assert "Realized profit USD 37.23 Realized margin 18.2% Return on its cost 28.2%" in final
     assert "Every cost is confirmed, so this result is final." in final
-    assert "Accounting incomplete" not in final
-    assert "until these are known: shipping you paid, refunds, other costs" in unfinished
+    assert "This result is not final" not in final
+    assert (
+        "This result is not final. Still unknown: shipping you paid, refunds, other costs"
+        in unfinished
+    )
     assert "Shipping you paid Unknown Refunds Unknown" in unfinished
     assert "Left after known selling costs USD 174.70" in unfinished
     assert "Recorded profit (provisional) at most USD 42.70" in unfinished
@@ -419,7 +422,7 @@ def test_a_loss_and_an_unknown_purchase_price(browser, store):
     unknown = _text(browser.get("/sales/S000002"))
     assert "Purchase price Unknown" in unknown
     assert "Profit Unavailable The profit needs what you paid for the item." in unknown
-    assert "until these are known: purchase price" in unknown
+    assert "This sale has no result yet. Still unknown: purchase price" in unknown
 
 
 def test_a_cost_of_the_item_that_is_unknown_keeps_the_sale_provisional(browser, store):
@@ -430,7 +433,7 @@ def test_a_cost_of_the_item_that_is_unknown_keeps_the_sale_provisional(browser, 
     page = browser.get("/sales/S000001")
     text = _text(page)
     assert "Purchase tax Unknown Shipping to you USD 0.00" in text
-    assert "until these are known: purchase tax" in text
+    assert "This result is not final. Still unknown: purchase tax." in text
     assert '<span class="badge provisional">provisional</span>' in page.text
     assert "fully reconciled" not in text
     assert f'href="/inventory/{sale.inventory_id}/costs">Enter what you paid</a>' in page.text
@@ -441,7 +444,7 @@ def test_an_unknown_expense_of_the_trip_keeps_the_sale_provisional(browser, stor
     store.set_sourcing_travel(sale.inventory_id, round_trip_miles="18", fuel_cost="2.50")
     text = _text(browser.get("/sales/S000001"))
     assert "Trip to fetch it USD -2.50 Other expenses of the trip Unknown" in text
-    assert "until these are known: other expenses of the trip" in text
+    assert "This result is not final. Still unknown: other expenses of the trip." in text
 
     store.set_sourcing_travel(sale.inventory_id, fuel_cost="2.50", additional_expense="0")
     text = _text(browser.get("/sales/S000001"))

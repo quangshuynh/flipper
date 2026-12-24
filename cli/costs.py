@@ -7,8 +7,10 @@ from decimal import Decimal
 
 from cli.common import (
     UNKNOWN,
+    add_asking_options,
     add_command,
     add_group,
+    asks_again,
     day_or_today,
     dollars,
     edited,
@@ -16,6 +18,7 @@ from cli.common import (
     heading,
     line,
     or_unknown,
+    print_asking,
     print_cost_so_far,
     whole_number,
 )
@@ -27,6 +30,7 @@ from inventory.costs import (
     parse_purchase_costs,
 )
 from inventory.errors import InventoryValidationError
+from inventory.never_known import ask_again, stop_asking
 from inventory.store import InventoryRecord, InventoryStore, SourcingTravelRecord
 
 
@@ -50,6 +54,7 @@ def add_cost_commands(inventory) -> None:
     change.add_argument(
         "--all-in", action="store_true", help="the price is everything, tax and shipping included"
     )
+    add_asking_options(change)
 
     expense = add_group(
         inventory, "expense", "keep repairs and other costs of an item", nested=True
@@ -105,7 +110,7 @@ def _print_costs(store: InventoryStore, record: InventoryRecord) -> None:
         print(f"Expense: {expense_line(expense)}")
     if travel := store.get_sourcing_travel(record.inventory_id):
         print(f"Sourcing travel: {_travel_cost(travel)}")
-    print_cost_so_far(basis)
+    print_cost_so_far(record)
 
 
 def expense_line(expense: ExpenseRecord) -> str:
@@ -129,6 +134,12 @@ def _text(amount: Decimal | None) -> str:
 
 def _set_costs(store: InventoryStore, args: argparse.Namespace) -> None:
     record = store.get(args.inventory_id)
+    again = asks_again(args, others=(args.price, args.tax, args.shipping, args.all_in))
+    if again is not None:
+        change = ask_again if again else stop_asking
+        print_asking(change(store, record.inventory_id), again=again)
+        _print_costs(store, store.get(record.inventory_id))
+        return
     basis = record.cost_basis
     stored = {
         "price": _text(basis.purchase_price),
@@ -170,7 +181,7 @@ def _restore_expense(store: InventoryStore, args: argparse.Namespace) -> None:
 
 def _print_expense(store: InventoryStore, done: str, expense: ExpenseRecord) -> None:
     print(f"{done} for {expense.inventory_id}: {expense_line(expense)}")
-    print_cost_so_far(store.get(expense.inventory_id).cost_basis)
+    print_cost_so_far(store.get(expense.inventory_id))
 
 
 def _travel(store: InventoryStore, args: argparse.Namespace) -> None:
@@ -203,7 +214,7 @@ def _travel(store: InventoryStore, args: argparse.Namespace) -> None:
         print(f"Other expenses: {dollars(travel.additional_expense)}")
         if travel.note:
             print(f"Note: {travel.note}")
-    print_cost_so_far(store.get(record.inventory_id).cost_basis)
+    print_cost_so_far(store.get(record.inventory_id))
 
 
 def _travel_cost(travel: SourcingTravelRecord) -> str:

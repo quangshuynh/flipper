@@ -191,6 +191,11 @@ it. A trip needs its fuel and its other expenses: enter 0 where there was none, 
 provisional while one of them is unknown. A value is an estimate with a date, for the condition that
 the item was in. The latest one for the condition it is in now counts, and the others are kept.
 
+If you will never find out what is still unknown, `inventory set-costs Q0001 --never-known` says so.
+It stays unknown and no result becomes final without it, but nothing asks for it any more.
+`--ask-again` takes that back. `sales costs` has the same two options, for everything that a sale
+names as unknown.
+
 `inventory travel`, `inventory value`, and `inventory price` show what is recorded when you give no
 options. The word `unknown` clears an amount again in `inventory travel`, `inventory set-costs`, and
 `inventory price`, and the source or the purchase date in `inventory update`.

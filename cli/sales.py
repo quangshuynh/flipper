@@ -13,8 +13,10 @@ from cli.common import (
     MARKETPLACES,
     NOTHING_TO_CHANGE,
     UNKNOWN,
+    add_asking_options,
     add_command,
     amount_text,
+    asks_again,
     capital,
     day_or_today,
     dollars,
@@ -25,6 +27,8 @@ from cli.common import (
     line,
     moment,
     money,
+    print_asking,
+    print_given_up,
     print_unknown_costs,
     print_wrapped,
     so_far,
@@ -32,6 +36,7 @@ from cli.common import (
 )
 from cli.selling import listing_behind, listing_line, print_still_online
 from inventory.errors import InventoryValidationError
+from inventory.never_known import ask_again_about_sale, stop_asking_about_sale
 from inventory.store import (
     CATEGORY_OF_COST,
     RECONCILIATION_CATEGORIES,
@@ -97,6 +102,7 @@ def add_sale_commands(sales) -> None:
     )
     costs.add_argument("sale_id")
     _add_cost_options(costs)
+    add_asking_options(costs)
 
     edit = add_command(sales, "edit", _edit_sale, "correct a sale that was recorded by hand")
     edit.add_argument("sale_id")
@@ -216,10 +222,13 @@ def _print_result(row: SaleReportRow) -> None:
     """Print what a sale earned, what is still unknown, and where to enter that."""
     sale = row.sale
     print(capital(result_text(row)))
-    if names := [SELLING_COST_NAMES[category] for category in row.missing_categories]:
+    selling = [SELLING_COST_NAMES[category] for category in row.missing_categories]
+    if names := [name for name in selling if name in row.to_enter]:
         # Only a sale in dollars has the short way.
         command = "costs" if sale.currency == "USD" else "add-cost"
         print_wrapped(f"Still unknown: {', '.join(names)} (sales {command} {sale.sale_id})")
+    given_up = [name for name in selling if name in row.given_up]
+    print_given_up(given_up, f"sales costs {sale.sale_id}")
     print_unknown_costs(row.cost_basis, sale.inventory_id)
 
 
@@ -363,7 +372,13 @@ def _edit_sale(store: InventoryStore, args: argparse.Namespace) -> None:
 
 def _costs(store: InventoryStore, args: argparse.Namespace) -> None:
     sale = store.get_sale(args.sale_id)
-    entered = args.nothing_else or any(getattr(args, name) is not None for name in _COST_OPTIONS)
+    amounts = [getattr(args, name) for name in _COST_OPTIONS]
+    again = asks_again(args, others=(*amounts, args.nothing_else))
+    if again is not None:
+        change = ask_again_about_sale if again else stop_asking_about_sale
+        print_asking(change(store, sale.sale_id), again=again)
+        sale = store.get_sale(sale.sale_id)
+    entered = args.nothing_else or any(amount is not None for amount in amounts)
     if entered:
         sale = add_selling_costs(store, sale.sale_id, _selling_costs(args))
     print(_sale_line(sale))

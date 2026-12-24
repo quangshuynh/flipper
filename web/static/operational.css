@@ -243,7 +243,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .receipt.is-void dd{color:var(--muted);text-decoration:line-through}
 .receipt>p+dl{margin-top:.6rem}
 .receipt>p{margin:.7rem 0 0;color:var(--ink-2);font-size:.88rem}
-.receipt>:is(details,.form){margin-top:.9rem}
+.receipt>:is(details,form){margin-top:.9rem}
 .receipt>h3{margin:1.1rem 0 .3rem}
 .receipt>details>.form{margin-top:.8rem}
 .field-row.is-tight{grid-template-columns:1fr 1fr;align-items:end}

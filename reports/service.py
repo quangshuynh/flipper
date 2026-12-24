@@ -118,6 +118,21 @@ class SaleReportRow:
         return self.cost_basis.missing + selling
 
     @property
+    def to_enter(self) -> tuple[str, ...]:
+        """The unknown costs that the owner may still find out."""
+        return tuple(name for name in self.unknown_costs if name not in self.given_up)
+
+    @property
+    def given_up(self) -> tuple[str, ...]:
+        """The unknown costs that nobody will ever know. The result stays open without them."""
+        selling = tuple(
+            SELLING_COST_NAMES[category]
+            for category in self.missing_categories
+            if category in self.sale.never_known
+        )
+        return self.cost_basis.given_up + selling
+
+    @property
     def realized_profit(self) -> Decimal | None:
         if self.economics is None or self.profit_state is not ProfitState.REALIZED:
             return None
