@@ -10,6 +10,9 @@ coverage.xml
 .venv/
 venv/
 *.db
+*.db-journal
+*.db-shm
+*.db-wal
 *.log
 .DS_Store
 .vscode/
@@ -18,6 +21,8 @@ data/attachments/
 data/demo/
 data/.demo.*/
 /backups/
+/exports/
+/*.csv
 flipper-backup-*/
 flipper-export-*.zip
 .flipper-backup-*.partial/
