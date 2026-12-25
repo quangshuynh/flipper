@@ -271,6 +271,7 @@ def listing_facts(
         asking_price_cents=price,
         buyer_shipping_cents=shipping,
         photo_count=photo_count,
+        quantity=record.quantity,
     )
 
 

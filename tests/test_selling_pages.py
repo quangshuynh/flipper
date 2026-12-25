@@ -72,6 +72,7 @@ def test_every_price_of_several_units_is_for_all_of_them(browser, store, item):
         for page in (
             "pricing",
             "research",
+            "listing",
             "selling",
             f"listings/{listing.listing_id}",
             f"offers/{offer.offer_id}",

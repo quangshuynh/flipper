@@ -32,6 +32,11 @@ What you did not record is left out, not guessed. What the item cost you, where 
 private notes, and its serial numbers can never get in, because the part of Flipper that writes the
 text does not receive them.
 
+An item that stands for several units is offered as one lot, because its price is for all of them:
+the title starts with a number like `3x`, and the text says that they are sold together for one
+price. To offer each one by itself, set the quantity to 1, correct the cost, and [add the
+others](acquisition.md#add-an-item) as items of their own.
+
 As long as you change nothing, the text follows the records: correct the capacity on the **Details**
 tab, and the text is right again. Once you choose **Save text**, your own version stays as it is,
 one for each marketplace. **Start over from the records** shows the written text again, and nothing

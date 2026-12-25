@@ -62,6 +62,7 @@ class ListingFacts:
     asking_price_cents: int | None = None
     buyer_shipping_cents: int | None = None  # 0 means that the price includes shipping
     photo_count: int = 0
+    quantity: int = 1  # units that are sold together, because the price is for all of them
 
     def __post_init__(self) -> None:
         if self.condition is not None and self.condition not in _CONDITIONS:
@@ -113,6 +114,7 @@ _SAYS_NOTHING = frozenset({"n/a", "other", "unknown"})
 _SMALL_WORDS = frozenset({"a", "and", "for", "from", "in", "of", "on", "or", "the", "to", "with"})
 _UNIT_GAP = re.compile(r"(?<=\d)[\s-]+(?=(?:[gt]b|mm|w|hz|rpm|mhz|mt/s|in|inch|cores?)\b)")
 _LOWERCASE_WORD = re.compile(r"(?<![\w.'/])[a-z]+(?![\w'/])")
+_NUMBER_WORDS = dict(enumerate("two three four five six seven eight nine ten".split(), start=2))
 
 
 def suggest_title(facts: ListingFacts, platform: Platform) -> str:
@@ -120,6 +122,8 @@ def suggest_title(facts: ListingFacts, platform: Platform) -> str:
     before, after = "", ""
     if platform.key == _HARDWARESWAP:
         before, after = "[USA-XX] [H] ", " [W] PayPal, Local Cash"
+    if facts.quantity != 1 and not _says_count(_name(facts), facts.quantity):
+        before += f"{facts.quantity}x "
     limit = (platform.title_limit or _LONGEST_TITLE) - len(before) - len(after)
     return before + _item_title(facts, limit) + after
 
@@ -221,6 +225,31 @@ def _words(text: str) -> set[str]:
 
 def _says_for_parts(text: str) -> bool:
     return _PARTS_ENDING.casefold() in text.casefold()
+
+
+def _says_count(text: str, count: int) -> bool:
+    """Whether a name says how many units there are. "2x16GB" only says what is in one of them."""
+    number = _number(count)
+    said = (
+        rf"(?<![\w.]){count} ?[x×](?! ?\d)",
+        rf"(?<!\w)[x×] ?{count}(?![\w.])",
+        rf"\b(?:box|bundle|lot|pack|set) of {number}\b",
+        rf"\b{number}[ -]?(?:pack|pcs|pieces|units)\b",
+        r"\bpair\b" if count == 2 else "",
+    )
+    return re.search("|".join(filter(None, said)), text, re.IGNORECASE) is not None
+
+
+def _mentions_count(text: str, count: int) -> bool:
+    """Whether a text in other words says it, as in "all 3 are new" or "both work"."""
+    both = r"\bboth\b|" if count == 2 else ""
+    alone = rf"{both}(?<![\w.$]){_number(count)}(?!\w|[.-]\w)"
+    return _says_count(text, count) or re.search(alone, text, re.IGNORECASE) is not None
+
+
+def _number(count: int) -> str:
+    """A pattern for a number in digits or in words."""
+    return f"(?:{count}|{_NUMBER_WORDS[count]})" if count in _NUMBER_WORDS else str(count)
 
 
 def _title_case(text: str) -> str:
@@ -400,6 +429,8 @@ def _opening(
         title = _name(facts)  # the user's own words, which may say some of it already
         state = ", ".join(text for text in (before, after) if text and not _says(title, text))
         sentences = [title, capital(state)]
+    if facts.quantity != 1:
+        sentences.insert(0, f"Lot of {facts.quantity}, sold together for one price")
     sentences.append(untested)
     if facts.cosmetic_grade and not (is_new and facts.cosmetic_grade == "like_new"):
         sentences.append(_GRADES[facts.cosmetic_grade])
@@ -971,6 +1002,8 @@ def _reminders(facts: ListingFacts) -> Iterator[Check]:
 def photo_checklist(facts: ListingFacts, platform: Platform) -> tuple[str, ...]:
     """Which photos to take, the ones that the marketplace or a buyer insists on first."""
     photos = list(category(facts.category).photos)
+    if facts.quantity != 1:
+        photos.insert(0, "All units together in one photo")
     if _has_flaws(facts):
         photos.insert(0, "Every visible flaw, close up")
     if platform.key == _HARDWARESWAP:
@@ -1038,6 +1071,8 @@ def undisclosed(facts: ListingFacts, title: str, body: str) -> tuple[str, ...]:
         found.append("The item is for parts, but the text does not say so.")
     elif facts.condition == "used_untested" and not _UNTESTED.search(text):
         found.append("The item is not tested, but the text does not say so.")
+    if facts.quantity != 1 and not _mentions_count(text, facts.quantity):
+        found.append(f"This is a lot of {facts.quantity}, but the text does not say so.")
     return tuple(found)
 
 

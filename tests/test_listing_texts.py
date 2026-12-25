@@ -334,6 +334,12 @@ def test_price_on_the_marketplace_wins_over_the_plan(store):
     assert prices("facebook") == (78_999, 1_200)
 
 
+def test_number_of_units_is_a_fact_for_buyers(store):
+    assert _facts(store).quantity == 1
+    store.update("Q0001", quantity=3)
+    assert _facts(store).quantity == 3
+
+
 def test_item_without_any_details_still_has_facts(store):
     add_item(store, parse_new_item({"title": "Box of cables"}, now=store.now()))
     facts = listing_facts(store, "Q0002", "ebay", today=TODAY)

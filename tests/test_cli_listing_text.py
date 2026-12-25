@@ -68,6 +68,17 @@ def test_nothing_is_missing_once_everything_is_settled(item, tmp_path):
     assert NO_PHOTO not in notes
 
 
+def test_several_units_are_offered_as_one_lot(item):
+    item("inventory update Q0001 --quantity 3")
+    text, notes = texts(item, "Q0001 ebay")
+    assert text.startswith("3x NVIDIA RTX 3070 8GB\n\nLot of 3, sold together for one price. ")
+
+    ListingTexts(item.store).save("Q0001", "ebay", title="RTX 3070", body="Tested and working.")
+    text, notes = texts(item, "Q0001 ebay")
+    assert text == "RTX 3070\n\nTested and working.\n"
+    assert "\n  This is a lot of 3, but the text does not say so.\n" in notes
+
+
 def test_the_text_of_an_item_that_was_sold_is_only_to_read(item):
     item("sales record Q0001 --marketplace local --price 200 --buyer-shipping 0")
     text, notes = texts(item, "Q0001 plain")

@@ -1,5 +1,6 @@
 {% extends "item/frame.html" %}
 {% import "partials/forms.html" as f with context %}
+{% import "partials/selling.html" as s %}
 {% set page = '/inventory/' ~ record.inventory_id %}
 {% set settled_at = {
   'details': (page ~ '/details', 'Open details'),
@@ -15,6 +16,7 @@
 {% block scripts %}<script src="{{ asset('listing.js') }}" defer></script>{% endblock %}
 {% block item %}
 <nav class="choices" aria-label="Marketplace">{% for entry in platforms %}<a href="{{ page }}/listing?for={{ entry.key }}"{% if entry.key == platform.key %} aria-current="true"{% endif %}>{{ entry.label }}</a>{% endfor %}</nav>
+{{ s.for_all_units(record, in_stock) }}
 <div class="posting">
 <section class="panel" aria-labelledby="text-heading">
 <form class="form" method="post" action="{{ page }}/listing">{{ f.opened('text') }}

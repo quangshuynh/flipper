@@ -392,6 +392,55 @@ def test_title_falls_back_on_the_items_own_title(facts, title):
     assert suggest_title(facts, EBAY) == title
 
 
+FANS = ListingFacts(
+    title="Arctic P14 PWM PST",
+    condition="new",
+    asking_price_cents=3_900,
+    buyer_shipping_cents=600,
+    quantity=3,
+)
+
+
+@pytest.mark.parametrize(
+    ("title", "quantity", "suggested"),
+    [
+        ("Arctic P14 PWM PST", 3, "3x Arctic P14 PWM PST"),
+        ("Arctic P14 PWM PST", 1, "Arctic P14 PWM PST"),
+        # The item's own title may say it already.
+        *(
+            (title, 3, title)
+            for title in (
+                "3x Arctic P14",
+                "3 x Arctic P14",
+                "Arctic P14 x3",
+                "Lot of 3 Arctic P14",
+                "Arctic P14, set of three",
+                "Arctic P14 3-pack",
+                "Arctic P14 (3 pcs)",
+            )
+        ),
+        ("Pair of Arctic P14", 2, "Pair of Arctic P14"),
+        # These numbers say something else.
+        ("Corsair Vengeance 2x16GB", 2, "2x Corsair Vengeance 2x16GB"),
+        ("Corsair Vengeance 2 x 16 GB", 2, "2x Corsair Vengeance 2 x 16 GB"),
+        ("AMD Ryzen 3 3100", 3, "3x AMD Ryzen 3 3100"),
+        ("Arctic P14 13 pcs", 3, "3x Arctic P14 13 pcs"),
+    ],
+)
+def test_title_says_how_many_units_there_are(title, quantity, suggested):
+    assert suggest_title(replace(FANS, title=title, quantity=quantity), EBAY) == suggested
+
+
+def test_number_of_units_survives_shortening():
+    assert suggest_title(FANS, HARDWARESWAP) == (
+        "[USA-XX] [H] 3x Arctic P14 PWM PST [W] PayPal, Local Cash"
+    )
+    for limit in range(20, 90):
+        title = suggest_title(replace(RTX_4080, quantity=12), replace(EBAY, title_limit=limit))
+        assert title.startswith("12x MSI GeForce")
+        assert len(title) <= limit
+
+
 def test_long_title_is_cut_between_words():
     facts = ListingFacts(
         "Lot of eleven assorted laptop chargers from Dell, Lenovo and HP, all with the"
@@ -466,6 +515,15 @@ def test_history_is_told_only_as_far_as_it_is_recorded(answer, sentence):
 
     assert sentence in body
     assert body.count("mining") == bool(sentence)
+
+
+def test_several_units_are_offered_as_one_lot_for_one_price():
+    lot = "Lot of 3, sold together for one price."
+
+    assert _body(FANS) == f"{lot} Arctic P14 PWM PST. New."
+    assert _body(replace(FANS, quantity=1)) == "Arctic P14 PWM PST. New."
+    assert _body(replace(RYZEN, quantity=3)).startswith(f"{lot} Used AMD Ryzen 7 7700X processor")
+    assert f"$39 plus $6 shipping\n\n{lot} Arctic" in _body(FANS, "hardwareswap")
 
 
 def test_known_zero_is_not_an_unknown_figure():
@@ -873,6 +931,16 @@ def test_photo_list_starts_with_what_the_marketplace_and_buyers_insist_on():
     assert flaws not in photo_checklist(RYZEN, EBAY)
 
 
+def test_several_units_are_photographed_together():
+    lot = replace(RTX_4080, quantity=2)
+
+    assert photo_checklist(lot, HARDWARESWAP)[1:3] == (
+        "Every visible flaw, close up",
+        "All units together in one photo",
+    )
+    assert len(photo_checklist(lot, EBAY)) == len(photo_checklist(RTX_4080, EBAY)) + 1
+
+
 def test_accessories_are_photographed_once():
     everything = "Everything included, laid out together"
 
@@ -1004,6 +1072,29 @@ def test_edited_text_that_drops_the_past_of_an_item_is_noticed(key, sentence, en
     assert undisclosed(replace(facts, attributes={key: False}), "Part", text) == ()
 
 
+@pytest.mark.parametrize(
+    ("quantity", "enough"),
+    [
+        (3, "3x Arctic P14"),
+        (3, "Selling three fans together."),
+        (3, "All 3 are new."),
+        (3, "The price is for the 3-pack."),
+        (2, "Both are new."),
+        (2, "One pair, never opened."),
+        (12, "Box of 12."),
+    ],
+)
+def test_edited_text_that_drops_the_number_of_units_is_noticed(quantity, enough):
+    lot = replace(FANS, quantity=quantity)
+    problem = f"This is a lot of {quantity}, but the text does not say so."
+    other_numbers = "Runs at 0.3 sone, 30 cm and 2x15 cm cable, 3-pin or 4-pin, 3.5 mm wide, $3."
+
+    assert undisclosed(lot, "Arctic P14 PWM PST", "New.") == (problem,)
+    assert undisclosed(lot, "Arctic P14 PWM PST", other_numbers) == (problem,)
+    assert undisclosed(lot, "Arctic P14 PWM PST", enough) == ()
+    assert undisclosed(replace(lot, quantity=1), "Arctic P14 PWM PST", "New.") == ()
+
+
 def test_flaw_in_other_words_counts_as_disclosed():
     text = "The front USB-C connector does not work, everything else does."
     assert undisclosed(GAMING_PC, "Gaming PC", text) == ()
@@ -1089,6 +1180,7 @@ def _record(rng: random.Random, spec: CategorySpec) -> ListingFacts:
         asking_price_cents=rng.choice((None, 18_000, 129_999)),
         buyer_shipping_cents=rng.choice((None, 0, 1_250)),
         photo_count=rng.choice((0, 5)),
+        quantity=rng.choice((1, 1, 2, 12)),
     )
 
 
@@ -1121,6 +1213,7 @@ def test_every_category_composes_on_every_platform(spec, marketplace):
 
         assert 0 < len(draft.title) <= (marketplace.title_limit or 300)
         assert facts.condition != "for_parts" or "for parts" in draft.title.casefold()
+        assert facts.quantity == 1 or f"{facts.quantity}x " in draft.title
         assert undisclosed(facts, draft.title, draft.body) == ()
         if marketplace.body_limit and len(draft.body) > marketplace.body_limit:
             assert "Specifications" not in draft.body
