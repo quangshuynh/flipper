@@ -113,7 +113,7 @@ not market data.
       <sub><strong>Listing text: </strong>A text for each marketplace to copy, and what to check before you post it.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/flipper-sale.png" alt="Sale of an SSD with a provisional profit of USD 60.68: the shipping cost is confirmed, while marketplace fees, refunds, and other costs are marked as unknown">
+      <img src="docs/images/flipper-sale.png" alt="Sale of an SSD with a provisional profit of at most USD 60.68: the shipping cost is confirmed, while marketplace fees, refunds, and other costs are marked as unknown">
       <br>
       <sub><strong>Sale: </strong>Costs that are not confirmed read Unknown, and the profit stays provisional until they are.</sub>
     </td>
