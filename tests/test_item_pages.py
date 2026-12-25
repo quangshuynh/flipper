@@ -421,6 +421,21 @@ def test_the_overview_answers_the_four_questions_and_names_the_next_step(browser
     assert "Not known yet Needs selling fees" in listed
 
 
+def test_what_was_sold_is_not_listed_any_more(browser, store):
+    item = _add(store)
+    listing = MarketplaceListings(store).start(
+        item, platform="ebay", asking_price="700", listed_on="2026-12-01"
+    )
+    day = store.get(item).listed_at[:10]
+    assert f"Listed since {day}" in _text(browser.get(f"/inventory/{item}"))
+
+    sold = {"marketplace": "eBay", "price": "700", "buyer_shipping": "0", "sold_on": "2026-12-10"}
+    ManualSales(store).record(item, parse_sale_facts(sold), listing_id=listing.listing_id)
+    overview = _text(browser.get(f"/inventory/{item}"))
+    assert f"Listed on {day}" in overview
+    assert "Listed since" not in overview
+
+
 def test_the_listing_it_was_bought_from_is_not_shown_as_its_own(browser, store):
     """Older versions stored the listing found by eBay's search where the owner's own one goes."""
     _add(store, "RTX 4080", paid="560")

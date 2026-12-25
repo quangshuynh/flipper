@@ -34,7 +34,7 @@
 <div><dt>Bought on</dt><dd>{% if record.acquired_at %}{{ record.acquired_at }}{% else %}{{ v.unknown() }}{% endif %}</dd></div>
 <div><dt>{{ 'Held for' if record.status != 'archived' else 'Held' }}</dt><dd>{% if row.days_held is not none %}{{ row.days_held }} {{ 'day' if row.days_held == 1 else 'days' }}{% elif record.status == 'archived' %}Until {{ record.archived_at[:10] if record.archived_at else 'an unknown date' }}{% else %}{{ v.unknown() }}{% endif %}</dd></div>
 {% if record.quantity != 1 %}<div><dt>Quantity</dt><dd>{{ record.quantity }}</dd></div>{% endif %}
-{% if record.listed_at %}<div><dt>Listed since</dt><dd>{{ record.listed_at[:10] }}</dd></div>{% endif %}
+{% if record.listed_at %}<div><dt>{{ 'Listed since' if record.status == 'listed' else 'Listed on' }}</dt><dd>{{ record.listed_at[:10] }}</dd></div>{% endif %}
 {% set is_origin = record.marketplace_item_id and record.marketplace and record.marketplace|lower == 'ebay' and not record.ebay_listing_id %}
 {% if record.marketplace %}<div><dt>{{ 'Bought through' if is_origin else 'Linked marketplace' }}</dt><dd>{{ record.marketplace }}{% if record.marketplace_item_id %}<small>Listing {{ record.marketplace_item_id }}</small>{% endif %}</dd></div>{% endif %}
 {% if record.marketplace_sku %}<div><dt>SKU</dt><dd>{{ record.marketplace_sku }}</dd></div>{% endif %}
