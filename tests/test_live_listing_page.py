@@ -226,6 +226,12 @@ def test_a_refused_purchase_keeps_what_was_typed(browser, store):
     assert re.search(r'<details[^>]*id="bought"[^>]* open', refused.text)
     assert store.list() == []
 
+    in_the_future = {"acquisition_cost": "47.20", "acquired_at": "2999-09-17"}
+    refused = _press(browser, f"{PAGE}/acquire", **in_the_future, acquisition_source="eBay")
+    assert refused.status_code == 400
+    assert "Purchase date cannot be in the future." in _text(refused)
+    assert store.list() == []
+
     missing = _press(browser, f"{PAGE}/acquire", acquisition_source="eBay")
     assert missing.status_code == 400
     assert "Enter what you paid and when you bought it." in _text(missing)

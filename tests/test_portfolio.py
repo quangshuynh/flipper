@@ -49,6 +49,7 @@ def test_an_empty_inventory_has_no_figures_instead_of_zeros(store):
 
 
 def test_unrealized_results_only_compare_items_with_a_value_and_a_price(store):
+    store.set_clock("2026-12-22T10:00:00Z")
     known = add(store, "RTX 4080", "500.00")
     unvalued = add(store, "Case", "40.00", acquired="2026-12-12")
     unpriced = add(store, "Mystery box", "0")
@@ -110,6 +111,7 @@ def test_a_value_is_old_after_ninety_days(store, valued_on, old):
 
 
 def test_waiting_times_leave_out_and_count_what_has_no_date(store):
+    store.set_clock("2026-12-22T10:00:00Z")
     listed = add(store, "A", "10", acquired="2026-11-22")
     store.transition_status(listed, "listed")
     add(store, "B", "10", acquired="2026-12-12")

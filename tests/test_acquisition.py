@@ -181,6 +181,10 @@ def test_cli_requires_explicit_command_and_reports_q_number(monkeypatch, tmp_pat
     assert (printed.out, printed.err.startswith("Error: ")) == ("", True)
     assert repr(str(feed)) in printed.err
 
+    in_the_future = [part.replace("2026-09-16", "2999-09-16") for part in command]
+    assert main.main([*in_the_future, str(tmp_path / "other.db")]) == 1
+    assert "Error: purchase date cannot be in the future\n" in capsys.readouterr().err
+
     assert main.main([*command, str(database)]) == 0
     output = capsys.readouterr().out
     assert "Acquired Q0001" in output

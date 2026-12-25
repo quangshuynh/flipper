@@ -99,7 +99,7 @@ class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         # A value that an option cannot take. Its sentence would be lost below the long list of
         # everything else the command takes.
-        if wrong := re.fullmatch(r"argument (\S+): (must be .+)", message):
+        if wrong := re.fullmatch(r"argument (\S+): (must .+)", message):
             self.exit(2, f"Error: {wrong[1]} {wrong[2]}\n")
         if self.private:
             message = (
@@ -243,6 +243,18 @@ def exact_number(text: str) -> Decimal:
     if sum(map(str.isdigit, entered)) > _MOST_DIGITS:
         raise argparse.ArgumentTypeError(f"must be a number with at most {_MOST_DIGITS} digits")
     return Decimal(entered.replace(",", ""))
+
+
+def exact_amount(text: str) -> Decimal:
+    """Read an amount of money that will be recorded, with the rule of every form.
+
+    Three digits after the point are refused, also when they are zeros: in much of the world 1.250
+    is more than a thousand.
+    """
+    amount = exact_number(text)
+    if len(text.strip().partition(".")[2]) > 2:
+        raise argparse.ArgumentTypeError("must have at most two decimal places")
+    return amount
 
 
 def whole_number(text: str) -> int:

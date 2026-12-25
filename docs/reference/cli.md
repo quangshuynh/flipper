@@ -434,9 +434,9 @@ python main.py inventory attach-valuation Q0003 --market-value 720 --estimated-r
 ```
 
 The profit is what you expect to sell it for less the asking price. `--estimated-roi` is that profit
-as a fraction of the asking price, so `0.0769` stands for 7.69%. `--analyzed-at` is the day of the
-estimate if it is not today, `--currency` three letters if the amounts are not US dollars, and
-`--pricing-method` a word for how you estimated.
+as a fraction of the asking price, so `0.0769` stands for 7.69%. The deal score is a whole number
+from 0 to 100. `--analyzed-at` is the day of the estimate if it is not today, `--currency` three
+letters if the amounts are not US dollars, and `--pricing-method` a word for how you estimated.
 
 `deals analyze` works out one deal from what you type. It stores nothing:
 

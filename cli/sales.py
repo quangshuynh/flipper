@@ -21,7 +21,7 @@ from cli.common import (
     day_or_today,
     dollars,
     edited,
-    exact_number,
+    exact_amount,
     gain,
     heading,
     line,
@@ -162,7 +162,7 @@ def add_sale_commands(sales) -> None:
         required=True,
         help="what kind of cost it is",
     )
-    add.add_argument("--amount", type=exact_number, required=True, help="how much, without a minus")
+    add.add_argument("--amount", type=exact_amount, required=True, help="how much, without a minus")
     add.add_argument("--currency", help="has to be the currency of the sale, which is the default")
     add.add_argument("--note", default="", help="what it was for")
     add.add_argument(
@@ -180,7 +180,7 @@ def add_sale_commands(sales) -> None:
         "the item keeps the old amount.",
     )
     change.add_argument("cost_id")
-    change.add_argument("--amount", type=exact_number, help="how much, without a minus")
+    change.add_argument("--amount", type=exact_amount, help="how much, without a minus")
     change.add_argument("--effect", choices=("reduce", "increase"), help="as for sales add-cost")
     change.add_argument("--note", help="what it was for, --note= for nothing")
     remove = add_command(sales, "remove-cost", _remove_cost, "remove a selling cost")

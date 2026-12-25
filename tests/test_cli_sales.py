@@ -268,6 +268,19 @@ def test_an_amount_can_be_corrected(sold):
     assert "cannot be negative" in sold.refused("sales change-cost C000001 --amount -3")
 
 
+@pytest.mark.parametrize(
+    "command", ["change-cost C000001", "add-cost S000001 --type other_adjustment"]
+)
+def test_a_single_cost_follows_the_rules_for_every_typed_amount(sold, command):
+    sold("sales costs S000001 --fees 34.60")
+    for wrong in ("1.234", "1.250"):
+        assert sold.refused(f"sales {command} --amount {wrong}") == (
+            "--amount must have at most two decimal places"
+        )
+    assert sold.refused(f"sales {command} --amount 100000000") == "cost amount is too large"
+    assert [cost.amount for cost in sold.store.list_sale_costs("S000001")] == [Decimal("34.60")]
+
+
 def test_a_confirmation_can_be_taken_back(sold):
     sold("sales costs S000001 --fees 0 --shipping-cost 0 --nothing-else")
     assert sold("sales unconfirm S000001 --category shipping") == (

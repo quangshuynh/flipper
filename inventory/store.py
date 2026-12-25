@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from deals.snapshots import canonical_snapshot_json, parse_snapshot_json, validate_snapshot_payload
-from inventory.amounts import MAX_USD_CENTS, clean_text, format_exact, plain_number
+from inventory.amounts import MAX_USD_CENTS, clean_text, format_exact, parse_day, plain_number
 from inventory.costs import ALL_IN, COST_PARTS, ITEMIZED, CostBasis
 from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import Change, changed_fields, record_event
@@ -1292,7 +1292,13 @@ class InventoryStore:
         marketplace_item_id: str | None,
         marketplace_sku: str | None,
         allow_unknown_acquisition: bool = False,
+        recorded: sqlite3.Row | None = None,
     ) -> dict[str, object]:
+        """Check the facts of an item, and return them by column name.
+
+        ``recorded`` is the item as it is stored. A day or a price that stays the same is not
+        checked again, because earlier versions took some that can only be a typing mistake.
+        """
         title = self._required(title, "title")
         source = (
             self._optional(source)
@@ -1308,11 +1314,16 @@ class InventoryStore:
                 raise InventoryValidationError("acquired-at must use YYYY-MM-DD") from exc
             if parsed_date.isoformat() != acquired_at:
                 raise InventoryValidationError("acquired-at must use YYYY-MM-DD")
+            if recorded is None or acquired_at != recorded["acquired_at"]:
+                parse_day(acquired_at, "purchase date", now=self._utc_now())
         cost_cents = (
             None
             if acquisition_cost in (None, "") and allow_unknown_acquisition
             else parse_usd_cents(acquisition_cost)  # type: ignore[arg-type]
         )
+        if recorded is None or cost_cents != recorded["acquisition_cost_cents"]:
+            if cost_cents is not None and cost_cents > MAX_USD_CENTS:
+                raise InventoryValidationError("acquisition cost is too large")
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
             raise InventoryValidationError("quantity must be a positive integer")
         if status not in VALID_STATUSES:
@@ -1750,7 +1761,10 @@ class InventoryStore:
             "marketplace_sku": row["marketplace_sku"],
         }
         checked = self._validate_values(
-            **(current | dict(values)), status=row["status"], allow_unknown_acquisition=True
+            **(current | dict(values)),
+            status=row["status"],
+            allow_unknown_acquisition=True,
+            recorded=row,
         )
         if checked["acquired_at"] != row["acquired_at"]:
             _require_bought_first(connection, row, checked["acquired_at"])
@@ -2320,9 +2334,12 @@ class InventoryStore:
 
     def _scaled_cost(self, amount: Decimal) -> tuple[int, int]:
         try:
-            return self.scaled_amount(amount)
+            scaled = self.scaled_amount(amount)
         except SaleImportError as exc:
             raise SaleCostValidationError(str(exc).replace("gross item", "cost")) from exc
+        if amount * 100 > MAX_USD_CENTS:
+            raise SaleCostValidationError("cost amount is too large")
+        return scaled
 
     def write_sale_cost(
         self,
@@ -2769,7 +2786,10 @@ class InventoryStore:
                 raise SaleCostValidationError(
                     f"{sale.sale_id} is voided; restore it before changing its costs"
                 )
-            minor, scale = self._scaled_cost(before.amount if amount is None else amount)
+            if amount is None or amount == before.amount:
+                minor, scale = before.amount_minor, before.amount_scale
+            else:
+                minor, scale = self._scaled_cost(amount)
             after = replace(
                 before,
                 amount_minor=minor,
@@ -2919,8 +2939,9 @@ class InventoryStore:
         currency = self._required(currency, "currency").upper()
         if len(currency) != 3 or not currency.isalpha():
             raise ValuationValidationError("currency must be a three-letter code")
-        if isinstance(deal_score, bool) or not isinstance(deal_score, int):
-            raise ValuationValidationError("deal score must be an integer")
+        is_whole = isinstance(deal_score, int) and not isinstance(deal_score, bool)
+        if not is_whole or not 0 <= deal_score <= 100:
+            raise ValuationValidationError("deal score must be a whole number from 0 to 100")
         if estimated_roi is not None and (
             not isinstance(estimated_roi, Decimal) or not estimated_roi.is_finite()
         ):
@@ -3502,9 +3523,11 @@ class InventoryStore:
         highest = Decimal(MAX_USD_CENTS).scaleb(-2)
         if Decimal(text) > highest:
             raise SourcingTravelValidationError(f"{name} must be at most {highest:,}")
-        whole, _, decimals = text.partition(".")
-        decimals = decimals.rstrip("0")
-        if len(decimals) > places:
+        whole, _, typed = text.partition(".")
+        decimals = typed.rstrip("0")
+        # In much of the world 1.250 is more than a thousand, so nobody guesses at a typed amount.
+        is_typed_amount = places == 2 and not isinstance(value, Decimal)
+        if len(typed if is_typed_amount else decimals) > places:
             most = "two" if places == 2 else "nine"
             raise SourcingTravelValidationError(f"{name} must have at most {most} decimal places")
         return int(whole + decimals or "0"), len(decimals)

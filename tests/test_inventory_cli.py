@@ -110,6 +110,11 @@ def test_an_amount_can_be_typed_the_way_flipper_prints_it(tmp_path, capsys):
             command(database, "update", "Q0001", "--cost", wrong)
         assert stopped.value.code == 2
         assert capsys.readouterr().err == "Error: --cost must be a number such as 249.99\n"
+    # In much of the world this is more than a thousand, so nobody guesses that it is 1.25.
+    with pytest.raises(SystemExit) as stopped:
+        command(database, "update", "Q0001", "--cost", "1.250")
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err == "Error: --cost must have at most two decimal places\n"
     assert InventoryStore(database).get("Q0001").acquisition_cost_cents == 124137
 
 
@@ -132,6 +137,7 @@ def test_an_update_without_anything_to_change_does_not_say_that_it_changed_somet
         (("--title", "x" * 301), "title must be at most 300 characters"),
         (("--acquired-at", "2099-01-01"), "purchase date cannot be in the future"),
         (("--quantity", "0"), "quantity must be a whole number from 1 to 9,999"),
+        (("--cost", "99999999999"), "acquisition cost is too large"),
     ],
 )
 def test_an_update_follows_the_same_rules_as_a_new_item(tmp_path, capsys, arguments, message):

@@ -5,6 +5,7 @@ from decimal import Decimal
 
 
 import main
+import pytest
 from inventory.store import InventoryNotFoundError, InventoryStore
 from reports.estimates import valuation_accuracy_report
 from valuations import compare_valuation_to_sale
@@ -218,6 +219,34 @@ def test_v7_migration_adds_empty_snapshot_table_without_backfill(tmp_path):
     store.initialize()
     assert store.get(item.inventory_id) == item
     assert store.list_valuation_snapshots() == []
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        (("--deal-score", "101"), "deal score must be a whole number from 0 to 100"),
+        (("--deal-score", "-1"), "deal score must be a whole number from 0 to 100"),
+        (
+            ("--deal-score", "70", "--analyzed-at", "2999-12-01"),
+            "day of the estimate cannot be in the future",
+        ),
+        (
+            ("--deal-score", "70", "--analyzed-at", "0026-12-01"),
+            "day of the estimate is in the year 26; enter all four digits of the year",
+        ),
+    ],
+)
+def test_an_impossible_estimate_is_refused(tmp_path, capsys, wrong, message):
+    """It could never be corrected, because an estimate stays as it was."""
+    database = tmp_path / "inventory.db"
+    item = _item(InventoryStore(database))
+    command = ["inventory", "--database", str(database), "attach-valuation", item.inventory_id]
+    for option in ("market-value", "estimated-resale", "asking-price", "ideal-buy-price"):
+        command += [f"--{option}", "100"]
+
+    assert main.main([*command, "--estimated-profit", "0", *wrong]) == 1
+    assert capsys.readouterr() == ("", f"Error: {message}\n")
+    assert InventoryStore(database).list_valuation_snapshots() == []
 
 
 def test_cli_and_web_show_snapshot_comparison_and_small_sample(monkeypatch, tmp_path, capsys):

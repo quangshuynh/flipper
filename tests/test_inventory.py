@@ -2,6 +2,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import partial
 
 import pytest
 
@@ -516,17 +517,13 @@ def test_v10_migration_rejects_duplicate_ebay_item_ids(tmp_path):
 
 
 def test_lifecycle_transitions_set_utc_timestamps_and_preserve_identity(tmp_path):
-    moments = iter(
-        [
-            datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc),
-            datetime(2026, 9, 16, 14, 30, tzinfo=timezone.utc),
-            datetime(2026, 9, 17, 15, 45, tzinfo=timezone.utc),
-        ]
-    )
-    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: next(moments))
+    now = datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc)
+    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: now)
     original = store.add(**values())
 
+    now = datetime(2026, 9, 16, 14, 30, tzinfo=timezone.utc)
     listed = store.transition_status("Q0001", "listed")
+    now = datetime(2026, 9, 17, 15, 45, tzinfo=timezone.utc)
     sold = store.transition_status("Q0001", "sold")
 
     assert listed.listed_at == "2026-09-16T14:30:00Z"
@@ -582,6 +579,65 @@ def test_acquired_and_listed_items_can_be_archived_and_restored(tmp_path):
     assert archived.listed_at == listed.listed_at
     restored = listed_store.transition_status("Q0001", "acquired")
     assert (restored.listed_at, restored.sold_at) == (None, None)
+
+
+ESTIMATE = {
+    "analyzed_at": datetime(2026, 9, 1, tzinfo=timezone.utc),
+    "currency": "USD",
+    "estimated_market_value": Decimal("120"),
+    "expected_resale_value": Decimal("100"),
+    "asking_price": Decimal("40"),
+    "ideal_buy_price": Decimal("60"),
+    "estimated_gross_profit": Decimal("60"),
+    "estimated_roi": None,
+    "deal_score": 70,
+}
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"acquired_at": "2026-12-26"}, "^purchase date cannot be in the future"),
+        ({"acquired_at": "0026-12-20"}, "^purchase date is in the year 26; enter all four digits"),
+        ({"acquisition_cost": "100000000"}, "^acquisition cost is too large"),
+    ],
+    ids=["future", "short year", "price"],
+)
+def test_no_way_into_the_inventory_takes_an_impossible_purchase(tmp_path, wrong, message):
+    now = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: now)
+    ways = {
+        store.add: {},
+        store.acquire_with_valuation: ESTIMATE,
+        partial(store.adopt_ebay_listing, "Q0007"): {
+            "marketplace_item_id": "140",
+            "marketplace_sku": "Q0007",
+        },
+    }
+    for add, more in ways.items():
+        with pytest.raises(InventoryValidationError, match=message):
+            add(**values(**wrong), **more)
+    assert store.list() == []
+
+    item = store.add(**values(acquired_at="2026-12-25", acquisition_cost="99999999.99"))
+    with pytest.raises(InventoryValidationError, match=message):
+        store.update(item.inventory_id, **wrong)
+    assert store.get(item.inventory_id) == item
+
+
+def test_an_old_impossible_purchase_does_not_block_other_corrections(tmp_path):
+    """Earlier versions took any day and any price, and what they stored can be corrected."""
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.add(**values())
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE inventory_items SET acquired_at = ?, acquisition_cost_cents = ?",
+            ("1026-12-06", 9_999_999_999_900),
+        )
+
+    assert store.update("Q0001", title="Olympus LS-14").acquired_at == "1026-12-06"
+    assert store.update("Q0001", acquired_at="2026-12-06").acquisition_cost_cents == 9999999999900
+    assert store.update("Q0001", acquisition_cost="640").acquisition_cost == Decimal("640.00")
 
 
 def test_generic_update_cannot_bypass_lifecycle(tmp_path):

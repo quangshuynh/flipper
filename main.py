@@ -32,6 +32,7 @@ from cli.common import (
     NOTHING_TO_CHANGE,
     counted,
     dollars,
+    exact_amount,
     exact_number,
     item_cost,
     moment,
@@ -76,6 +77,7 @@ from ebay.orders import EbayOrder, Money
 from ebay.reconciliation import ReconciliationStatus, reconcile_ebay_orders, summarize
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from ebay.seller_oauth import SellerOAuthClient, SellerOAuthConfig, SellerOAuthError
+from inventory.amounts import parse_day
 from inventory.attachments import AttachmentService
 from inventory.intake import parse_item_changes
 from inventory.store import (
@@ -467,7 +469,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="file that holds the listing (default: data/listings.json)",
     )
     acquire.add_argument(
-        "--cost", type=exact_number, required=True, help="what you paid in USD, in total"
+        "--cost", type=exact_amount, required=True, help="what you paid in USD, in total"
     )
     acquire.add_argument(
         "--acquired-at",
@@ -598,7 +600,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="day you bought it (YYYY-MM-DD), if known",
     )
     import_listing.add_argument(
-        "--cost", type=exact_number, help="what you paid in USD, in total, if known"
+        "--cost", type=exact_amount, help="what you paid in USD, in total, if known"
     )
     import_listing.add_argument("--database", default=None, help=argparse.SUPPRESS)
     inventory = commands.add_parser("inventory", help="manage local inventory")
@@ -627,7 +629,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument(
         "--cost",
         dest="acquisition_cost",
-        type=exact_number,
+        type=exact_amount,
         help="the price you paid in USD. Tax and shipping that are recorded stay",
     )
     update.add_argument("--quantity", type=whole_number, help="how many of them")
@@ -688,7 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--deal-score",
         type=whole_number,
         required=True,
-        help="a whole number; the analysis of a feed gives 0 to 100",
+        help="a whole number from 0 to 100, like that of the analysis of a feed",
     )
     attach_valuation.add_argument(
         "--pricing-method",
@@ -1042,6 +1044,8 @@ def run_inventory_command(args: argparse.Namespace) -> int:
             return 0
 
         if args.inventory_command == "attach-valuation":
+            if args.analyzed_at is not None:
+                parse_day(args.analyzed_at.date(), "day of the estimate", now=store.now())
             snapshot = store.add_valuation_snapshot(
                 args.inventory_id,
                 analyzed_at=args.analyzed_at or _utc_now(),

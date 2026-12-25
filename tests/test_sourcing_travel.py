@@ -83,8 +83,8 @@ def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
         ("1,200.50", "1200.50"),
         ("99999999.99", "99999999.99"),
         (".5", "0.5"),
-        ("3.000", "3"),
         (Decimal("8.25"), "8.25"),
+        (Decimal("3.000"), "3"),
     ],
 )
 def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, stored):
@@ -97,13 +97,15 @@ def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, 
 def test_a_trip_is_paid_in_whole_cents_like_everything_else(tmp_path, field):
     store = InventoryStore(tmp_path / "inventory.db")
     item = _item(store)
-    for typed in ("7.125", "0.001", Decimal("7.123456789")):
+    for typed in ("7.125", "0.001", "1.250", "3.000", Decimal("7.123456789")):
         with pytest.raises(SourcingTravelValidationError, match="at most two decimal places$"):
             store.set_sourcing_travel(item.inventory_id, **{field: typed})
     assert store.get_sourcing_travel(item.inventory_id) is None
     # Miles are not money.
     trip = store.set_sourcing_travel(item.inventory_id, round_trip_miles="12.123456789")
     assert trip.round_trip_miles == Decimal("12.123456789")
+    trip = store.set_sourcing_travel(item.inventory_id, round_trip_miles="12.500")
+    assert trip.round_trip_miles == Decimal("12.5")
 
 
 @pytest.fixture
