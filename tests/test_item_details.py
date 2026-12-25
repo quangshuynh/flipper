@@ -366,7 +366,7 @@ def test_history_shows_only_recorded_fields_and_exact_edits(store, repository):
         "attributes.boost_clock_ghz": ("5.4", None),
     }
     assert second.summary == (
-        "Edited brand, included accessories, warranty transfer, TDP, Delidded, Boost clock"
+        "Edited brand, included accessories, warranty transfer, TDP, delidded, boost clock"
     )
 
 
@@ -418,7 +418,7 @@ def test_a_new_category_drops_the_answers_it_has_no_use_for(store, repository):
         "attributes.boost_clock_ghz": ("5.4", None),
         "attributes.delidded": (False, None),
     }
-    assert event.summary == "Edited category, Cores, Boost clock, Delidded"
+    assert event.summary == "Edited category, cores, boost clock, delidded"
 
 
 def test_a_shared_question_does_not_carry_an_answer_that_no_longer_fits(repository):

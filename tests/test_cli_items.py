@@ -417,7 +417,7 @@ def test_the_history_shows_what_an_edit_replaced_and_undo_puts_it_back(cpu):
         "Q0001: Core i5-12400F\n"
         f"3 | {TODAY} 15:00 UTC | Edited purchase price | can be undone\n"
         "    Purchase price: USD 80.00 -> USD 75.00\n"
-        f"2 | {TODAY} 15:00 UTC | Edited condition, Cores | can be undone\n"
+        f"2 | {TODAY} 15:00 UTC | Edited condition, cores | can be undone\n"
         "    Condition: Used, not tested -> Used, tested working\n"
         "    Cores: not recorded -> 6\n"
         f"1 | {TODAY} 15:00 UTC | Added to inventory\n"

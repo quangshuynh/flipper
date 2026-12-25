@@ -565,10 +565,15 @@ def _describe_changes(changes: Mapping[str, Change], current_category: str) -> s
     former_category, _ = changes.get("category", (None, None))
     for key in (current_category, former_category or current_category):
         for attribute in _category_or_blank(key).attributes:
-            labels.setdefault(f"{_ATTRIBUTE}{attribute.key}", attribute.label)
+            labels.setdefault(f"{_ATTRIBUTE}{attribute.key}", _in_a_sentence(attribute.label))
     return ", ".join(
         labels.get(name) or name.removeprefix(_ATTRIBUTE).replace("_", " ") for name in changes
     )
+
+
+def _in_a_sentence(label: str) -> str:
+    """Boost clock is a boost clock there, but TDP stays TDP."""
+    return label[0].lower() + label[1:] if label[1:2].islower() else label
 
 
 def _details(row: sqlite3.Row) -> ItemDetails:
