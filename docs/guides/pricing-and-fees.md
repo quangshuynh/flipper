@@ -100,10 +100,12 @@ come from this list.
 ## How a fee is worked out
 
 ```text
-marketplace fee  = (price + shipping + sales tax) x percentage + fixed fee, but at least the minimum
+marketplace fee  = (price + shipping + sales tax) x percentage + fixed fee,
+                   but at least the minimum
 promotion        = (price + shipping + sales tax) x promotion percentage
 payment fee      = everything the buyer pays x percentage + fixed fee
-you receive      = price + shipping the buyer pays - all fees - shipping you pay - other costs
+you receive      = price + shipping the buyer pays - all fees
+                   - shipping you pay - other costs
 profit           = you receive - everything the item cost you
 return           = profit / everything the item cost you
 ```

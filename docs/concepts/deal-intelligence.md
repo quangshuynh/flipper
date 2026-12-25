@@ -67,8 +67,10 @@ combined. Each optional component is actual, estimated, unknown, or not applicab
 zero; an explicitly unknown component prevents the affected aggregate from being calculated.
 
 ```text
-landed acquisition cost = base price + tax + inbound shipping + travel + other acquisition costs
-expected net proceeds = expected resale - selling fees - outbound shipping - other selling costs
+landed acquisition cost = base price + tax + inbound shipping + travel
+                          + other acquisition costs
+expected net proceeds = expected resale - selling fees - outbound shipping
+                        - other selling costs
 expected net profit = expected net proceeds - landed acquisition cost
 expected ROI = expected net profit / landed acquisition cost
 capital tied up = landed acquisition cost
@@ -83,7 +85,8 @@ assumptions:
 round-trip miles = one-way miles × 2
 estimated gallons = round-trip miles / vehicle MPG
 estimated fuel cost = estimated gallons × gas price per gallon
-total modeled travel cost = estimated fuel cost + additional direct travel expense
+total modeled travel cost = estimated fuel cost
+                            + additional direct travel expense
 ```
 
 One-way distance is always labeled explicitly; Flipper never guesses whether mileage is one-way or

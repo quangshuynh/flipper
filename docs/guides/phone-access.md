@@ -5,9 +5,10 @@ with its normal SQLite database and attachments. The phone is only a browser. No
 nothing is copied to the phone, and no cloud service is involved.
 
 ```text
-Phone browser ──(home Wi-Fi, plain HTTP)──▶ your computer: python main.py web lan
-                                              → Flipper sign-in (web/security.py)
-                                              → the same web app and database you use locally
+Phone browser ──(home Wi-Fi, plain HTTP)──▶ your computer
+  python main.py web lan
+    → Flipper sign-in (web/security.py)
+    → the same web app and database you use locally
 ```
 
 !!! warning "Trusted private networks only"

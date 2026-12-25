@@ -10,11 +10,8 @@ buyer or a seller.
 
 ## From the find to the result
 
-```text
-Possible purchase  →  Item  →  Price and listing  →  Offers and sale  →  Result
-  what to pay          every      what it has to        what was           what you
-  at most              cost       bring                 really paid        really earned
-```
+Something that you might buy becomes an item with a cost, gets a price and a listing, and ends as a
+sale with a result. Each step has a guide:
 
 | Step | Guide |
 | --- | --- |
