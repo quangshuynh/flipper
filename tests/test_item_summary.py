@@ -512,6 +512,28 @@ def test_a_sold_item_shows_its_result_and_whether_it_is_final(store):
     assert "marketplace fees" in _figure(store, "Selling it cost you", "Q0002").note
 
 
+@pytest.mark.parametrize(
+    ("price", "fees", "amount", "tone", "note"),
+    [
+        ("560.50", "0", "USD 0.50", "profit", "Final, every cost is confirmed"),
+        ("560", "0", "USD 0.00", "", "Final, every cost is confirmed"),
+        ("560.50", "", "USD 0.50", "provisional", "Provisional, at most. Some costs are unknown"),
+    ],
+)
+def test_a_sale_that_leaves_next_to_nothing_is_no_loss(store, price, fees, amount, tone, note):
+    _add(store, acquired_on="2026-11-02")
+    _sell(store, "2026-12-01", price, {"fees": fees, "shipping_cost": "0", "nothing_else": "yes"})
+    earned = _figure(store, "You earned")
+    assert (earned.amount, earned.tone, earned.note) == (amount, tone, note)
+
+
+def test_a_sale_without_costs_is_not_called_unknown(store):
+    _add(store, acquired_on="2026-11-02")
+    _sell(store, "2026-12-01", "700", {"fees": "0", "shipping_cost": "0", "nothing_else": "yes"})
+    cost = _figure(store, "Selling it cost you")
+    assert (cost.amount, cost.note) == ("USD 0.00", "Fees, shipping, and refunds")
+
+
 def test_selling_costs_that_nobody_recorded_are_unknown_and_not_zero(store):
     _add(store, acquired_on="2026-11-02")
     facts = {
@@ -862,9 +884,17 @@ def test_a_refund_from_the_seller_takes_off_what_was_lost(store, refund, tax, sa
     assert (lost.question, lost.amount, lost.note) == said
 
 
+def test_getting_everything_back_is_no_loss(store):
+    _add(store)
+    archive_item(store, "Q0001", reason="sent_back", refund="560")
+    lost = _figure(store, "You lost")
+    assert (lost.amount, lost.tone) == ("USD 0.00", "")
+
+
 @pytest.mark.parametrize(
     ("refund", "tax", "paid", "told"),
     [
+        ("559.50", "0", ("USD 0.50", "USD 560.00 less what you got back"), "You lost USD 0.50."),
         ("560", "0", ("USD 0.00", "USD 560.00 less what you got back"), "You lost nothing."),
         ("565", "0", ("USD 560.00", "More than that came back"), "You gained USD 5.00."),
         ("590", "24.80", ("USD 584.80", "More than that came back"), "You gained USD 5.20."),

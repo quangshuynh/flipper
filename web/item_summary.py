@@ -198,7 +198,7 @@ def _verb(result: Result) -> str:
 def _tone(result: Result) -> str:
     if result.bound is not Bound.EXACT:
         return "provisional"
-    return "loss" if result.profit < 0 else "profit"
+    return "loss" if result.profit < 0 else "profit" if result.profit else ""
 
 
 def _limit(result: Result) -> str:
@@ -332,7 +332,8 @@ def _written_off(basis: CostBasis, note: str, path: str) -> Figure:
         note = f"At most.{unknown}" if unknown else "More came back than it had cost"
         return Figure("You gained", money(-basis.recorded), note, path, tone="profit")
     note = f"At least.{unknown}" if unknown else note
-    return Figure("You lost", money(basis.recorded), note, path, tone="loss")
+    tone = "loss" if basis.recorded else ""
+    return Figure("You lost", money(basis.recorded), note, path, tone=tone)
 
 
 def cost_in_words(basis: CostBasis) -> str:
