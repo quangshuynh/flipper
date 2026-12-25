@@ -341,6 +341,17 @@ def test_another_currency_is_never_mixed_with_dollars(browser, store):
     assert "Pay at most EUR 489.56." in _text(_follow(browser, saved))
 
 
+def test_pasted_prices_are_not_lost_when_the_currency_has_changed(browser, store):
+    """The form is only offered for dollars, but a page from before the change still has it."""
+    page = _watch(browser, currency="EUR", title="RTX 4080 in Berlin")
+    rows = "type,price\r\nsold,abc"
+    action = f"{page}/comparables/import"
+    refused = _press(browser, action, rows=rows, observed_date="2026-12-20")
+    assert refused.status_code == 400
+    assert "Correct these rows and send them again." in _text(refused)
+    assert read_form(refused, action)["rows"] == rows
+
+
 # The prices that were found
 
 

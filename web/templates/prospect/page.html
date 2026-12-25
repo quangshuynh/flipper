@@ -9,7 +9,7 @@
 
 {% macro find_prices() %}<section class="panel" id="look" aria-labelledby="look-title"><h2 id="look-title">Look it up</h2>{{ e.lookup(links, query, page) }}</section>
 <section class="panel" id="add" aria-labelledby="add-title"><h2 id="add-title">{{ 'Add another price' if just_added else 'Add a price you found' }}</h2>{{ e.add_form(price, page, just_added, estimate, confidence) }}</section>
-{% if in_dollars %}{{ e.import_form(pasted, import_problems, import_omitted, page) }}{% endif %}{% endmacro %}
+{% if in_dollars or problems.paste %}{{ e.import_form(pasted, import_problems, import_omitted, page) }}{% endif %}{% endmacro %}
 
 {% block prospect %}
 {% if prospect.bought_by_mistake %}<section class="next-step" aria-label="What became of it"><p>You entered it as {{ prospect.inventory_id }} by mistake.{% if has_moved_prices %} If you watch it again, the prices you found move back here.{% endif %}</p><form class="form-actions" method="post" action="{{ page }}/watch"><button type="submit">Watch it again</button><a class="button secondary" href="/inventory/{{ prospect.inventory_id }}">Open {{ prospect.inventory_id }}</a></form></section>

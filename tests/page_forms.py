@@ -55,8 +55,8 @@ class _Forms(HTMLParser):
         elif tag == "select":
             self._select = None
         elif tag == "textarea" and self._area is not None and self._fields is not None:
-            # Browsers drop a line end right after the tag, and send every other one as CR LF.
-            text = self._fields[self._area].removeprefix("\n")
+            # Browsers read CR LF as one line end, drop one right after the tag, and send CR LF.
+            text = self._fields[self._area].replace("\r\n", "\n").removeprefix("\n")
             self._fields[self._area] = text.replace("\n", "\r\n")
             self._area = None
 
