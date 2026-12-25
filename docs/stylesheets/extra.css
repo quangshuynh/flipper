@@ -48,6 +48,8 @@
 .md-typeset table:not([class]) { border: 1px solid #69736f; background: #292f30; }
 .md-typeset table:not([class]) th { background: #343d3c; color: #f5f7f5; }
 .md-typeset table:not([class]) td { border-top-color: #46504e; }
+.md-typeset td code { word-break: normal; overflow-wrap: break-word; }
+.md-typeset td[style*="right"] { white-space: nowrap; }
 .md-typeset .admonition,
 .md-typeset details { background: #292f30; border-width: 1px 1px 1px .2rem; }
 .md-nav__title,
@@ -56,11 +58,12 @@
 .md-footer { border-top: 1px solid #3c4745; }
 :is(a, button, input, summary):focus-visible { outline: 3px solid #f3a182; outline-offset: 3px; }
 
+/* Without the navigation beside it, the text keeps the margin that code and tables reach into. */
+@media screen and (max-width: 76.234375em) {
+  .md-content__inner { margin-inline: max(.8rem, calc((100% - 48rem) / 2)); }
+}
 @media screen and (max-width: 44.984375em) {
   .md-content__inner { padding-top: 1rem; }
   .md-typeset h1 { font-size: 1.8rem; }
-  .md-typeset pre { max-width: calc(100vw - 2rem); margin-inline: 0; }
-  .md-typeset__scrollwrap { max-width: calc(100vw - 2rem); margin-inline: 0; }
-  .md-typeset__table { width: 100%; }
   .md-typeset table:not([class]) { font-size: .72rem; }
 }

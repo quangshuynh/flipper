@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% import "partials/fee_fields.html" as p with context %}
+{% import "partials/forms.html" as f with context %}
+{% block content %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+<div class="stack narrow"><section class="panel" aria-labelledby="edit-title"><h2 id="edit-title">Edit fees</h2>
+{% if profile.usage %}<p class="muted">Used by {{ profile.usage }}. Estimates follow at once, and recorded sales stay as they are.</p>{% endif %}
+<form class="form" method="post" action="/settings/fees/{{ profile.internal_id }}">{{ f.opened('edit') }}{{ p.fee_fields('edit', fields, platforms) }}<div class="form-actions"><button type="submit">Save fees</button><a class="button secondary" href="/settings/fees">Cancel</a></div></form>
+<form class="separated-action" method="post" action="/settings/fees/{{ profile.internal_id }}/remove">{% if profile.usage %}<p class="muted">Without them, {{ profile.usage }} will have no fees chosen, and the estimates say so.</p>{% endif %}<button class="button secondary" type="submit">Remove fees</button></form>
+</section></div>
+{% endblock %}

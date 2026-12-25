@@ -35,8 +35,8 @@ def reconcile_active_listings(
     id_counts = Counter(listing.item_id for listing in listings)
     by_item_id: dict[str, list[InventoryRecord]] = {}
     for item in inventory:
-        if item.marketplace and item.marketplace.casefold() == "ebay" and item.marketplace_item_id:
-            by_item_id.setdefault(item.marketplace_item_id, []).append(item)
+        if item.ebay_listing_id:
+            by_item_id.setdefault(item.ebay_listing_id, []).append(item)
 
     results = []
     for listing in listings:
@@ -53,13 +53,14 @@ def reconcile_active_listings(
                     listing,
                     ListingReconciliationState.CONFLICT,
                     item,
-                    "duplicate active identifier",
+                    f"More than one active listing has the custom label {listing.sku}. Give each "
+                    "item its own.",
                 )
             )
             continue
         linked = by_item_id.get(listing.item_id, [])
         if item is None:
-            reason = "listing item ID is linked to another Q-number" if linked else None
+            reason = _linked_elsewhere(linked, listing.sku) if linked else None
             state = (
                 ListingReconciliationState.CONFLICT
                 if linked
@@ -67,27 +68,46 @@ def reconcile_active_listings(
             )
             results.append(ListingReconciliation(listing, state, reason=reason))
             continue
-        disagreement = (
-            (item.marketplace is not None and item.marketplace.casefold() != "ebay")
-            or (item.marketplace_sku is not None and item.marketplace_sku != listing.sku)
-            or (
-                item.marketplace_item_id is not None and item.marketplace_item_id != listing.item_id
-            )
-            or any(other.inventory_id != item.inventory_id for other in linked)
-            or item.status in {"sold", "archived"}
+        others = [other for other in linked if other.inventory_id != item.inventory_id]
+        reason = _disagreement(item, listing, others)
+        state = (
+            ListingReconciliationState.CONFLICT if reason else ListingReconciliationState.MATCHED
         )
-        if disagreement:
-            results.append(
-                ListingReconciliation(
-                    listing,
-                    ListingReconciliationState.CONFLICT,
-                    item,
-                    "durable linkage or lifecycle disagrees",
-                )
-            )
-        else:
-            results.append(ListingReconciliation(listing, ListingReconciliationState.MATCHED, item))
+        results.append(ListingReconciliation(listing, state, item, reason))
     return results
+
+
+def _linked_elsewhere(others: list[InventoryRecord], sku: str) -> str:
+    return f"This listing is linked to {others[0].inventory_id}, but its custom label says {sku}."
+
+
+def _disagreement(
+    item: InventoryRecord, listing: EbayActiveListing, others: list[InventoryRecord]
+) -> str | None:
+    """What Flipper knows that contradicts the listing's custom label, and how to correct it."""
+    number = item.inventory_id
+    if item.status in {"sold", "archived"}:
+        return (
+            f"{number} is {item.status} in Flipper, but this listing is still active. End it on "
+            f"eBay, or correct {number}."
+        )
+    if others:
+        return _linked_elsewhere(others, number)
+    if item.marketplace is not None and item.marketplace.casefold() != "ebay":
+        return (
+            f"{number} is linked to {item.marketplace}, not to eBay. Clear or correct the link on "
+            "its Edit page."
+        )
+    if item.marketplace_sku is not None and item.marketplace_sku != listing.sku:
+        return (
+            f"{number} is stored with the SKU {item.marketplace_sku}. Correct it on its Edit page."
+        )
+    if item.ebay_listing_id is not None and item.ebay_listing_id != listing.item_id:
+        return (
+            f"{number} is linked to eBay listing {item.ebay_listing_id}. If this one replaced it, "
+            "correct the listing ID on its Edit page."
+        )
+    return None
 
 
 def summarize(results: list[ListingReconciliation]) -> dict[ListingReconciliationState, int]:

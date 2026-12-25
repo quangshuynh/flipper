@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "partials/values.html" as v %}
+{% import "partials/sale_receipt.html" as r %}
+{% block actions %}<div class="page-actions"><a class="button secondary" href="/ebay/orders">Import from eBay</a><a class="button secondary" href="/exports/sales.csv" download>Export CSV</a></div>{% endblock %}
+{% block content %}
+{% if any_sales %}
+<form class="filters" method="get"><label>Show<select name="state">{% for key, label in states %}<option value="{{ key }}"{% if key == state %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button>Apply</button></form>
+<section class="panel table-wrap" tabindex="0" aria-label="Sales table">{% if rows %}<table class="table-rows sales"><thead><tr><th scope="col">Sale</th><th scope="col">Sold</th><th scope="col">Buyer paid</th><th scope="col">Selling costs</th><th scope="col">Item cost</th><th scope="col">Profit</th><th scope="col">Result</th></tr></thead><tbody>
+{% for row in rows %}{% set sale = row.sale %}{% set costs = row.reducing_costs - row.increasing_credits %}<tr>
+<th scope="row"><a href="/sales/{{ sale.sale_id }}"><strong>{{ titles[sale.inventory_internal_id] }}</strong><small>{{ sale.sale_id }}, {{ sale.inventory_id }}, {{ sale.marketplace }}</small></a></th>
+<td class="nowrap" data-label="Sold">{{ sale.sold_on }}</td>
+<td class="nowrap" data-label="Buyer paid">{{ sale.gross_amount|money(sale.currency) }}</td>
+<td data-label="Selling costs">{% if costs < 0 %}<span class="nowrap">{{ (-costs)|money(sale.currency) }}</span> credit{% if row.missing_categories %}<small>some costs unknown</small>{% endif %}{% elif costs and row.bound == 'open' %}<span class="nowrap">{{ costs|money(sale.currency) }}</span><small>so far</small>{% else %}{{ v.partly(costs, not row.missing_categories, sale.currency) }}{% endif %}</td>
+<td data-label="Item cost">{% if sale.returned %}Not counted<small>the item came back</small>{% else %}{{ v.partly(row.cost_basis.recorded, row.cost_basis.complete) }}{% endif %}</td>
+<td data-label="Profit">{% if row.economics %}{% set profit = row.economics.recorded_profit %}{% if row.profit_state == 'provisional' %}<span class="money-provisional">{{ profit|limited(row.bound)|unbroken }}</span>{% else %}<span class="nowrap">{{ v.result(profit, '') }}</span>{% endif %}{% if row.margin is not none %}<small>{{ row.margin|limited_share(row.bound, 'margin') }}</small>{% endif %}{% else %}{{ v.unknown('Unknown' if sale.currency == 'USD' else 'Not converted') }}{% endif %}</td>
+<td data-label="Result">{{ r.kind_of_result(row) }}{% if sale.currency != 'USD' %}<small>No currency conversion</small>{% elif row.unknown_costs %}<small>{{ row.unknown_costs[0] ~ ' unknown' if row.unknown_costs|length == 1 else row.unknown_costs|length ~ ' costs unknown' }}</small>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table>{% else %}<div class="empty"><h2>No sale matches</h2><p>{{ states|selectattr(0, 'equalto', state)|map(attribute=1)|first|default('This filter') }}: none of your sales. <a href="/sales">Show all sales</a></p></div>{% endif %}</section>
+{% else %}<section class="panel empty"><h2>No sales yet</h2><p>When you sell something, open it in your inventory and record the sale there. Sales on eBay can also be imported.</p><p class="form-actions centered"><a class="button" href="/inventory">Open inventory</a><a class="button secondary" href="/ebay/orders">Review eBay orders</a></p></section>{% endif %}
+{% if voided %}<details class="panel put-away"><summary>{{ voided|length }} voided {{ 'sale' if voided|length == 1 else 'sales' }}</summary><p class="muted">These count nowhere. Open one to bring it back.</p><ul class="ledger is-void">{% for sale in voided %}<li><div><a href="/sales/{{ sale.sale_id }}"><strong>{{ titles[sale.inventory_internal_id] }}</strong></a> <span class="nowrap">{{ sale.gross_amount|money(sale.currency) }}</span><small>{{ sale.sale_id }}, {{ sale.inventory_id }}, {{ sale.marketplace }}, {{ sale.sold_on }}{% if sale.void_reason %}, voided: {{ sale.void_reason }}{% endif %}</small></div></li>{% endfor %}</ul></details>{% endif %}
+{% endblock %}

@@ -57,17 +57,36 @@ def test_zero_distance_and_zero_gas_price_are_explicit_valid_assumptions():
 
 
 def test_missing_fuel_input_is_unknown_not_zero():
-    trip = trip_from_values(currency="USD", one_way_miles="12", gas_price_per_gallon="3.50")
+    trip = trip_from_values(
+        currency="USD", one_way_miles="12", gas_price_per_gallon="3.50", additional_travel_cost="0"
+    )
     assert trip.estimated_gallons is None
     assert trip.estimated_fuel_cost is None
     assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
     assert trip.missing_inputs == ("vehicle MPG",)
 
 
-def test_additional_expense_alone_is_a_complete_modeled_travel_cost():
+def test_blank_tolls_are_unknown_and_not_free():
+    trip = trip_from_values(
+        currency="USD", one_way_miles="60", vehicle_mpg="25", gas_price_per_gallon="3.50"
+    )
+    # What the fuel costs is known, and what the trip costs is not.
+    assert trip.estimated_fuel_cost == Money.of("16.80")
+    assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
+    assert trip.missing_inputs == ("tolls and parking",)
+
+
+def test_tolls_alone_say_nothing_about_the_fuel():
     trip = trip_from_values(currency="USD", additional_travel_cost="7.25")
     assert trip.estimated_fuel_cost is None
-    assert trip.total_travel_cost.money == Money.of("7.25")
+    assert trip.total_travel_cost.status is AmountStatus.UNKNOWN
+    assert trip.missing_inputs == ("one-way distance", "vehicle MPG", "gas price")
+
+
+def test_minutes_have_no_price_so_nothing_is_missing():
+    trip = trip_from_values(currency="USD", round_trip_minutes="45")
+    assert trip.total_travel_cost.status is AmountStatus.NOT_APPLICABLE
+    assert trip.missing_inputs == ()
 
 
 @pytest.mark.parametrize(
@@ -77,15 +96,60 @@ def test_additional_expense_alone_is_a_complete_modeled_travel_cost():
         ({"one_way_miles": "10001"}, "one-way distance"),
         ({"vehicle_mpg": "0"}, "vehicle MPG"),
         ({"vehicle_mpg": "-1"}, "vehicle MPG"),
+        ({"vehicle_mpg": "1000.1"}, "vehicle MPG"),
         ({"gas_price_per_gallon": "-1"}, "gas price"),
+        ({"gas_price_per_gallon": "100.001"}, "gas price"),
         ({"additional_travel_cost": "-1"}, "additional travel cost"),
+        ({"additional_travel_cost": "1000000.01"}, "additional travel cost"),
         ({"one_way_miles": "not-a-number"}, "one-way distance"),
+        ({"one_way_miles": "NaN"}, "one-way distance must be finite"),
+        ({"one_way_miles": 7.5}, "one-way distance must use Decimal, int, or string"),
+        ({"one_way_miles": True}, "one-way distance must use Decimal, int, or string"),
         ({"round_trip_minutes": "1.5"}, "whole number"),
+        ({"round_trip_minutes": 1.5}, "whole number"),
+        ({"round_trip_minutes": "soon"}, "whole number"),
+        ({"round_trip_minutes": "-1"}, "minutes must be between 0 and 100000"),
+        ({"round_trip_minutes": "100001"}, "minutes must be between 0 and 100000"),
     ],
 )
 def test_trip_rejects_invalid_or_unreasonable_inputs(kwargs, message):
     with pytest.raises((TypeError, ValueError), match=message):
         trip_from_values(currency="USD", **kwargs)
+
+
+def test_the_longest_and_the_shortest_trip_are_accepted():
+    longest = {
+        "one_way_miles": "10000",
+        "vehicle_mpg": "1000",
+        "gas_price_per_gallon": "100",
+        "additional_travel_cost": "1000000",
+        "round_trip_minutes": "100000",
+    }
+    trip = trip_from_values(currency="USD", **longest)
+    # 20,000 miles take 20 gallons for 100.00 each.
+    assert trip.total_travel_cost.money == Money.of("1002000")
+    assert trip.assumptions.round_trip_minutes == 100_000
+
+    shortest = dict.fromkeys(longest, "0") | {"vehicle_mpg": "0.5"}
+    trip = trip_from_values(currency="USD", **shortest)
+    assert trip.total_travel_cost.money == Money.of("0")
+    assert trip.assumptions.round_trip_minutes == 0
+
+
+def test_a_trip_has_one_currency_and_keeps_what_it_was_made_with():
+    with pytest.raises(ValueError, match="currencies must match"):
+        TripAssumptions(
+            gas_price_per_gallon=Money.of("3"), additional_travel_cost=Money.of("1", "CAD")
+        )
+    with pytest.raises(ValueError, match="minutes must be between"):
+        TripAssumptions(round_trip_minutes=True)
+
+    assumed = TripAssumptions(one_way_miles="7.5", vehicle_mpg="25")
+    assert (assumed.one_way_miles, assumed.vehicle_mpg) == (Decimal("7.5"), Decimal(25))
+    trip = calculate_trip(assumed)
+    for facts in (assumed, trip):
+        with pytest.raises(TypeError):
+            facts.provenance["one_way_miles"] = None
 
 
 def test_trip_total_enters_existing_economics_exactly_once():

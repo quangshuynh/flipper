@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -24,14 +24,31 @@ TRADING_SCOPE = "https://api.ebay.com/oauth/api_scope"
 SELLER_SCOPES = (FULFILLMENT_READONLY_SCOPE, FINANCES_SCOPE, TRADING_SCOPE)
 REQUEST_TIMEOUT_SECONDS = 15
 EXPIRY_SKEW_SECONDS = 60
+_UNKNOWN_KEYS = "invalid_client"
 
 
 class SellerOAuthError(RuntimeError):
     """A safe-to-display seller authorization failure."""
 
 
+class SellerNotConfiguredError(SellerOAuthError):
+    """Keys of the owner's eBay application are not set. ``missing`` names the settings."""
+
+    def __init__(self, missing: Sequence[str]) -> None:
+        super().__init__(f"Missing seller OAuth configuration: {', '.join(missing)}")
+        self.missing = tuple(missing)
+
+
 class SellerNotConnectedError(SellerOAuthError):
     """No seller refresh token is stored locally."""
+
+
+class SellerReconnectError(SellerOAuthError):
+    """eBay no longer accepts the stored authorization, so the owner has to connect again."""
+
+
+class SellerUnreachableError(SellerOAuthError):
+    """eBay could not be reached, or gave no usable answer."""
 
 
 class CredentialStore(Protocol):
@@ -71,7 +88,7 @@ class SellerOAuthConfig:
 
     @staticmethod
     def selected_environment() -> str:
-        environment = os.getenv("EBAY_SELLER_ENV", "production").strip().lower()
+        environment = os.getenv("EBAY_SELLER_ENV", "").strip().lower() or "production"
         if environment not in {"production", "sandbox"}:
             raise SellerOAuthError("EBAY_SELLER_ENV must be 'production' or 'sandbox'")
         return environment
@@ -84,10 +101,9 @@ class SellerOAuthConfig:
             "client_secret": os.getenv("EBAY_SELLER_CLIENT_SECRET", "").strip(),
             "runame": os.getenv("EBAY_SELLER_RUNAME", "").strip(),
         }
-        missing = [name for name, value in values.items() if not value]
+        missing = [f"EBAY_SELLER_{name.upper()}" for name, value in values.items() if not value]
         if missing:
-            names = ", ".join(f"EBAY_SELLER_{name.upper()}" for name in missing)
-            raise SellerOAuthError(f"Missing seller OAuth configuration: {names}")
+            raise SellerNotConfiguredError(missing)
         return cls(environment=environment, **values)
 
     @property
@@ -213,17 +229,22 @@ class SellerOAuthClient:
             )
             body = response.json()
         except (requests.RequestException, ValueError) as exc:
-            raise SellerOAuthError(
+            raise SellerUnreachableError(
                 f"eBay {action} failed due to a network or response error"
             ) from exc
+        if response.status_code >= 500:
+            raise SellerUnreachableError(f"eBay {action} failed (HTTP {response.status_code})")
         if response.status_code >= 400:
             oauth_error = body.get("error") if isinstance(body, dict) else None
             if oauth_error in {"invalid_grant", "invalid_scope"}:
                 detail = "; reconnect the eBay seller account" if action == "token refresh" else ""
-                raise SellerOAuthError(f"eBay {action} was rejected{detail}")
-            raise SellerOAuthError(f"eBay {action} failed (HTTP {response.status_code})")
+                raise SellerReconnectError(f"eBay {action} was rejected{detail}")
+            hint = (
+                "; check the keys of your eBay application" if oauth_error == _UNKNOWN_KEYS else ""
+            )
+            raise SellerOAuthError(f"eBay {action} failed (HTTP {response.status_code}){hint}")
         if not isinstance(body, dict):
-            raise SellerOAuthError(f"eBay {action} returned an unexpected response")
+            raise SellerUnreachableError(f"eBay {action} returned an unexpected response")
         return body
 
     def exchange_code(self, code: str) -> None:

@@ -1,0 +1,44 @@
+{# How an estimated sale adds up, line by line. Nothing here has happened yet. #}
+{% import "partials/values.html" as v %}
+
+{% macro less(amount, currency='USD') %}{% if amount is none %}{{ v.unknown() }}{% elif amount == 0 %}{{ 0|cents(currency) }}{% else %}{{ (-amount)|cents(currency) }}{% endif %}{% endmacro %}
+
+{# What an item cost is for all of its units, so an amount that is set against it has to be, too. #}
+{% macro for_all_units(record, can_split=false) %}{% if record.quantity != 1 %}{% set item = '/inventory/' ~ record.inventory_id %}<p class="caution">{{ record.inventory_id }} stands for {{ record.quantity }} units, and its cost is for all of them. So is every amount on this page.{% if can_split %} To price each one by itself, <a href="{{ item }}/edit">set the quantity to 1</a>, <a href="{{ item }}/costs">correct its cost</a>, and add the others as items of their own.{% endif %}</p>{% endif %}{% endmacro %}
+
+{% macro estimate_lines(outcome, cost_cents, unknown_costs=()) %}
+{% set sale = outcome.estimate %}
+<dl>
+<div><dt>Price</dt><dd>{{ sale.price_cents|cents }}</dd></div>
+{% if sale.buyer_shipping_cents != 0 %}<div><dt>Shipping the buyer pays</dt><dd>{{ v.cents(sale.buyer_shipping_cents) }}</dd></div>{% endif %}
+<div><dt>Marketplace fee</dt><dd>{{ less(sale.marketplace_fee_cents) }}</dd></div>
+{% if sale.promoted_fee_cents %}<div><dt>Promotion</dt><dd>{{ less(sale.promoted_fee_cents) }}</dd></div>{% endif %}
+{% if sale.payment_fee_cents or (sale.payment_fee_cents is none and sale.marketplace_fee_cents is not none) %}<div><dt>Payment processing</dt><dd>{{ less(sale.payment_fee_cents) }}</dd></div>{% endif %}
+<div><dt>Shipping you pay</dt><dd>{{ less(sale.seller_shipping_cents) }}</dd></div>
+{% if sale.other_costs_cents != 0 %}<div><dt>Other selling costs</dt><dd>{{ less(sale.other_costs_cents) }}</dd></div>{% endif %}
+<div class="receipt-sum"><dt>You receive</dt><dd>{{ v.cents(sale.net_cents) }}</dd></div>
+<div><dt>{% if cost_cents is not none and cost_cents < 0 %}You got back more than it cost{% elif unknown_costs and cost_cents is not none %}It cost you, so far known{% else %}It cost you{% endif %}</dt><dd>{{ less(cost_cents) }}</dd></div>
+{% set is_loss = outcome.profit_cents is not none and outcome.profit_cents < 0 %}
+<div class="receipt-total"><dt>{{ 'Loss' if is_loss else 'Profit' }}{% if unknown_costs and outcome.profit_cents %}, at {{ 'least' if is_loss else 'most' }}{% endif %}</dt><dd>{% if outcome.profit_cents is none %}{{ v.unknown() }}{% else %}{{ outcome.profit_cents|abs|cents }}{% endif %}</dd></div>
+</dl>
+{% endmacro %}
+
+{# What the lines above leave open, with the page where it can be entered. ``fees`` names fees that
+   are not the ones planned for the item, ``listing`` is where the price was asked or offered, and
+   ``is_pricing`` is for the pricing page itself. The plan of an item that is gone cannot change any
+   more, so only what it cost can still be entered. #}
+{% macro estimate_notes(outcome, plan, page, in_stock, fees='', listing=none, is_pricing=false) %}
+{% if outcome.roi is not none %}<p>{{ outcome.roi|limited_share(outcome.roi_bound, 'of what it cost you')|capital }}.</p>{% endif %}
+{% set missing = outcome.estimate.missing %}
+{% if missing or plan.cost_cents is none %}<p>{{ 'Still needed for the profit' if in_stock else 'Not entered before it left your stock' }}: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
+{%- set needs_fees = in_stock and fees and 'selling fees' in missing %}
+{%- set needs_shipping = in_stock and listing and listing.buyer_shipping_cents is none %}
+{%- set needs_plan = in_stock and not needs_fees and not is_pricing and missing|length > (1 if needs_shipping else 0) %}
+{%- set links = [] %}
+{%- if needs_fees %}{% set links = links + [('/settings/fees', 'add fees')] %}{% endif %}
+{%- if needs_plan %}{% set links = links + [(page ~ '/pricing', 'open pricing')] %}{% endif %}
+{%- if needs_shipping %}{% set links = links + [(page ~ '/listings/' ~ listing.listing_id ~ '#edit', 'note the shipping with the listing')] %}{% endif %}
+{%- if plan.cost_cents is none %}{% set links = links + [(page ~ '/costs', 'enter what you paid')] %}{% endif %}
+{%- for path, text in links %}{{ ' ' if loop.first else ' and ' if loop.last else ', ' }}<a href="{{ path }}">{{ text|capital if loop.first else text }}</a>{% endfor %}</p>{% endif %}
+{% if plan.unknown_costs and plan.cost_cents is not none %}<p>Not counted, because unknown: {{ plan.unknown_costs|join(', ') }}. The profit is lower if there was any. <a href="{{ page }}/costs">Enter what you paid</a></p>{% endif %}
+{% endmacro %}

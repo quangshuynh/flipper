@@ -1,0 +1,23 @@
+{# What buying one thing and selling it again would come to. Nothing here has happened yet. Costs
+   that are known to be zero are left out, and costs that nobody knows are named as unknown. #}
+{% import "partials/values.html" as v %}
+{% import "partials/selling.html" as s %}
+
+{% macro amount(cents, currency) %}{% if cents is none %}{{ v.unknown() }}{% else %}{{ cents|cents(currency) }}{% endif %}{% endmacro %}
+
+{% macro outcome_lines(plan, outcome, price_name) %}
+{% set currency = plan.currency %}{% set sale = outcome.estimate %}
+{% set is_loss = outcome.profit_cents is not none and outcome.profit_cents < 0 %}
+<dl>
+<div><dt>{{ price_name }}</dt><dd>{{ outcome.price_cents|cents(currency) }}</dd></div>
+{% if outcome.tax_cents != 0 %}<div><dt>Tax on the purchase</dt><dd>{{ amount(outcome.tax_cents, currency) }}</dd></div>{% endif %}
+{% for name, cents in plan.buying_costs if cents != 0 %}<div><dt>{{ name[0]|upper }}{{ name[1:] }}</dt><dd>{{ amount(cents, currency) }}</dd></div>{% endfor %}
+<div class="receipt-sum"><dt>It would cost you</dt><dd>{{ amount(outcome.cost_cents, currency) }}</dd></div>
+<div><dt>Expected selling price</dt><dd>{{ amount(plan.expected_cents, currency) }}</dd></div>
+<div><dt>Selling fees{% if plan.profile %}<small>{{ plan.profile.name }}</small>{% endif %}</dt><dd>{{ s.less(sale.total_fees_cents if sale else none, currency) }}</dd></div>
+{% if plan.selling.seller_shipping_cents != 0 %}<div><dt>Shipping you pay</dt><dd>{{ s.less(plan.selling.seller_shipping_cents, currency) }}</dd></div>{% endif %}
+{% if plan.selling.other_costs_cents != 0 %}<div><dt>Other selling costs</dt><dd>{{ s.less(plan.selling.other_costs_cents, currency) }}</dd></div>{% endif %}
+<div class="receipt-sum"><dt>You would receive</dt><dd>{{ amount(sale.net_cents if sale else none, currency) }}</dd></div>
+<div class="receipt-total"><dt>{{ 'Loss' if is_loss else 'Profit' }}</dt><dd>{% if outcome.profit_cents is none %}{{ v.unknown() }}{% else %}{{ outcome.profit_cents|abs|cents(currency) }}{% endif %}</dd></div>
+</dl>
+{% endmacro %}

@@ -14,16 +14,18 @@ from fastapi.testclient import TestClient
 
 import main
 import web.app as web_app
+import web.context as web_context
 import web.lan as web_lan
 import web.security as web_security
 from backup.fingerprint import database_state
 from inventory.store import InventoryStore
 from storage_config import INVENTORY_DB_FILENAME
+from tests.web_client import session_secret
 from web.app import app
 from web.passwords import hash_password
 
 PASSWORD = "correct horse battery staple"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+SECRET = session_secret()
 SERVER = "192.168.1.20"
 PHONE = "192.168.1.35"
 LAN_ORIGIN = f"http://{SERVER}:8000"
@@ -426,7 +428,7 @@ def test_lan_resolves_the_same_database_as_the_web_app(
         monkeypatch.setenv(name, value)
     plan = web_lan.plan_lan(environ=_lan_env(password_hash, **storage), routed=lambda: None)
     assert plan.storage.inventory_database == expected
-    assert plan.storage == web_app._storage()
+    assert plan.storage == web_context.storage()
     assert not (tmp_path / "data-dir").exists() and not (tmp_path / "explicit.db").exists()
 
 
@@ -612,7 +614,7 @@ def test_pages_link_the_manifest_and_icon_without_a_service_worker(lan):
         assert 'name="viewport" content="width=device-width, initial-scale=1"' in page
     assert "manifest-src 'self'" in web_security.CONTENT_SECURITY_POLICY
     web_root = web_app.ROOT / "web"
-    assert not list(web_root.rglob("*.js"))
+    assert [path.name for path in web_root.rglob("*.js")] == ["listing.js"]
     for path in web_root.rglob("*"):
-        if path.is_file() and path.suffix in {".html", ".css", ".webmanifest"}:
+        if path.is_file() and path.suffix in {".html", ".css", ".js", ".webmanifest"}:
             assert "serviceWorker" not in path.read_text(encoding="utf-8"), path

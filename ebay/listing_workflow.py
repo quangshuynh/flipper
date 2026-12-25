@@ -11,6 +11,8 @@ from ebay.listing_reconciliation import (
     reconcile_active_listings,
 )
 from ebay.listings import EbayActiveListing
+from inventory.intake import parse_purchase
+from inventory.profile import require_own_records
 from inventory.store import InventoryRecord, InventoryStore
 
 
@@ -37,6 +39,7 @@ def sync_listings(
     store: InventoryStore, results: list[ListingReconciliation]
 ) -> ListingSyncSummary:
     """Apply only safe local linkage and acquired-to-listed changes."""
+    require_own_records(store)
     updated = 0
     already = 0
     for result in results:
@@ -67,6 +70,7 @@ def import_listing(
     acquisition_cost: str | Decimal | None,
 ) -> tuple[InventoryRecord, bool]:
     """Adopt one missing-local listing without inventing unknown acquisition facts."""
+    require_own_records(store)
     matches = [
         result
         for result in results
@@ -76,14 +80,19 @@ def import_listing(
         ListingReconciliationState.MISSING_LOCAL,
         ListingReconciliationState.MATCHED,
     }:
-        raise ListingWorkflowError("listing cannot be imported safely; refresh and review it")
+        raise ListingWorkflowError(
+            "this listing cannot be added any more, because it changed; look at your listings again"
+        )
     listing = matches[0].listing
+    bought = parse_purchase(
+        source=source, acquired_on=acquired_at, cost=acquisition_cost, now=store.now()
+    )
     return store.adopt_ebay_listing(
         sku,
         title=listing.title,
-        source=source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
         marketplace_item_id=listing.item_id,
         marketplace_sku=sku,
         quantity=1,

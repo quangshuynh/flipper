@@ -1,1 +1,11 @@
-{% extends "base.html" %}{% block content %}<section class="panel prose"><h2>Analyze an exported listing</h2><p>The analyzer remains the deterministic local/exported-feed workflow. Analysis alone does not create inventory or a Q-number.</p><pre><code>python main.py</code></pre><p>By default it reads <code>data/listings.json</code>, applies deterministic parsing and pricing, and uses optional AI, market data, and Discord integrations only when configured.</p><h3>Record a completed acquisition</h3><p>After reviewing an analysis and deciding to acquire the item, explicitly provide the actual amount paid and acquisition date:</p><pre><code>python main.py acquire --feed data/listings.json --listing-id LISTING_ID --cost 241.37 --acquired-at 2026-09-16</code></pre><p>Success creates one durable Q-number and attaches the selected analysis as its baseline valuation atomically. Asking price, ideal buy price, and estimated resale are estimates; none replaces actual acquisition cost.</p><h3>Current boundary</h3><p>Browser mutations and analyzer forms remain deferred. The web page does not crawl marketplaces, calculate valuations in the browser, or purchase anything.</p></section>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow"><h2>Listings that you exported</h2>
+<p>The command line can go through a file of listings for used computers and pick out those that look like a good buy. It reads <code>data/listings.json</code> and does not visit marketplaces.</p>
+<pre><code>python main.py</code></pre>
+<p>The price to buy at and the resale value that it prints are rough estimates. They never become a cost or a sale in your records. The guide in <code>docs/guides/analysis.md</code> says how they come about.</p>
+<p>When you bought one of them, this adds it to your inventory. Put in what you really paid:</p>
+<pre class="preserve"><code>python main.py acquire --feed data/listings.json --listing-id LISTING_ID --cost 241.37 --acquired-at 2026-09-16</code></pre></section>
+<section class="panel narrow"><h2>One thing that you found</h2>
+<p>To work out a single deal, add it as a possible purchase. Flipper keeps it with the prices that you found, and says what to pay at most.</p><a class="button" href="/deals/opportunities/new">Add a possible purchase</a></section>
+{% endblock %}

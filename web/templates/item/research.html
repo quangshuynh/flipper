@@ -1,0 +1,41 @@
+{% extends "item/frame.html" %}
+{% import "partials/values.html" as v %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/evidence.html" as e with context %}
+{% import "partials/selling.html" as s %}
+{% set any_price = sold or asking or left_out %}
+{% block item %}
+<div class="with-receipt">
+<section class="receipt" aria-labelledby="value-title">
+<h2 id="value-title">Its value</h2>
+{% if value %}<dl>
+<div><dt>As of {{ value.valued_on }}</dt><dd>{{ value.value_cents|cents }}</dd></div>
+{% if value.range_low_cents is not none and value.range_high_cents is not none and value.range_low_cents != value.range_high_cents %}<div><dt>Lowest</dt><dd>{{ value.range_low_cents|cents }}</dd></div><div><dt>Highest</dt><dd>{{ value.range_high_cents|cents }}</dd></div>{% endif %}
+{% if in_stock %}<div class="receipt-total"><dt>{{ 'More than it cost' if gain is none or gain >= 0 else 'Less than it cost' }}</dt><dd>{% if gain is none %}{{ v.unknown() }}{% else %}{{ gain|abs|cents }}{% endif %}</dd></div>{% endif %}
+</dl>
+<p>{{ value.label }}{% if value.confidence.value != 'none' %}, {{ value.confidence.value }} confidence{% endif %}.{% if value.note %} {{ value.note }}{% endif %}</p>
+{% if in_stock %}<p>{% if gain is none %}The difference is unknown until you <a href="/inventory/{{ record.inventory_id }}/costs">enter what you paid</a>.{% else %}Before selling costs, and not earned until it is sold.{% endif %}</p>{% if gain is not none and record.cost_basis.missing %}<p>It cost you more than counted here if there was any {{ record.cost_basis.missing|join(' or ') }}.</p>{% endif %}{% endif %}
+{% if value_is_stale and in_stock %}<p class="caution">Prices of PC parts move quickly. Check this one again.</p>{% endif %}
+{% else %}<p>{{ v.unknown('Not known yet') }}</p><p>{% if in_stock %}{% if why_no_value %}{{ why_no_value }}. {% endif %}{% if earlier_values %}Collect sold prices for the condition it is in now and use the estimate, or enter your own value.{% elif estimate.value_cents is not none %}<a href="#estimate-title">Use the estimate</a> or enter your own value.{% else %}Collect a few sold prices and use the estimate, or enter your own value.{% endif %}{% elif earlier_values %}{{ why_no_value }}.{% else %}No value was recorded while you had it.{% endif %}</p>{% endif %}
+{% if in_stock %}<details id="own"{% if problems.own %} open{% endif %}><summary>Enter your own value</summary>{{ f.problem('own') }}<form class="form" method="post" action="{{ prices_page }}/own-value#own">{{ f.token() }}
+{{ f.money('own', 'value', 'Value', own.get('value', ''), hint='What a buyer pays in all, with shipping.', required=true) }}<div class="field-row is-tight">{{ f.money('own', 'low', 'Lowest', own.get('low', '')) }}{{ f.money('own', 'high', 'Highest', own.get('high', '')) }}</div>{{ f.field('own', 'valued_on', 'As of', own.get('valued_on', ''), kind='date', required=true) }}{{ f.field('own', 'note', 'How you know', own.get('note', ''), maxlength=500, optional=true) }}
+<div class="form-actions"><button class="button secondary" type="submit">Save value</button></div></form></details>{% endif %}
+{% if earlier_values %}<details><summary>Earlier values</summary><dl>{% for old in earlier_values %}<div><dt>{{ old.valued_on }}<small>{{ old.label }}{% if old.mismatch %}, {{ old.mismatch }}{% endif %}</small></dt><dd>{{ old.value_cents|cents }}</dd></div>{% endfor %}</dl></details>{% endif %}
+</section>
+
+<div class="stack">
+{{ s.for_all_units(record, in_stock) }}
+{% if any_price %}<section class="panel" aria-labelledby="estimate-title"><h2 id="estimate-title">What similar ones sold for</h2>
+{{ e.estimate_text(estimate, confidence) }}
+{% if chart %}{{ e.drawing(chart) }}{% endif %}
+{% if in_stock and estimate.value_cents is not none %}{% if is_current %}<p class="muted">This is the value you use.</p>{% else %}<form method="post" action="{{ prices_page }}/value">{{ f.token() }}<input type="hidden" name="shown" value="{{ estimate.value_cents }}"><button type="submit">Use {{ estimate.value_cents|cents }} as its value</button></form>{% endif %}{% endif %}
+</section>
+<section class="panel" id="found" aria-labelledby="found-title"><h2 id="found-title">Prices you found</h2>{{ e.price_list(sold, asking, left_out, prices_page, in_stock) }}</section>{% endif %}
+{% if in_stock %}
+<section class="panel" id="look" aria-labelledby="look-title"><h2 id="look-title">Look it up</h2>{{ e.lookup(links, query, prices_page) }}</section>
+<section class="panel" id="add" aria-labelledby="add-title"><h2 id="add-title">{{ 'Add another price' if just_added else 'Add a price you found' }}</h2>{{ e.add_form(price, prices_page, just_added, estimate, confidence) }}</section>
+{{ e.import_form(pasted, import_problems, import_omitted, prices_page) }}
+{% elif not any_price %}<section class="panel"><p class="muted">No prices of similar items were collected for this one.</p></section>{% endif %}
+</div>
+</div>
+{% endblock %}

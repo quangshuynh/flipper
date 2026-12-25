@@ -24,6 +24,7 @@ from deals.models import (
     TimeToSale,
 )
 from deals.pc import adapt_pc_deal
+from hardware.catalog import CATEGORIES
 from main import main
 from models import Listing
 
@@ -35,6 +36,13 @@ def test_categories_have_stable_unique_slugs_and_normalize_labels():
     assert normalize_category("PC") is DealCategory.ELECTRONICS
     with pytest.raises(ValueError, match="unknown"):
         normalize_category("imaginary category")
+
+
+@pytest.mark.parametrize("spec", CATEGORIES, ids=lambda spec: spec.key)
+def test_every_kind_of_hardware_belongs_to_a_category_of_deals(spec):
+    is_general = spec.key == "general"
+    expected = DealCategory.EVERYTHING_ELSE if is_general else DealCategory.ELECTRONICS
+    assert normalize_category(spec.key) is expected
 
 
 def test_source_neutral_opportunity_preserves_unknowns_and_attributes():
@@ -179,6 +187,30 @@ def test_comparison_preserves_high_profit_slow_vs_lower_profit_fast_tradeoff():
         "maximum time-to-sale",
         "conservative profit velocity",
     } <= set(result.right_advantages)
+
+
+def _costs_a_hundred(resale: str, days: tuple[int, int]) -> DealEvaluation:
+    time = TimeToSale(*days, "manual")
+    economics = calculate_economics(
+        base_price=Money.of("100"),
+        expected_resale=CostComponent.estimated(resale),
+        time_to_sale=time,
+    )
+    return DealEvaluation(economics, time_to_sale=time)
+
+
+def test_the_profit_a_day_is_compared_only_when_both_earn_something():
+    # A loss of 20.00 in 40 days is less per day than one of 10.00 in 10 days, and still worse.
+    result = compare(_costs_a_hundred("90", (3, 10)), _costs_a_hundred("80", (3, 40)))
+    assert result.result is ComparisonResult.LEFT_DOMINATES
+    assert result.left_advantages == ("expected net profit", "ROI", "maximum time-to-sale")
+    assert result.right_advantages == ()
+
+    for other in ("90", "100"):
+        result = compare(_costs_a_hundred("110", (3, 10)), _costs_a_hundred(other, (3, 10)))
+        assert result.left_advantages == ("expected net profit", "ROI")
+    result = compare(_costs_a_hundred("110", (3, 10)), _costs_a_hundred("101", (3, 10)))
+    assert result.left_advantages[-1] == "conservative profit velocity"
 
 
 def test_existing_pc_analyzer_adapts_without_changing_legacy_score():

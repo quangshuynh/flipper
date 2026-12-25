@@ -15,10 +15,13 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple
 
 from backup.fingerprint import (
     COUNTER_TABLES,
@@ -27,7 +30,9 @@ from backup.fingerprint import (
     open_read_only,
     read_state,
 )
+from inventory.profile import holds_demo
 from inventory.store import CURRENT_SCHEMA_VERSION
+from storage_config import BACKUPS_DIRNAME
 
 BACKUP_FORMAT = "flipper-backup"
 BACKUP_FORMAT_VERSION = 1
@@ -35,7 +40,13 @@ MANIFEST_FILENAME = "manifest.json"
 DATABASE_FILENAME = "flipper_inventory.db"
 ATTACHMENTS_DIRNAME = "attachments"
 CHECKSUM_KEY = "manifest_sha256"
+DEMO_KEY = "demonstration_data"
 CAPTURE_ATTEMPTS = 3
+# Waits before retrying a refused rename, about three seconds in total.
+RENAME_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+# How many missing files a refusal names. It names the folder with them, and when every file is
+# missing, the folder is the thing to look at.
+_FILES_NAMED = 3
 _CHUNK_BYTES = 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _EXCLUDED = (
@@ -85,6 +96,15 @@ class RestoreResult:
     manifest: dict
 
 
+class _AttachmentRow(NamedTuple):
+    """An attachment as the database records it."""
+
+    attachment_id: str
+    stored_filename: str
+    byte_size: int
+    inventory_id: str
+
+
 def _utc_timestamp(clock) -> datetime:
     value = (clock or (lambda: datetime.now(timezone.utc)))()
     if value.tzinfo is None or value.utcoffset() is None:
@@ -119,6 +139,22 @@ def _copy_file(source: Path, target: Path) -> tuple[int, str]:
 def _fsync_file(path: Path) -> None:
     with path.open("rb+") as handle:
         os.fsync(handle.fileno())
+
+
+def _move_into_place(staging: Path, final: Path) -> None:
+    """Rename a finished, verified directory to its final name.
+
+    Windows refuses this while another process, typically a virus scanner or the search indexer,
+    still has one of the new files open. That clears within moments, so a refusal is retried
+    briefly before it counts as a failure.
+    """
+    for delay in RENAME_RETRY_DELAYS:
+        try:
+            os.rename(staging, final)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.rename(staging, final)
 
 
 def _safe_name(name: str) -> bool:
@@ -157,17 +193,51 @@ def _integrity_problems(connection: sqlite3.Connection) -> list[str]:
     return problems
 
 
-def _attachment_rows(connection: sqlite3.Connection) -> list[tuple[str, str, int]]:
+def _attachment_rows(connection: sqlite3.Connection) -> list[_AttachmentRow]:
     exists = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_attachments'"
     ).fetchone()
     if exists is None:
         return []
     rows = connection.execute(
-        "SELECT attachment_id, stored_filename, byte_size FROM inventory_attachments "
-        "ORDER BY attachment_id"
+        "SELECT files.attachment_id, files.stored_filename, files.byte_size, items.inventory_id "
+        "FROM inventory_attachments AS files "
+        "JOIN inventory_items AS items ON items.internal_id = files.inventory_internal_id "
+        "ORDER BY files.attachment_id"
     ).fetchall()
-    return [(bytes(a).decode(), bytes(s).decode(), size) for a, s, size in rows]
+    return [
+        _AttachmentRow(bytes(a).decode(), bytes(s).decode(), size, bytes(item).decode())
+        for a, s, size, item in rows
+    ]
+
+
+def missing_attachment(attachment_id: str, inventory_id: str, file: Path) -> str:
+    """Say which file stops a copy of the records, and what the owner can do about it.
+
+    The file has the name that it needs in the attachment folder, which is also its name in every
+    earlier backup. The name it was attached under can hold a person's name.
+    """
+    return (
+        f"attachment {attachment_id} of {inventory_id} is missing: there is no file {file}. Copy "
+        "it back, for example from an older backup. If it is gone for good, "
+        f"{_removal(attachment_id, inventory_id)} removes its entry"
+    )
+
+
+def altered_attachment(
+    attachment_id: str, inventory_id: str, file: Path, *, size: int, recorded: int
+) -> str:
+    """Say which file is not the one that was attached, and how to go on with either of them."""
+    return (
+        f"attachment {attachment_id} of {inventory_id} was altered: {file} has {size} bytes "
+        f"instead of {recorded}. Copy the original back, for example from an older backup. To keep "
+        "the changed file instead, attach it again, and then "
+        f"{_removal(attachment_id, inventory_id)} removes the old entry"
+    )
+
+
+def _removal(attachment_id: str, inventory_id: str) -> str:
+    return f"python main.py inventory remove-attachment {inventory_id} {attachment_id}"
 
 
 def _snapshot_database(source: Path, target: Path) -> None:
@@ -189,6 +259,35 @@ def _snapshot_database(source: Path, target: Path) -> None:
     _fsync_file(target)
 
 
+def _is_demo_database(database: Path, *, immutable: bool = False) -> bool:
+    """Ask the file itself and change nothing. One that cannot be read is taken for a real one."""
+    try:
+        with closing(open_read_only(database, immutable=immutable)) as connection:
+            return holds_demo(connection)
+    except (OSError, sqlite3.Error):
+        return False
+
+
+def demo_backup_dir(database: str | Path) -> Path | None:
+    """Where a demo keeps its backups, or ``None`` for the owner's own records.
+
+    It is in the folder of the demo, whatever the settings say. So the backups are deleted together
+    with the demo, and none of them ever lies among the owner's.
+    """
+    database = Path(os.path.abspath(database))
+    return database.parent / BACKUPS_DIRNAME if _is_demo_database(database) else None
+
+
+def is_demo_backup(backup: str | Path, manifest: Mapping) -> bool:
+    """Whether a backup holds the invented records of a demo.
+
+    Its manifest says so. One from before manifests did is asked for the mark in its database.
+    """
+    if DEMO_KEY in manifest:
+        return manifest[DEMO_KEY] is True
+    return _is_demo_database(Path(backup) / DATABASE_FILENAME, immutable=True)
+
+
 def create_backup(
     database: str | Path,
     output_dir: str | Path,
@@ -207,15 +306,17 @@ def create_backup(
     """
     database = Path(database)
     if not database.is_file():
-        raise BackupError("source inventory database does not exist")
+        raise BackupError(f"there is no database at {database.absolute()}")
     root = Path(attachment_root) if attachment_root is not None else database.parent / "attachments"
     output_dir = Path(output_dir)
     resolved_output = output_dir.resolve()
+    demo_folder = demo_backup_dir(database)
+    allowed = None if demo_folder is None else demo_folder.resolve()
     for protected, label in (
         (database.parent.resolve(), "the database directory"),
         (root.resolve(), "the attachment directory"),
     ):
-        if _within(resolved_output, protected):
+        if _within(resolved_output, protected) and resolved_output != allowed:
             raise BackupError(
                 f"backup output must be outside {label} so a backup is never captured into its "
                 "own source and one disk failure cannot destroy both"
@@ -248,6 +349,7 @@ def create_backup(
                 "created_at": created.isoformat().replace("+00:00", "Z"),
                 "flipper_schema_version": state.schema_version,
                 "schema_migrations": state.schema_versions,
+                DEMO_KEY: state.is_demo,
                 "database": {
                     "filename": DATABASE_FILENAME,
                     "sha256": database_sha256,
@@ -286,7 +388,13 @@ def create_backup(
             raise BackupError("captured backup failed verification: " + "; ".join(result.problems))
         if final.exists():
             raise BackupError("backup destination appeared during capture; refusing to overwrite")
-        os.rename(staging, final)
+        try:
+            _move_into_place(staging, final)
+        except PermissionError as exc:
+            raise BackupError(
+                "the finished backup could not be moved into place because another program is "
+                "using its files; try again in a moment"
+            ) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -301,7 +409,8 @@ def _capture(
     Attachment import writes the file before committing metadata, and removal moves the file
     away before deleting metadata. A referenced file that is absent therefore usually means a
     removal is in flight, so the whole capture is retried a bounded number of times. A file
-    still missing afterwards is reported rather than silently omitted.
+    still missing afterwards is reported rather than silently omitted, with the command that ends
+    the refusal.
     """
     for attempt in range(1, attempts + 1):
         for entry in list(staging.iterdir()):
@@ -313,7 +422,9 @@ def _capture(
         try:
             _snapshot_database(database, snapshot)
         except sqlite3.Error as exc:
-            raise BackupError(f"source database could not be snapshotted: {exc}") from exc
+            raise BackupError(
+                f"the database {database.absolute()} could not be read: {exc}"
+            ) from exc
         connection = open_read_only(snapshot, immutable=True)
         try:
             state = read_state(connection)
@@ -334,22 +445,24 @@ def _capture(
         target_dir.mkdir()
         files: list[dict] = []
         missing: list[str] = []
-        for attachment_id, stored_filename, byte_size in rows:
+        for attachment_id, stored_filename, byte_size, inventory_id in rows:
             if not _safe_name(stored_filename):
                 raise BackupError(f"attachment {attachment_id} has an unsafe stored filename")
             source = root / stored_filename
+            absent = missing_attachment(attachment_id, inventory_id, source)
             if not source.is_file():
-                missing.append(attachment_id)
+                missing.append(absent)
                 continue
             try:
                 size, sha256 = _copy_file(source, target_dir / stored_filename)
             except FileNotFoundError:
-                missing.append(attachment_id)
+                missing.append(absent)
                 continue
             if size != byte_size:
                 raise BackupError(
-                    f"attachment {attachment_id} is {size} bytes but the database records "
-                    f"{byte_size}; refusing to back up inconsistent data"
+                    altered_attachment(
+                        attachment_id, inventory_id, source, size=size, recorded=byte_size
+                    )
                 )
             files.append(
                 {
@@ -363,10 +476,10 @@ def _capture(
             return state, files, attempt
         if attempt < attempts:
             time.sleep(retry_delay)
-    raise BackupError(
-        f"database references {len(missing)} attachment file(s) missing from the attachment "
-        f"directory (attachment IDs: {', '.join(missing)}); no backup was produced"
-    )
+    if (others := len(missing) - _FILES_NAMED) > 0:
+        counted = "one more file is" if others == 1 else f"{others} more files are"
+        missing[_FILES_NAMED:] = [f"and {counted} missing"]
+    raise BackupError("; ".join(missing))
 
 
 class _ManifestError(ValueError):
@@ -391,6 +504,7 @@ def _validate_manifest(manifest: dict) -> None:
         isinstance(versions, list) and all(_is_int(v) for v in versions),
         "schema_migrations is missing",
     )
+    _require(isinstance(manifest.get(DEMO_KEY, False), bool), f"{DEMO_KEY} is malformed")
     database = manifest.get("database")
     _require(isinstance(database, dict), "database section is missing")
     _require(database.get("filename") == DATABASE_FILENAME, "database filename is unexpected")
@@ -468,7 +582,7 @@ def _read_manifest(backup: Path) -> VerificationResult:
         return VerificationResult(BackupStatus.INVALID, (message,))
 
     if not backup.is_dir():
-        return invalid("backup directory does not exist")
+        return invalid(f"there is no backup folder {os.path.abspath(backup)}")
     manifest_path = backup / MANIFEST_FILENAME
     if not manifest_path.is_file():
         return invalid("manifest.json is missing; this is not a complete Flipper backup")
@@ -509,7 +623,7 @@ def _read_manifest(backup: Path) -> VerificationResult:
 
 def _database_problems(
     database: Path, manifest: dict, *, immutable: bool
-) -> tuple[list[str], list[tuple[str, str, int]]]:
+) -> tuple[list[str], list[_AttachmentRow]]:
     """Check SQLite integrity and logical state against the manifest."""
     problems: list[str] = []
     try:
@@ -545,11 +659,13 @@ def _database_problems(
         problems.append("Q/S/C counter values do not match the manifest")
     if state.fingerprint != manifest["logical_fingerprint"]["sha256"]:
         problems.append("logical fingerprint does not match the manifest")
+    if state.is_demo != manifest.get(DEMO_KEY, state.is_demo):
+        problems.append(f"{DEMO_KEY} does not match what the database says about itself")
     return problems, rows
 
 
 def _attachment_problems(
-    directory: Path, manifest: dict, database_rows: list[tuple[str, str, int]]
+    directory: Path, manifest: dict, database_rows: list[_AttachmentRow]
 ) -> list[str]:
     problems: list[str] = []
     files = manifest["attachments"]["files"]
@@ -557,7 +673,9 @@ def _attachment_problems(
         (entry["attachment_id"], entry["path"].split("/", 1)[1], entry["size_bytes"])
         for entry in files
     }
-    if recorded != set(database_rows):
+    if recorded != {
+        (row.attachment_id, row.stored_filename, row.byte_size) for row in database_rows
+    }:
         problems.append("attachment inventory does not match the database attachment records")
     expected_names = set()
     for entry in files:
@@ -704,7 +822,13 @@ def restore_backup(
             )
         if destination.exists():
             raise RestoreError("destination appeared during restore; refusing to overwrite")
-        os.rename(staging, destination)
+        try:
+            _move_into_place(staging, destination)
+        except PermissionError as exc:
+            raise RestoreError(
+                "the restored data could not be moved into place because another program is "
+                "using its files; try again in a moment"
+            ) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

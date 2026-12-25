@@ -1,4 +1,4 @@
-from pricing.market_updater import extract_prices, robust_market_price
+from pricing.market_updater import extract_prices, get_ebay_token, robust_market_price
 
 
 def test_market_price_filters_bad_items_and_trims_outliers():
@@ -28,3 +28,15 @@ def test_empty_market_data_is_explicit():
     :returns: None
     """
     assert robust_market_price([]) == (0.0, 0.0, 0.0, 0)
+
+
+def test_no_part_of_the_token_is_printed(monkeypatch, capsys):
+    """
+    keep the access token out of the output
+    :returns: None
+    """
+    monkeypatch.setenv("EBAY_OAUTH_TOKEN", " synthetic-token-for-this-test ")
+
+    assert get_ebay_token() == "synthetic-token-for-this-test"
+    printed = capsys.readouterr()
+    assert "synthetic" not in printed.out + printed.err

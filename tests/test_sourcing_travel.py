@@ -4,13 +4,15 @@ from decimal import Decimal
 import pytest
 
 from deals.outcomes import build_decision_outcome
+from inventory.events import ItemHistory
 from inventory.store import (
     CURRENT_SCHEMA_VERSION,
     InventoryNotFoundError,
     InventoryStore,
+    InventoryValidationError,
     SourcingTravelValidationError,
 )
-from reports.service import sales_report
+from reports.service import load_sale_row
 
 
 def _item(store):
@@ -54,6 +56,16 @@ def test_actual_travel_exact_partial_zero_update_and_clear(tmp_path):
         ("additional_expense", "-0.01"),
         ("travel_minutes", "1.5"),
         ("travel_minutes", "-1"),
+        # More than a database can hold, or than any other amount in Flipper may have.
+        ("round_trip_miles", "9" * 20),
+        ("fuel_cost", "100000000"),
+        ("additional_expense", "9" * 20),
+        ("travel_minutes", "100000000"),
+        ("travel_minutes", "9" * 5000),
+        # Not clear enough to be stored as an exact amount.
+        ("fuel_cost", "1e5"),
+        ("fuel_cost", "12,5"),
+        ("fuel_cost", f"1.{'0' * 30}1"),
     ],
 )
 def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
@@ -62,6 +74,106 @@ def test_actual_travel_rejects_invalid_values(tmp_path, field, value):
     with pytest.raises(SourcingTravelValidationError):
         store.set_sourcing_travel(item.inventory_id, **{field: value})
     assert store.get_sourcing_travel(item.inventory_id) is None
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("$15.60", "15.60"),
+        ("1,200.50", "1200.50"),
+        ("99999999.99", "99999999.99"),
+        (".5", "0.5"),
+        (Decimal("8.25"), "8.25"),
+        (Decimal("3.000"), "3"),
+    ],
+)
+def test_the_costs_of_a_trip_are_typed_like_every_other_amount(tmp_path, typed, stored):
+    store = InventoryStore(tmp_path / "inventory.db")
+    record = store.set_sourcing_travel(_item(store).inventory_id, fuel_cost=typed)
+    assert record.fuel_cost == Decimal(stored)
+
+
+@pytest.mark.parametrize("field", ["fuel_cost", "additional_expense"])
+def test_a_trip_is_paid_in_whole_cents_like_everything_else(tmp_path, field):
+    store = InventoryStore(tmp_path / "inventory.db")
+    item = _item(store)
+    for typed in ("7.125", "0.001", "1.250", "3.000", Decimal("7.123456789")):
+        with pytest.raises(SourcingTravelValidationError, match="at most two decimal places$"):
+            store.set_sourcing_travel(item.inventory_id, **{field: typed})
+    assert store.get_sourcing_travel(item.inventory_id) is None
+    # Miles are not money.
+    trip = store.set_sourcing_travel(item.inventory_id, round_trip_miles="12.123456789")
+    assert trip.round_trip_miles == Decimal("12.123456789")
+    trip = store.set_sourcing_travel(item.inventory_id, round_trip_miles="12.500")
+    assert trip.round_trip_miles == Decimal("12.5")
+
+
+@pytest.fixture
+def old_trip(tmp_path):
+    """An item for USD 50 with a trip from an earlier version, which took fractions of a cent."""
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.set_sourcing_travel(_item(store).inventory_id, fuel_cost="7", additional_expense="0")
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE sourcing_travel SET fuel_cost_minor = 7125, fuel_cost_scale = 3, "
+            "additional_expense_minor = 5, additional_expense_scale = 3"
+        )
+    return store
+
+
+def _stored(store):
+    with store.reading() as connection:
+        return tuple(
+            connection.execute(
+                "SELECT fuel_cost_minor, fuel_cost_scale, additional_expense_minor, "
+                "additional_expense_scale FROM sourcing_travel"
+            ).fetchone()
+        )
+
+
+def test_every_sum_uses_the_same_whole_cents_of_an_older_trip(old_trip):
+    trip = old_trip.get_sourcing_travel("Q0001")
+    assert (trip.fuel_cost, trip.additional_expense) == (Decimal("7.13"), Decimal("0.01"))
+    assert trip.total_expense == trip.recorded_expense == Decimal("7.14")
+    assert old_trip.list_sourcing_travel() == [trip]
+    basis = old_trip.get("Q0001").cost_basis
+    assert (basis.travel, basis.recorded) == (Decimal("7.14"), Decimal("57.14"))
+    assert old_trip.list()[0].cost_basis == basis
+    # Looking at it rewrites nothing.
+    assert _stored(old_trip) == (7125, 3, 5, 3)
+
+
+def test_an_older_trip_can_be_saved_as_it_is_shown(old_trip):
+    """A field that was not touched must not stop the note from being saved."""
+    trip = old_trip.get_sourcing_travel("Q0001")
+    before = old_trip.get("Q0001").cost_basis
+    old_trip.set_sourcing_travel(
+        "Q0001",
+        fuel_cost=str(trip.fuel_cost),
+        additional_expense=str(trip.additional_expense),
+        note="Pickup",
+    )
+    assert _stored(old_trip) == (713, 2, 1, 2)
+    assert old_trip.get("Q0001").cost_basis == before
+    # The history still knows what was entered at first.
+    assert ItemHistory(old_trip).list("Q0001")[0].changes == {
+        "fuel": ("7.125", "7.13"),
+        "other expenses": ("0.005", "0.01"),
+    }
+
+
+def test_the_note_about_a_trip_is_checked_like_every_other_note(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    item = _item(store)
+    for note, message in (
+        ("bell\x07", "travel note contains characters that cannot be stored"),
+        ("x" * 2001, "travel note must be at most 2000 characters"),
+    ):
+        with pytest.raises(InventoryValidationError, match=message):
+            store.set_sourcing_travel(item.inventory_id, fuel_cost="4", note=note)
+    assert store.get_sourcing_travel(item.inventory_id) is None
+    record = store.set_sourcing_travel(item.inventory_id, fuel_cost="4", note=" one\r\ntwo ")
+    assert record.note == "one\ntwo"
 
 
 def test_actual_travel_requires_explicit_q_link_and_schema_migrates(tmp_path):
@@ -96,17 +208,7 @@ def test_actual_travel_is_counted_once_in_realized_profit_and_edit_recalculates(
     store.set_sourcing_travel(item.inventory_id, fuel_cost="4", additional_expense="1")
 
     def profit():
-        return (
-            sales_report(
-                [store.get(item.inventory_id)],
-                [sale],
-                store.list_sale_costs(sale.sale_id),
-                store.list_reconciliation_confirmations(),
-                store.list_sourcing_travel(),
-            )
-            .rows[0]
-            .economics.recorded_profit
-        )
+        return load_sale_row(store, sale).economics.recorded_profit
 
     assert profit() == Decimal("35")
     store.set_sourcing_travel(item.inventory_id, fuel_cost="2", additional_expense="1")

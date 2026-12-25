@@ -1,0 +1,13 @@
+{% extends "sale/frame.html" %}
+{% import "partials/forms.html" as f with context %}
+{% set page = '/sales/' ~ sale.sale_id %}
+{% block sale %}
+<form class="panel form narrow" method="post" action="{{ page }}/edit" aria-labelledby="edit-title">{{ f.opened('sale') }}
+<h2 id="edit-title">Correct this sale</h2>
+<p class="muted">The history of {{ sale.inventory_id }} keeps the old values. Fees, shipping you paid, and refunds are changed on the sale itself.</p>
+<div class="field-row">{{ f.field('sale', 'marketplace', 'Where it sold', fields.get('marketplace', ''), maxlength=60, required=true, suggestions=channels) }}{{ f.field('sale', 'sold_on', 'Date', fields.get('sold_on', ''), kind='date', required=true) }}</div>
+<div class="field-row">{{ f.money('sale', 'price', 'Price', fields.get('price', ''), required=true) }}{{ f.money('sale', 'buyer_shipping', 'Shipping the buyer paid', fields.get('buyer_shipping', ''), hint='0 if there was none.', required=true) }}</div>
+{{ f.area('sale', 'note', 'Note', fields.get('note', ''), hint='Do not store names or addresses of buyers.', maxlength=note_max, rows=2, optional=true) }}
+<div class="form-actions"><button type="submit">Save correction</button><a class="button secondary" href="{{ page }}">Cancel</a></div>
+</form>
+{% endblock %}

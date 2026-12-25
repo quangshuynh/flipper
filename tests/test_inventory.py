@@ -2,6 +2,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import partial
 
 import pytest
 
@@ -11,6 +12,7 @@ from inventory.store import (
     InventoryStore,
     InventoryValidationError,
 )
+from tests.schema_helpers import all_versions
 
 
 def values(**overrides):
@@ -85,6 +87,9 @@ def test_ids_increment_and_deleted_ids_are_not_reused(tmp_path):
     assert store.add(**values()).inventory_id == "Q0001"
     assert store.add(**values(title="Second")).inventory_id == "Q0002"
     with sqlite3.connect(store.path) as connection:
+        # Flipper never deletes an item or its history; this imitates a hand-edited database.
+        connection.execute("DROP TRIGGER item_events_immutable_delete")
+        connection.execute("DELETE FROM item_events WHERE inventory_internal_id = 2")
         connection.execute("DELETE FROM inventory_items WHERE inventory_id = 'Q0002'")
     assert store.add(**values(title="Third")).inventory_id == "Q0003"
 
@@ -322,33 +327,25 @@ def test_v1_database_migrates_without_changing_existing_record(tmp_path):
     assert record.listed_at is None
     assert record.sold_at is None
     with sqlite3.connect(database) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
 
 
 def test_marketplace_sku_is_unique_with_case_insensitive_marketplace(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     store.add(**values(marketplace="eBay", marketplace_sku="Q0001"))
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(InventoryValidationError, match="the SKU Q0001 already belongs to Q0001"):
         store.add(**values(title="Duplicate", marketplace="EBAY", marketplace_sku="Q0001"))
+    # The database itself refuses it as well, whatever writes to it.
+    with sqlite3.connect(store.path) as connection, pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            """INSERT INTO inventory_items (
+                inventory_id, title, quantity, status, marketplace, marketplace_sku
+            ) VALUES ('Q0009', 'Duplicate', 1, 'acquired', 'EBAY', 'Q0001')"""
+        )
 
     assert (
         store.add(
@@ -356,6 +353,31 @@ def test_marketplace_sku_is_unique_with_case_insensitive_marketplace(tmp_path):
         ).inventory_id
         == "Q0002"
     )
+
+
+@pytest.mark.parametrize(
+    ("taken", "refusal"),
+    [
+        ({"marketplace_sku": "SKU-1"}, "the SKU SKU-1 already belongs to Q0001"),
+        ({"marketplace_item_id": "123"}, "the listing ID 123 already belongs to Q0001"),
+    ],
+)
+def test_a_number_of_another_item_is_refused_by_name_and_changes_nothing(tmp_path, taken, refusal):
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.add(**values(marketplace="eBay", marketplace_item_id="123", marketplace_sku="SKU-1"))
+    second = store.add(**values(title="Second"))
+
+    with pytest.raises(InventoryValidationError) as refused:
+        store.update("Q0002", title="Changed", marketplace="ebay", **taken)
+
+    assert str(refused.value) == refusal
+    assert store.get("Q0002") == second
+    with pytest.raises(InventoryValidationError, match=refusal):
+        store.add(**values(title="Third", marketplace="EBAY", **taken))
+    assert store.add(**values(title="Third")).inventory_id == "Q0003"
+    # The item that has the number stays editable, and other places have numbers of their own.
+    assert store.update("Q0001", title="Changed", marketplace="EBAY").title == "Changed"
+    assert store.update("Q0002", marketplace="Mercari", **taken).marketplace == "Mercari"
 
 
 def test_v2_migration_rejects_duplicates_without_modifying_data(tmp_path):
@@ -407,7 +429,7 @@ def test_v2_migration_rejects_duplicates_without_modifying_data(tmp_path):
         assert connection.execute("SELECT COUNT(*) FROM inventory_items").fetchone() == (2,)
         assert connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [(1,), (2,), (10,), (11,), (12,), (13,), (14,), (15,)]
+        ).fetchall() == all_versions(missing={3, 4, 5, 6, 7, 8, 9})
 
 
 def test_v13_migration_preserves_records_and_allows_unknown_acquisition(tmp_path):
@@ -495,16 +517,13 @@ def test_v10_migration_rejects_duplicate_ebay_item_ids(tmp_path):
 
 
 def test_lifecycle_transitions_set_utc_timestamps_and_preserve_identity(tmp_path):
-    moments = iter(
-        [
-            datetime(2026, 9, 16, 14, 30, tzinfo=timezone.utc),
-            datetime(2026, 9, 17, 15, 45, tzinfo=timezone.utc),
-        ]
-    )
-    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: next(moments))
+    now = datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc)
+    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: now)
     original = store.add(**values())
 
+    now = datetime(2026, 9, 16, 14, 30, tzinfo=timezone.utc)
     listed = store.transition_status("Q0001", "listed")
+    now = datetime(2026, 9, 17, 15, 45, tzinfo=timezone.utc)
     sold = store.transition_status("Q0001", "sold")
 
     assert listed.listed_at == "2026-09-16T14:30:00Z"
@@ -560,6 +579,65 @@ def test_acquired_and_listed_items_can_be_archived_and_restored(tmp_path):
     assert archived.listed_at == listed.listed_at
     restored = listed_store.transition_status("Q0001", "acquired")
     assert (restored.listed_at, restored.sold_at) == (None, None)
+
+
+ESTIMATE = {
+    "analyzed_at": datetime(2026, 9, 1, tzinfo=timezone.utc),
+    "currency": "USD",
+    "estimated_market_value": Decimal("120"),
+    "expected_resale_value": Decimal("100"),
+    "asking_price": Decimal("40"),
+    "ideal_buy_price": Decimal("60"),
+    "estimated_gross_profit": Decimal("60"),
+    "estimated_roi": None,
+    "deal_score": 70,
+}
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"acquired_at": "2026-12-26"}, "^purchase date cannot be in the future"),
+        ({"acquired_at": "0026-12-20"}, "^purchase date is in the year 26; enter all four digits"),
+        ({"acquisition_cost": "100000000"}, "^acquisition cost is too large"),
+    ],
+    ids=["future", "short year", "price"],
+)
+def test_no_way_into_the_inventory_takes_an_impossible_purchase(tmp_path, wrong, message):
+    now = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+    store = InventoryStore(tmp_path / "inventory.db", clock=lambda: now)
+    ways = {
+        store.add: {},
+        store.acquire_with_valuation: ESTIMATE,
+        partial(store.adopt_ebay_listing, "Q0007"): {
+            "marketplace_item_id": "140",
+            "marketplace_sku": "Q0007",
+        },
+    }
+    for add, more in ways.items():
+        with pytest.raises(InventoryValidationError, match=message):
+            add(**values(**wrong), **more)
+    assert store.list() == []
+
+    item = store.add(**values(acquired_at="2026-12-25", acquisition_cost="99999999.99"))
+    with pytest.raises(InventoryValidationError, match=message):
+        store.update(item.inventory_id, **wrong)
+    assert store.get(item.inventory_id) == item
+
+
+def test_an_old_impossible_purchase_does_not_block_other_corrections(tmp_path):
+    """Earlier versions took any day and any price, and what they stored can be corrected."""
+    store = InventoryStore(tmp_path / "inventory.db")
+    store.add(**values())
+    with store.transaction() as connection:
+        connection.execute(
+            "UPDATE inventory_items SET acquired_at = ?, acquisition_cost_cents = ?",
+            ("1026-12-06", 9_999_999_999_900),
+        )
+
+    assert store.update("Q0001", title="Olympus LS-14").acquired_at == "1026-12-06"
+    assert store.update("Q0001", acquired_at="2026-12-06").acquisition_cost_cents == 9999999999900
+    assert store.update("Q0001", acquisition_cost="640").acquisition_cost == Decimal("640.00")
 
 
 def test_generic_update_cannot_bypass_lifecycle(tmp_path):

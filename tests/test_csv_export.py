@@ -3,6 +3,7 @@
 import csv
 import io
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -10,6 +11,8 @@ import pytest
 
 import main
 import reports.csv_export as csv_export
+from inventory.archive import archive_item
+from inventory.costs import CostLedger, PurchaseCosts
 from inventory.store import InventoryStore
 from reports.csv_export import (
     INVENTORY_COLUMNS,
@@ -21,7 +24,7 @@ from reports.csv_export import (
     format_money,
     format_timestamp,
 )
-from reports.service import sales_report
+from reports.service import load_sales_report
 from tests.web_client import local_client
 from web.app import app
 
@@ -156,25 +159,28 @@ def test_empty_database_exports_header_only(tmp_path):
     assert _parse(inventory) == [] and _parse(sales) == []
 
 
-def test_column_order_is_stable():
-    assert [column.name for column in INVENTORY_COLUMNS][:7] == [
-        "inventory_id",
-        "title",
-        "status",
-        "quantity",
-        "acquisition_source",
-        "acquired_at",
-        "acquisition_cost_usd",
-    ]
-    assert [column.name for column in SALES_COLUMNS][-6:] == [
-        "other_adjustments_net",
-        "reconciliation_state",
-        "unconfirmed_categories",
-        "recorded_profit",
-        "realized_profit",
-        "profit_status",
-    ]
-    assert len({column.name for column in SALES_COLUMNS}) == len(SALES_COLUMNS)
+def test_new_columns_are_only_ever_added_at_the_end():
+    """A spreadsheet built on an older export refers to columns by position."""
+    released_inventory = (
+        "inventory_id,title,status,quantity,acquisition_source,acquired_at,acquisition_cost_usd,"
+        "sourcing_fuel_cost_usd,sourcing_additional_expense_usd,marketplace,marketplace_item_id,"
+        "marketplace_sku,listed_at,sold_at,sale_id,estimate_currency,"
+        "estimate_expected_resale_value,estimate_gross_profit,estimate_analyzed_at,notes"
+    ).split(",")
+    released_sales = (
+        "sale_id,inventory_id,title,marketplace,marketplace_sku,external_order_id,"
+        "external_line_item_id,quantity,acquired_at,sold_at,days_held,currency,seller_revenue,"
+        "item_revenue,buyer_shipping_revenue,acquisition_cost_usd,sourcing_travel_expense_usd,"
+        "marketplace_fees,seller_shipping_cost,refunds,other_adjustments_net,"
+        "reconciliation_state,unconfirmed_categories,recorded_profit,realized_profit,profit_status"
+    ).split(",")
+    for columns, released in (
+        (INVENTORY_COLUMNS, released_inventory),
+        (SALES_COLUMNS, released_sales),
+    ):
+        names = [column.name for column in columns]
+        assert names[: len(released)] == released
+        assert len(set(names)) == len(names)
 
 
 def test_exports_are_byte_identical_across_runs(ledger):
@@ -207,6 +213,18 @@ def test_inventory_export_values_and_unknowns(ledger):
     assert rows["Q0005"]["sale_id"] == ""
     assert rows["Q0005"]["sold_at"] == ""
     assert rows["Q0002"]["sourcing_fuel_cost_usd"] == ""
+
+
+def test_an_archived_item_says_when_and_why_it_left(ledger):
+    _database, store = ledger
+    archive_item(store, "Q0005", reason="lost", left_on="2026-09-30")
+    store.add(title="Fan", source="Shop", acquired_at="2026-09-01", acquisition_cost="1")
+    store.transition_status("Q0006", "archived")  # as in an older version
+    rows = {row["inventory_id"]: row for row in _parse(export_inventory_csv(store))}
+    left = {key: (row["archive_reason"], row["archived_on"]) for key, row in rows.items()}
+    assert left["Q0005"] == ("lost", "2026-09-30")
+    assert left["Q0006"] == left["Q0001"] == ("", "")
+    assert INVENTORY_COLUMNS[-1].name == "archived_on"
 
 
 def test_research_estimates_stay_in_labeled_estimate_columns(ledger):
@@ -281,16 +299,37 @@ def test_sales_export_values_and_reconciliation_semantics(ledger):
     assert unknown_cost["profit_status"] == "unavailable: acquisition cost unknown"
 
 
+def test_a_cost_that_nobody_entered_is_an_empty_cell_and_not_zero(tmp_path):
+    store = InventoryStore(tmp_path / "ledger.db")
+    for number in range(1, 7):
+        _item(store, number, cost="100.00")
+    store.set_sourcing_travel("Q0001", round_trip_miles="12")
+    store.set_sourcing_travel("Q0002", fuel_cost="7.50")
+    store.set_sourcing_travel("Q0003", fuel_cost="0", additional_expense="0")
+    costs = CostLedger(store)
+    costs.set_purchase_costs("Q0004", PurchaseCosts(10000, True, None, 0))
+    costs.set_purchase_costs("Q0005", PurchaseCosts(10000, True, None, 500))
+    for number in range(1, 7):
+        sale = _sell(store, f"Q000{number}", number)
+        for category in ("fees", "shipping", "refunds", "adjustments"):
+            store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=True)
+
+    cells = ("sourcing_travel_expense_usd", "other_item_costs_usd", "unknown_costs")
+    known = [tuple(row[cell] for cell in cells) for row in _parse(export_sales_csv(store))]
+    assert known == [
+        ("", "0.00", "fuel for the trip;other expenses of the trip"),
+        ("7.50", "0.00", "other expenses of the trip"),
+        ("0.00", "0.00", ""),
+        ("", "", "purchase tax"),
+        ("", "5.00", "purchase tax"),
+        ("", "0.00", ""),
+    ]
+
+
 def test_sales_export_matches_shared_report_calculation(ledger):
     """Audit: exported profit is exactly the existing report's recorded profit for every sale."""
     _database, store = ledger
-    report = sales_report(
-        store.list(),
-        store.list_sales(),
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    )
+    report = load_sales_report(store)
     expected = {
         row.sale.sale_id: format_money(row.economics.recorded_profit if row.economics else None)
         for row in report.rows
@@ -310,6 +349,7 @@ def test_sales_export_matches_shared_report_calculation(ledger):
                 "refunds",
                 "other_adjustments_net",
                 "sourcing_travel_expense_usd",
+                "other_item_costs_usd",
             )
         ]
         total = Decimal(row["seller_revenue"]) - Decimal(row["acquisition_cost_usd"])
@@ -387,10 +427,44 @@ def test_generated_negative_amounts_are_not_formula_escaped(ledger):
 def test_large_export_is_complete_and_ordered(tmp_path):
     store = InventoryStore(tmp_path / "large.db")
     count = 1200
-    for number in range(1, count + 1):
-        _item(store, number, cost=f"{number}.{number % 100:02d}")
-    for number in range(1, 301):
-        _sell(store, f"Q{number:04d}", number, gross="99.99", day=1 + number % 28)
+    _item(store, 1, cost="1.01")
+    _sell(store, "Q0001", 1, gross="99.99", day=2)
+    # The rest are copies of that item and that sale. Recording 1,500 of them one transaction at a
+    # time would mostly measure the disk.
+    with store.transaction() as connection:
+        connection.executemany(
+            """INSERT INTO inventory_items (
+                inventory_id, title, source, acquired_at, acquisition_cost_cents, quantity, notes,
+                status, marketplace, marketplace_sku, listed_at, sold_at
+            ) SELECT ?1, 'Laptop ' || ?2, source, acquired_at, ?3, quantity, notes,
+                iif(?2 <= 300, 'sold', 'acquired'), marketplace, ?1,
+                iif(?2 <= 300, listed_at, NULL), iif(?2 <= 300, sold_at, NULL)
+            FROM inventory_items WHERE inventory_id = 'Q0001'""",
+            [
+                (f"Q{number:04d}", number, number * 100 + number % 100)
+                for number in range(2, count + 1)
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO sales (
+                sale_id, inventory_internal_id, marketplace, external_order_id,
+                external_line_item_id, marketplace_sku, quantity, gross_amount_minor,
+                gross_amount_scale, currency, sold_at, imported_at
+            ) SELECT ?1, item.internal_id, sales.marketplace, 'order-' || ?2, 'line-' || ?2,
+                item.inventory_id, sales.quantity, sales.gross_amount_minor,
+                sales.gross_amount_scale, sales.currency, ?3, sales.imported_at
+            FROM sales JOIN inventory_items AS item ON item.inventory_id = ?4
+            WHERE sales.sale_id = 'S000001'""",
+            [
+                (
+                    f"S{number:06d}",
+                    number,
+                    f"2026-09-{1 + number % 28:02d}T15:30:05Z",
+                    f"Q{number:04d}",
+                )
+                for number in range(2, 301)
+            ],
+        )
 
     inventory = _parse(export_inventory_csv(store))
     sales = _parse(export_sales_csv(store))
@@ -447,6 +521,18 @@ def test_mismatched_component_currency_fails_instead_of_mixing(ledger, monkeypat
     monkeypatch.setattr(InventoryStore, "list_all_sale_costs", foreign_costs)
 
     with pytest.raises(ExportError):
+        export_sales_csv(store)
+
+
+@pytest.mark.parametrize(
+    "damage", ["amount_scale = 'x'", "amount_minor = 'many'"], ids=["scale", "amount"]
+)
+def test_an_amount_that_is_not_a_number_is_named_as_the_reason(ledger, damage):
+    database, store = ledger
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute(f"UPDATE sale_costs SET {damage}")
+    with pytest.raises(ExportError, match="^export failed: a recorded amount is not a number$"):
         export_sales_csv(store)
 
 
@@ -521,5 +607,38 @@ def test_cli_export_failure_leaves_existing_file_untouched(ledger, tmp_path, mon
 
     assert result == 1
     assert "database is locked" in capsys.readouterr().err
+    assert output.read_bytes() == b"previous export"
+    assert list(tmp_path.glob(".sales.csv.*")) == []
+
+
+def test_cli_export_into_a_folder_asks_for_a_file(ledger, tmp_path, capsys):
+    database, _store = ledger
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    export = ["reports", "--database", str(database), "export", "sales"]
+    assert main.main([*export, "--output", str(folder)]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {folder} is a folder; name a file in it, such as {folder / 'sales.csv'}\n"
+    )
+    assert list(tmp_path.glob(".exports.*")) == []
+
+
+def test_cli_export_names_a_file_that_another_program_has_open(
+    ledger, tmp_path, monkeypatch, capsys
+):
+    database, _store = ledger
+    output = tmp_path / "sales.csv"
+    output.write_bytes(b"previous export")
+
+    def refused(source, target):  # what Windows says while a spreadsheet shows the file
+        raise PermissionError(13, "Access is denied", source, 5, target)
+
+    monkeypatch.setattr("cli.reports.os.replace", refused)
+    export = ["reports", "--database", str(database), "export", "sales"]
+    assert main.main([*export, "--output", str(output)]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {output} cannot be replaced; close it if another program has it open, such as a "
+        "spreadsheet, or name another file\n"
+    )
     assert output.read_bytes() == b"previous export"
     assert list(tmp_path.glob(".sales.csv.*")) == []

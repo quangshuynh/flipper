@@ -7,8 +7,14 @@ import pytest
 import main
 from ebay.finance_import import FinanceImportStatus, import_finance_transactions
 from ebay.finance_transactions import normalize_transaction
+from inventory.errors import InventoryValidationError
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore, SaleCostValidationError
+from reports.service import ProfitState, load_sale_row
+from sales.corrections import ReturnFacts, SaleCorrections
 from sales.economics import EconomicComponent, calculate_sale_economics
+from sales.recording import SellingCosts, add_selling_costs
+from tests.schema_helpers import all_versions
 
 
 def raw_transaction(
@@ -288,8 +294,10 @@ def test_database_unique_identity_and_manual_independence(tmp_path):
 def test_external_cost_cannot_be_removed_by_manual_command(tmp_path):
     store = sold_store(tmp_path)
     cost = import_finance_transactions([normalize_transaction(raw_transaction())], store)[0].cost
-    with pytest.raises(SaleCostValidationError, match="externally sourced"):
+    with pytest.raises(SaleCostValidationError, match="C000001 comes from eBay"):
         store.remove_sale_cost(cost.cost_id)
+    with pytest.raises(SaleCostValidationError, match="C000001 comes from eBay"):
+        store.change_sale_cost(cost.cost_id, amount=Decimal("1"))
     assert store.get_sale_cost(cost.cost_id) == cost
 
 
@@ -310,25 +318,10 @@ def test_v5_migration_preserves_manual_cost_and_adds_empty_external_identity(tmp
     assert migrated.external_transaction_id is None
     assert migrated.external_component_key is None
     with sqlite3.connect(store.path) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
 
 
 def test_v5_migration_rejects_unidentified_external_history(tmp_path):
@@ -351,22 +344,7 @@ def test_v5_migration_rejects_unidentified_external_history(tmp_path):
         assert connection.execute("SELECT source FROM sale_costs").fetchone() == ("ebay_finances",)
         assert connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        ).fetchall() == all_versions(missing={6})
 
 
 def test_import_cli_summary_and_finances_command_remains_read_only(monkeypatch, tmp_path, capsys):
@@ -393,11 +371,203 @@ def test_import_cli_summary_and_finances_command_remains_read_only(monkeypatch, 
     assert "S000001" in output
     assert "never-store" not in output
     shown = _show_sale(database, capsys)
-    assert "Reconciliation: incomplete" in shown
-    assert "source: ebay_finances" in shown
-    assert "eBay transaction: tx-1" in shown
+    assert "Provisional profit: " in shown
+    assert "| from eBay | transaction tx-1" in shown
 
 
 def _show_sale(database, capsys):
     assert main.main(["sales", "--database", database, "show", "S000001"]) == 0
     return capsys.readouterr().out
+
+
+# Costs that the owner had entered or confirmed before
+
+
+def _fee(native_type, amount):
+    return {"feeType": native_type, "amount": {"value": amount, "currency": "USD"}}
+
+
+FEES = (_fee("FINAL_VALUE_FEE", "5.20"), _fee("FINAL_VALUE_FEE_FIXED_PER_ORDER", "0.40"))
+
+
+def _transaction(name, kind, amount="50.00", entry="DEBIT", fees=()):
+    raw = raw_transaction(name, kind, amount=amount, booking_entry=entry, fees=list(fees))
+    return normalize_transaction(raw)
+
+
+SOLD = _transaction("tx-1", "SALE", entry="CREDIT", fees=FEES)
+LABEL = _transaction("tx-2", "SHIPPING_LABEL", "10.00")
+REFUND = _transaction("tx-3", "REFUND", "50.00")
+CREDIT = _transaction("tx-4", "CREDIT", "5.20", "CREDIT", fees=FEES[:1])
+
+
+def _result(store):
+    row = load_sale_row(store, store.get_sale("S000001"))
+    return row.profit_state, row.economics.recorded_profit
+
+
+def _reported(store, *transactions):
+    return import_finance_transactions(list(transactions), store)
+
+
+def test_costs_that_were_entered_by_hand_are_not_added_again(tmp_path):
+    store = sold_store(tmp_path)
+    typed = SellingCosts(fees_cents=560, shipping_cents=1050, nothing_else=True)
+    add_selling_costs(store, "S000001", typed)
+    assert _result(store) == (ProfitState.REALIZED, Decimal("23.90"))
+
+    results = _reported(store, SOLD, LABEL)
+    assert [result.status for result in results] == [FinanceImportStatus.ENTERED_BY_HAND] * 3
+    assert "you entered USD 5.60 yourself, and eBay reports USD 0.40" in results[1].detail
+    assert "you entered USD 10.50 yourself, and eBay reports USD 10.00" in results[2].detail
+    assert _result(store) == (ProfitState.REALIZED, Decimal("23.90"))
+
+
+def test_a_refund_that_was_entered_by_hand_is_not_added_again(tmp_path):
+    store = sold_store(tmp_path)
+    add_selling_costs(store, "S000001", SellingCosts(refund_cents=5000))
+    (result,) = _reported(store, REFUND)
+    assert result.status is FinanceImportStatus.ENTERED_BY_HAND
+    assert [cost.amount for cost in store.list_sale_costs("S000001")] == [Decimal("50")]
+
+
+def test_only_the_same_kind_of_cost_keeps_an_amount_out(tmp_path):
+    store = sold_store(tmp_path)
+    add_selling_costs(store, "S000001", SellingCosts(fees_cents=560))
+    label = _reported(store, SOLD, LABEL)[-1]
+    assert label.status is FinanceImportStatus.IMPORTED
+    kinds = [(cost.category, cost.source) for cost in store.list_sale_costs("S000001")]
+    assert kinds == [("marketplace_fee", "manual"), ("shipping_cost", "ebay_finances")]
+
+
+def test_an_amount_that_was_removed_by_hand_makes_room_for_the_one_from_ebay(tmp_path):
+    store = sold_store(tmp_path)
+    add_selling_costs(store, "S000001", SellingCosts(shipping_cents=1050))
+    store.remove_sale_cost("C000001")
+    assert _reported(store, LABEL)[0].status is FinanceImportStatus.IMPORTED
+    assert [cost.amount for cost in store.list_sale_costs("S000001")] == [Decimal("10")]
+
+
+def test_fees_that_ebay_gives_back_are_named_when_the_fees_were_entered_by_hand(tmp_path):
+    store = sold_store(tmp_path)
+    add_selling_costs(store, "S000001", SellingCosts(fees_cents=560))
+    (result,) = _reported(store, CREDIT)
+    assert result.status is FinanceImportStatus.ENTERED_BY_HAND
+    assert result.detail == (
+        "not added: eBay gave back USD 5.20. You entered this kind of cost yourself, so enter "
+        "what came back as well"
+    )
+    store.add_sale_cost(
+        "S000001", category="marketplace_fee", amount=Decimal("5.20"), effect="increase"
+    )
+    (again,) = _reported(store, CREDIT)
+    assert "you entered USD 5.20 yourself, and eBay reports USD 5.20" in again.detail
+    assert len(store.list_sale_costs("S000001")) == 2
+
+
+def test_a_credit_entered_by_hand_is_not_added_again_from_ebay(tmp_path):
+    store = sold_store(tmp_path)
+    _reported(store, SOLD)
+    store.add_sale_cost(
+        "S000001", category="marketplace_fee", amount=Decimal("5.20"), effect="increase"
+    )
+    (result,) = _reported(store, CREDIT)
+    assert result.status is FinanceImportStatus.ENTERED_BY_HAND
+    assert [cost.effect for cost in store.list_sale_costs("S000001")] == [
+        "reduce",
+        "reduce",
+        "increase",
+    ]
+
+
+def test_a_cost_that_ebay_reports_after_you_confirmed_opens_the_costs_again(tmp_path):
+    """Nothing was typed, so nothing is counted twice. But the confirmation no longer holds."""
+    store = sold_store(tmp_path)
+    nothing = SellingCosts(fees_cents=0, shipping_cents=0, nothing_else=True)
+    add_selling_costs(store, "S000001", nothing)
+    assert _result(store) == (ProfitState.REALIZED, Decimal("40"))
+
+    (result,) = _reported(store, LABEL)
+    assert result.status is FinanceImportStatus.IMPORTED
+    assert result.detail == "you had confirmed these costs before; look at them and confirm again"
+    assert _result(store) == (ProfitState.PROVISIONAL, Decimal("30"))
+    assert store.reconciliation_status("S000001")[1] == ("shipping",)
+
+    store.set_reconciliation_confirmation("S000001", "shipping", confirmed=True)
+    (again,) = _reported(store, LABEL)
+    assert (again.status, again.detail) == (FinanceImportStatus.ALREADY_IMPORTED, None)
+    assert _result(store) == (ProfitState.REALIZED, Decimal("30"))
+
+
+def test_the_amount_that_ebay_reported_already_is_not_taken_as_a_further_one(tmp_path):
+    store = sold_store(tmp_path)
+    _reported(store, SOLD, LABEL)
+    with pytest.raises(InventoryValidationError) as refused:
+        add_selling_costs(store, "S000001", SellingCosts(fees_cents=560, shipping_cents=0))
+    assert str(refused.value) == (
+        "marketplace fees: eBay already reported USD 5.60 for S000001; enter 0 if that was all, or "
+        "leave it out here and add it as another amount"
+    )
+    assert len(store.list_sale_costs("S000001")) == 3
+    assert "shipping" in store.reconciliation_status("S000001")[1]
+    further = SellingCosts(fees_cents=100, shipping_cents=0)
+    with pytest.raises(InventoryValidationError, match="eBay already reported USD 5.60 for S0000"):
+        add_selling_costs(store, "S000001", further)
+    add_selling_costs(store, "S000001", further, on_top=True)
+    assert _result(store) == (ProfitState.PROVISIONAL, Decimal("23.40"))
+
+
+def test_a_return_does_not_count_again_what_ebay_reported(tmp_path):
+    store = sold_store(tmp_path)
+    _reported(store, SOLD, LABEL, _transaction("tx-3", "REFUND", "25.00"), CREDIT)
+    corrections = SaleCorrections(store)
+    already = "eBay already reported {} for S000001; enter 0 if that was all"
+    with pytest.raises(InventoryValidationError, match=f"^refund: {already.format('USD 25.00')}"):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 2500, 0, 0))
+    back = f"^fees you got back: {already.format('USD 5.20')}"
+    with pytest.raises(InventoryValidationError, match=back):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 0, 520, 0))
+    assert corrections.list_returns() == []
+
+    # The way back can cost exactly as much as the way to the buyer did.
+    corrections.record_return("S000001", ReturnFacts("2026-09-20", 0, 0, 1000))
+    assert [cost.amount for cost in store.list_sale_costs("S000001")][-1] == Decimal("10")
+    assert _result(store) == (ProfitState.PROVISIONAL, Decimal("4.60"))
+
+
+@pytest.mark.parametrize("typed", [None, 0])
+def test_a_full_refund_from_ebay_counts_for_the_return(tmp_path, typed):
+    store = sold_store(tmp_path)
+    _reported(store, REFUND)
+    corrections = SaleCorrections(store)
+    with pytest.raises(InventoryValidationError, match="^refund: eBay already reported USD 50.00"):
+        corrections.record_return("S000001", ReturnFacts("2026-09-20", 5000))
+    corrections.record_return("S000001", ReturnFacts("2026-09-20", typed))
+    assert ("refunds" in store.reconciliation_status("S000001")[1]) is (typed is None)
+    assert load_sale_row(store, store.get_sale("S000001")).awaits_refund is False
+    history = ItemHistory(store).list("Q0001")[0].summary
+    assert history == (
+        "R000001: sale S000001 returned on 2026-09-20, refund USD 50.00, recorded before"
+    )
+
+
+def test_the_command_says_what_it_left_out(monkeypatch, tmp_path, capsys):
+    store = sold_store(tmp_path)
+    add_selling_costs(store, "S000001", SellingCosts(fees_cents=560))
+
+    class Client:
+        def __init__(self, oauth):
+            pass
+
+        def get_transactions(self, start, end):
+            return [SOLD, LABEL]
+
+    monkeypatch.setattr(main, "_seller_oauth", lambda: object())
+    monkeypatch.setattr(main, "FinancesClient", Client)
+    command = ["ebay", "import-finances", "--database", str(store.path)]
+    assert main.main(command) == 0
+    output = capsys.readouterr().out
+    assert "tx-1 | entered by hand -> S000001 | marketplace_fee" in output
+    assert "entered by hand: 2" in output and "imported: 1" in output
+    assert "conflicts: 0" in output
+    assert "To count what eBay reports instead, remove\nyours with sales remove-cost" in output

@@ -75,8 +75,6 @@ def get_ebay_token() -> str:
     if not token:
         raise ValueError("EBAY_OAUTH_TOKEN missing from environment variables.")
 
-    print(f"Using OAuth token prefix: {token[:24]}...")
-    print(f"Token length: {len(token)}")
     return token
 
 

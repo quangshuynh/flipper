@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "partials/forms.html" as f with context %}
+{% block content %}
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+
+<section class="panel narrow" aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2>
+{% if unreadable %}<p class="caution"><strong>Flipper cannot look into the backup folder.</strong> {{ unreadable }}</p>
+{% elif not newest %}<p class="caution"><strong>There is no backup yet.</strong> Without one, everything you recorded is lost when this drive fails.</p>
+{% elif outdated %}<p class="caution"><strong>The newest backup is {{ days }} days old.</strong> Without a newer one, everything you recorded since then is lost when this drive fails.</p>
+{% else %}<p>The newest backup is from {{ newest.created.isoformat()|moment }}{% if days > 0 %}, {{ days }} {{ 'day' if days == 1 else 'days' }} ago{% endif %}.</p>{% endif %}
+<p class="muted">A backup holds every record and every attached file. Flipper checks each one it makes, and never deletes an old one. Your password and your eBay connection are not in it.</p>
+<form method="post" action="/settings/data/backup">{{ f.token() }}<div class="form-actions"><button type="submit">Back up now</button></div></form>
+<h3>{{ 'Where this demo is' if of_demo else 'Where your records are' }}</h3>
+<p><code>{{ database }}</code></p>
+<p>Attached files are in <code>{{ attached_files }}</code>.</p>
+<h3>Where backups go</h3>
+<p><code>{{ folder }}</code></p>
+{% if of_demo %}<p>This folder belongs to the demo and is deleted with it. Backups of your own records are kept somewhere else, and the two never stand in one list.</p>
+{% else %}<p>This folder is on the computer that runs Flipper. A copy on the same drive as your records does not help when that drive fails, so copy the newest backup to another drive now and then.</p>
+<p class="muted">To use another folder, set <code>FLIPPER_BACKUP_DIR</code> in <code>.env</code> (or in the settings of your host) and start Flipper again.</p>
+{% endif %}
+{% if backups %}<h3>Backups in this folder</h3>
+<ul class="ledger">{% for backup in backups %}<li><div><strong>{{ backup.path.name }}</strong><small>{{ backup.created.isoformat()|moment }}, {{ backup.size|filesizeformat }}</small></div></li>{% endfor %}</ul>
+{% if older %}<p class="muted">And {{ older }} older {{ 'one' if older == 1 else 'ones' }}.</p>{% endif %}{% endif %}
+</section>
+
+{% if restore %}<details class="panel put-away narrow"><summary>Restore a backup</summary>
+<p>There is no button for this on purpose. Restoring never touches your current records. It builds a new folder from the backup, and you decide whether Flipper uses that one from then on, because everything recorded after the backup is missing in it.</p>
+{% if newest %}<p>Run this command in the Flipper folder of the computer that runs Flipper. It restores the newest backup:</p>
+{% else %}<p>Run this command in the Flipper folder of the computer that runs Flipper. Put in the path of your backup, for example of a copy on a USB stick:</p>
+{% endif %}<pre class="preserve"><code>{{ restore }}</code></pre>
+{% if not newest and not unreadable %}<p>Or copy the backup into <code>{{ folder }}</code> and open this page again. Then the command is complete.</p>{% endif %}
+{% if of_demo %}<p>The restored records are examples too, so there is nothing to switch to. With your own records, this page says here how to go on with the restored ones.</p>
+{% else %}<p>To switch to the restored records, set <code>FLIPPER_DATA_DIR</code> in <code>.env</code> to the new folder, without quotation marks, leave <code>FLIPPER_INVENTORY_DB</code> and <code>FLIPPER_ATTACHMENT_ROOT</code> empty there, and start Flipper again. If the Flipper folder has no <code>.env</code> yet, copy <code>.env.example</code> and name the copy <code>.env</code>.</p>
+{% endif %}
+</details>{% endif %}
+
+<section class="panel narrow" aria-labelledby="export-title"><h2 id="export-title">Export</h2>
+<p>One ZIP file with every record as CSV and JSON, which a spreadsheet or another program can open without Flipper. Keep it private, and do not use it as a backup: Flipper cannot load it again, and only the command line can add your attached files to it, with <code>python main.py export create --attachments</code>.</p>
+<form class="form" method="get" action="/settings/data/export.zip">{{ f.check('export', 'serials', 'Include serial numbers', serials, hint='They are left out unless you ask for them. One that you typed into a title, a note, or a listing stays in the file.') }}
+<div class="form-actions"><button class="button secondary" type="submit">Download all records</button></div></form>
+<p>Need only one list for a spreadsheet? Download <a href="/exports/inventory.csv" download>your inventory</a> or <a href="/exports/sales.csv" download>your sales</a> as CSV.</p>
+</section>
+
+<section class="panel narrow" aria-labelledby="check-title"><h2 id="check-title">Records check</h2>
+<p>Flipper works out every sale and every loss a second time, compares the results with what its pages show, and looks for records that contradict each other. It changes nothing.</p>
+<a class="button secondary" href="/settings/data/check">Check the records</a>
+</section>
+{% endblock %}

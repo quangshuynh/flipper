@@ -7,7 +7,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from inventory.store import InventoryRecord, InventoryStore, ResearchSnapshotRecord
-from reports.service import SaleReportRow, inventory_report, sales_report
+from reports.item_sales import Result, is_written_off, load_item_sales, write_off
+from reports.service import SaleReportRow, inventory_report
 
 
 @dataclass(frozen=True)
@@ -20,9 +21,17 @@ class OutcomeMetric:
 
 @dataclass(frozen=True)
 class DecisionOutcome:
+    """What became of a purchase.
+
+    ``sale`` is the one that stands, and ``returned`` are earlier ones that came back. ``result`` is
+    what buying the item came to: all of its sales together, or its cost when it was lost.
+    """
+
     state: str
     inventory: InventoryRecord | None
     sale: SaleReportRow | None
+    returned: tuple[SaleReportRow, ...]
+    result: Result | None
     acquisition_cost: OutcomeMetric
     resale: OutcomeMetric
     profit: OutcomeMetric
@@ -36,6 +45,13 @@ class DecisionOutcome:
     expected_maximum_days: int | None
     actual_holding_days: int | None
     holding_range_position: str | None
+
+    @property
+    def is_over(self) -> bool:
+        """Whether the item is gone in a way that has a result, even if nobody knows it yet."""
+        return self.sale is not None or (
+            self.inventory is not None and is_written_off(self.inventory)
+        )
 
 
 def _decimal(value) -> Decimal | None:
@@ -125,42 +141,23 @@ def build_decision_outcome(
         holding_range_position=None,
     )
     if not snapshot.inventory_id:
-        return DecisionOutcome("not_linked", None, None, **empty)
+        return DecisionOutcome("not_linked", None, None, (), None, **empty)
 
     inventory = store.get(snapshot.inventory_id)
     travel = store.get_sourcing_travel(inventory.inventory_id)
-    all_sales = store.list_sales()
-    held = inventory_report([inventory], all_sales, today=today).rows[0].days_held
-    matching_sales = [s for s in all_sales if s.inventory_internal_id == inventory.internal_id]
-    sale_rows = sales_report(
-        [inventory],
-        matching_sales,
-        store.list_all_sale_costs(),
-        store.list_reconciliation_confirmations(),
-        store.list_sourcing_travel(),
-    ).rows
-    sale = sale_rows[0] if sale_rows else None
-    acquisition_actual = (
-        inventory.acquisition_cost + (travel.recorded_expense if travel else Decimal(0))
-        if landed_currency == "USD" and inventory.acquisition_cost is not None
-        else None
-    )
+    held = inventory_report([inventory], store.list_sales(), today=today).rows[0].days_held
+    sales = load_item_sales(store, inventory)
+    sale = sales.current
+    last = write_off(inventory) if sale is None else Result.of(sale)
+    result = Result.total([*(Result.of(row) for row in sales.returned), last])
+    paid = inventory.cost_basis.recorded
+    acquisition_actual = paid if landed_currency == "USD" else None
     resale_actual = (
         sale.sale.gross_amount if sale and resale_currency == sale.sale.currency else None
     )
-    profit_actual = (
-        sale.economics.recorded_profit
-        if sale and sale.economics and profit_currency == sale.sale.currency
-        else None
-    )
-    roi_actual = None
-    actual_basis = (
-        inventory.acquisition_cost + (travel.recorded_expense if travel else Decimal(0))
-        if inventory.acquisition_cost is not None
-        else None
-    )
-    if sale and sale.economics and actual_basis not in (None, Decimal(0)):
-        roi_actual = sale.economics.recorded_profit / actual_basis
+    # Only sales in dollars have a result, because every item was bought in dollars.
+    profit_actual = result.profit if result and profit_currency == "USD" else None
+    roi_actual = result.profit / paid if result and paid is not None and paid > 0 else None
     range_position = None
     if sale and held is not None and minimum_days is not None and maximum_days is not None:
         range_position = (
@@ -174,6 +171,8 @@ def build_decision_outcome(
         "realized" if sale else "in_progress",
         inventory,
         sale,
+        sales.returned,
+        result,
         _metric(expected_landed, acquisition_actual, currency=landed_currency),
         _metric(expected_resale, resale_actual, currency=resale_currency),
         _metric(expected_profit, profit_actual, currency=profit_currency),

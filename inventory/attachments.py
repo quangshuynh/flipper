@@ -69,15 +69,18 @@ class AttachmentService:
         return media_type, size
 
     def add(
-        self, inventory_id: str, source: str | Path, *, category: str = "other"
+        self, inventory_id: str, source: str | Path, *, category: str | None = None
     ) -> AttachmentRecord:
-        if category not in ATTACHMENT_CATEGORIES:
+        """Copy a file and note it. Without a category, a picture is a photo of the item."""
+        if category is not None and category not in ATTACHMENT_CATEGORIES:
             raise AttachmentValidationError(
                 f"category must be one of: {', '.join(ATTACHMENT_CATEGORIES)}"
             )
         self.store.get(inventory_id)
         source_path = Path(source)
         media_type, byte_size = self._validate_source(source_path)
+        if category is None:
+            category = "product_photo" if media_type.startswith("image/") else "other"
         attachment_id = str(uuid.uuid4())
         stored_filename = f"{attachment_id}{source_path.suffix.lower()}"
         final_path = self._owned_path(stored_filename)
@@ -117,14 +120,25 @@ class AttachmentService:
         return path
 
     def remove(self, inventory_id: str, attachment_id: str) -> AttachmentRecord:
+        """Remove an attachment, also one whose file is gone or was already moved away.
+
+        An entry without a file stops every backup, so there has to be a way to remove it.
+        """
         record = self.store.get_attachment(attachment_id, inventory_id=inventory_id)
-        final_path = self.path_for(record)
+        final_path = self._owned_path(record.stored_filename)
+        # A removal that was interrupted leaves the file here, and this one finishes it.
         staged_path = self._owned_path(f".{attachment_id}.removing")
-        final_path.replace(staged_path)
+        if final_path.is_file():
+            final_path.replace(staged_path)
         try:
             removed = self.store.remove_attachment_metadata(inventory_id, attachment_id)
+        except AttachmentNotFoundError:
+            # Another program removed the entry in the meantime, so nothing needs the file.
+            staged_path.unlink(missing_ok=True)
+            raise
         except Exception:
-            staged_path.replace(final_path)
+            if staged_path.is_file():
+                staged_path.replace(final_path)
             raise
         staged_path.unlink(missing_ok=True)
         return removed

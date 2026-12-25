@@ -1,0 +1,63 @@
+{% extends "item/frame.html" %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/selling.html" as s %}
+{% set page = '/inventory/' ~ record.inventory_id %}
+{% set settled_at = {
+  'details': (page ~ '/details', 'Open details'),
+  'condition': (page ~ '/details#details-condition', 'Open details'),
+  'accessories': (page ~ '/details#details-included_other', 'Open details'),
+  'warranty': (page ~ '/details#details-warranty_status', 'Open details'),
+  'price': (page ~ '/pricing', 'Open pricing'),
+  'flaws': ('#flaws', 'Enter flaws'),
+} %}
+{% macro count(target, text, limit) %}{% set length = text|length %}<p class="field-hint{% if limit and length > limit %} is-over{% endif %}"><span data-count="{{ target }}"{% if limit %} data-limit="{{ limit }}"{% endif %}>{{ '{:,}'.format(length) }}</span>{% if limit %} of {{ '{:,}'.format(limit) }}{% endif %} characters</p>{% endmacro %}
+{% macro copy_button(target, label) %}<button class="button secondary small" type="button" data-copy="{{ target }}" hidden>{{ label }}</button>{% endmacro %}
+{% macro check_list(found) %}<ul class="checklist">{% for check in found %}<li>{{ check.text }}{% if in_stock and check.field in settled_at %} <a href="{{ settled_at[check.field][0] }}">{{ settled_at[check.field][1] }}</a>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+{% block scripts %}<script src="{{ asset('listing.js') }}" defer></script>{% endblock %}
+{% block item %}
+<nav class="choices" aria-label="Marketplace">{% for entry in platforms %}<a href="{{ page }}/listing?for={{ entry.key }}"{% if entry.key == platform.key %} aria-current="true"{% endif %}>{{ entry.label }}</a>{% endfor %}</nav>
+{{ s.for_all_units(record, in_stock) }}
+<div class="posting">
+<section class="panel" aria-labelledby="text-heading">
+<form class="form" method="post" action="{{ page }}/listing">{{ f.opened('text') }}
+<input type="hidden" name="platform" value="{{ platform.key }}">
+<div><h2 id="text-heading">{{ platform.label if platform.key == 'plain' else 'Text for ' ~ platform.label }}</h2>
+<p class="muted">{% if not in_stock %}This item is {{ record.status }}, so its text is read-only.{% elif saved and is_unsaved %}Not saved. Your version from {{ saved.saved_at|moment }} is kept until you save this one.{% elif is_unsaved %}Not saved yet.{% elif saved %}Your own version, saved {{ saved.saved_at|moment }}.{% else %}Written from the records of {{ record.inventory_id }}, and it follows them until you save your own version.{% endif %}</p></div>
+<div class="field"><label for="listing-title">Title</label><textarea id="listing-title" name="title" rows="2" maxlength="300" autocomplete="off" data-name="Title"{% if not in_stock %} readonly{% endif %}>{{ listing_title }}</textarea>{{ f.newer('text', 'title') }}<div class="copy-line">{{ count('listing-title', listing_title, platform.title_limit) }}{{ copy_button('listing-title', 'Copy title') }}</div></div>
+<div class="field"><label for="listing-body">Description</label><textarea id="listing-body" name="description" rows="18" maxlength="10000" data-name="Description"{% if not in_stock %} readonly{% endif %}>{{ body }}</textarea>{{ f.newer('text', 'description', long=true) }}<div class="copy-line">{{ count('listing-body', body, platform.body_limit) }}{{ copy_button('listing-body', 'Copy description') }}</div></div>
+<p class="field-hint" id="copy-status" role="status"></p>
+{% if in_stock %}<div class="form-actions"><button type="submit" name="action" value="save">Save text</button><button class="button secondary" type="submit" name="action" value="rewrite">Start over from the records</button></div>{% endif %}
+<p class="muted">Flipper does not publish to eBay or any other marketplace. Copy the text and post it yourself.{% if in_stock %} Then <a href="{{ page }}/selling#listings">note where it is listed</a>.{% endif %}</p>
+</form>
+</section>
+
+<div class="stack posting-side">
+{% if in_stock and platform.conditions %}<section class="receipt" aria-labelledby="form-heading"><h2 id="form-heading">Also enter on {{ platform.label }}</h2>
+<dl><div><dt>Condition</dt><dd>{% if draft.condition_label %}{{ draft.condition_label }}{% else %}<span class="unknown-value">Not decided</span>{% endif %}</dd></div>
+<div><dt>Price</dt><dd>{% if facts.asking_price_cents is none %}<span class="unknown-value">Not set</span>{% else %}{{ facts.asking_price_cents|cents }}{% endif %}</dd></div>
+<div><dt>Shipping the buyer pays</dt><dd>{% if facts.buyer_shipping_cents is none %}<span class="unknown-value">Not set</span>{% elif facts.buyer_shipping_cents == 0 %}Free{% else %}{{ facts.buyer_shipping_cents|cents }}{% endif %}</dd></div></dl>
+{% if draft.condition_help %}<p>{{ draft.condition_help }}</p>{% endif %}</section>{% endif %}
+{% if in_stock %}<section class="panel" aria-labelledby="checks-heading"><h2 id="checks-heading">Before you post</h2>
+{% if required %}{{ check_list(required) }}{% else %}<p>Nothing is missing.</p>{% endif %}
+{% if earlier_condition %}<p>Your draft from an earlier version says <strong>{{ earlier_condition.label }}</strong>. {% if earlier_condition.condition %}<a href="{{ page }}/details?condition={{ earlier_condition.condition }}#details-condition">Take it over</a>{% else %}<a href="{{ page }}/details#details-condition">Choose whether you have tested it</a>{% endif %}</p>{% endif %}
+{% if advice %}<h3>Worth a look</h3>{{ check_list(advice) }}{% endif %}
+{% if tests %}<details><summary>What to test on it</summary>{{ check_list(tests) }}</details>{% endif %}</section>{% endif %}
+<section class="panel"><details><summary>{{ 'About this text' if platform.key == 'plain' else 'About ' ~ platform.label }}</summary><ul class="checklist">{% for tip in platform.tips %}<li>{{ tip }}</li>{% endfor %}<li>Limits: {{ platform.limit_source }}.</li></ul>
+{% if platform.sources %}<p>Where to check it: {% for source in platform.sources %}<a href="{{ source.address }}" target="_blank" rel="noopener noreferrer nofollow">{{ source.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</details></section>
+</div>
+
+<div class="stack posting-rest">
+{% if in_stock %}<form class="panel form" id="flaws" method="post" action="{{ page }}/listing/flaws#flaws">{{ f.opened('flaws') }}<h2>Flaws to disclose</h2>{{ f.problem('flaws') }}
+<input type="hidden" name="platform" value="{{ platform.key }}">
+{{ f.area('flaws', 'flaws', 'Known flaws', flaws, 'One per line. Enter None if you looked and found none. The text for every marketplace names them.', maxlength=2000, rows=3) }}
+<div class="form-actions"><button class="button secondary" type="submit">Save flaws</button></div>
+</form>{% endif %}
+
+<section class="panel" id="photos" aria-labelledby="photos-heading"><h2 id="photos-heading">Photos to take</h2>
+<ul class="checklist">{% for idea in photo_ideas %}<li>{{ idea }}</li>{% endfor %}</ul>
+{% if photos %}<h3>Stored with this item</h3><div class="photos">{% for photo in photos %}<a href="{{ page }}/attachments/{{ photo.attachment_id }}"><img src="{{ page }}/attachments/{{ photo.attachment_id }}" alt="{{ photo.original_filename }}" width="160" height="120" loading="lazy"></a>{% endfor %}</div>{% endif %}
+<details><summary>Keep photos with this item</summary><p>Run this on the computer that runs Flipper:</p><p><code>python main.py inventory attach {{ record.inventory_id }} PATH</code></p></details>
+</section>
+</div>
+</div>
+{% endblock %}

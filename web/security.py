@@ -40,7 +40,7 @@ from enum import Enum
 from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import Request
-from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from ebay.compliance import ACCOUNT_DELETION_PATH
 from web.passwords import PasswordHash, PasswordHashError, parse_password_hash
@@ -116,6 +116,8 @@ CONTENT_SECURITY_POLICY = (
     "default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+# The listing text is the only page with a script. It copies the text and counts its characters.
+_PAGE_WITH_SCRIPT = re.compile(r"/inventory/[^/]+/listing")
 HSTS_VALUE = "max-age=31536000"
 _HOSTNAME = re.compile(
     r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
@@ -333,8 +335,14 @@ def resolve_web_security(environ: Mapping[str, str] | None = None) -> WebSecurit
                 f"{PUBLIC_ORIGIN_ENV} is only valid with {MODE_ENV}=hosted"
             )
         if (hash_value is None) != (secret is None):
+            missing, command = (
+                (SESSION_SECRET_ENV, "session-secret")
+                if secret is None
+                else (PASSWORD_HASH_ENV, "hash-password")
+            )
             raise WebSecurityConfigurationError(
-                f"{PASSWORD_HASH_ENV} and {SESSION_SECRET_ENV} must be configured together"
+                f"{PASSWORD_HASH_ENV} and {SESSION_SECRET_ENV} must be configured together; "
+                f"create {missing} with `python main.py auth {command}`"
             )
 
     password_hash = None
@@ -499,7 +507,16 @@ def clear_session_cookie(response: Response, config: WebSecurityConfig) -> None:
     )
 
 
-def apply_security_headers(response: Response, config: WebSecurityConfig, access: Access) -> None:
+def content_security_policy(path: str) -> str:
+    """The policy of a page. Only a page on the list may load Flipper's own script files."""
+    if _PAGE_WITH_SCRIPT.fullmatch(path):
+        return f"{CONTENT_SECURITY_POLICY}; script-src 'self'"
+    return CONTENT_SECURITY_POLICY
+
+
+def apply_security_headers(
+    response: Response, config: WebSecurityConfig, access: Access, path: str
+) -> None:
     headers = response.headers
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "same-origin"
@@ -507,7 +524,7 @@ def apply_security_headers(response: Response, config: WebSecurityConfig, access
     headers["Cross-Origin-Opener-Policy"] = "same-origin"
     headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
     if headers.get("content-type", "").startswith("text/html"):
-        headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        headers["Content-Security-Policy"] = content_security_policy(path)
     if config.hosted:
         headers["Strict-Transport-Security"] = HSTS_VALUE
     if access is not Access.STATIC:
@@ -518,6 +535,32 @@ def _reject(status_code: int, message: str) -> PlainTextResponse:
     return PlainTextResponse(message, status_code=status_code)
 
 
+# Shown to somebody who is not signed in, so it needs neither the database nor a template. The
+# reload sends the same form again, and with it everything that was typed.
+_SIGNED_OUT_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>You are signed out · Flipper</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/operational.css">
+</head>
+<body class="login-body">
+  <main class="login-shell">
+    <section class="panel login-panel" aria-labelledby="signed-out-title">
+      <h1 id="signed-out-title">You are signed out</h1>
+      <p>No changes were made. Your session had ended before you sent this form.</p>
+      <p>To keep what you typed, <a href="/login" target="_blank">sign in in a new tab</a>, then
+      come back here and reload this page. Your browser asks whether to send the form again.</p>
+    </section>
+  </main>
+</body>
+</html>
+"""
+
+
 # Login throttling
 
 
@@ -526,9 +569,10 @@ class LoginThrottle:
 
     Keys are the server-resolved client address, which is the proxy's address unless the ASGI
     server is configured to trust that proxy's forwarding headers; Flipper never parses
-    ``X-Forwarded-For`` itself. Throttled attempts are refused before password verification and do
-    not extend the delay, the delay is capped, and idle entries are forgotten, so no request can
-    lock the owner out permanently.
+    ``X-Forwarded-For`` itself. An attempt counts before its password is checked, so guesses that
+    are sent together cannot all be checked before the first one is known to be wrong. Throttled
+    attempts are refused before password verification and do not extend the delay, the delay is
+    capped, and idle entries are forgotten, so no request can lock the owner out permanently.
     """
 
     FREE_FAILURES = 5
@@ -558,25 +602,23 @@ class LoginThrottle:
                 break
             del self._entries[key]
 
-    def retry_after(self, key: str) -> float:
-        """Seconds before ``key`` may attempt again; 0 when allowed."""
-        with self._lock:
-            now = self._clock()
-            self._purge(now)
-            entry = self._entries.get(key)
-            if entry is None:
-                return 0.0
-            failures, last = entry
-            return max(0.0, last + self._delay(failures) - now)
+    def begin(self, key: str) -> float:
+        """Count an attempt as failed and return 0, or return the seconds ``key`` has to wait.
 
-    def record_failure(self, key: str) -> None:
+        ``record_success`` forgets the attempt again once its password turned out to be right.
+        """
         with self._lock:
             now = self._clock()
-            failures = self._entries.pop(key, (0, now))[0] + 1
-            self._entries[key] = (failures, now)
             self._purge(now)
+            failures, last = self._entries.get(key, (0, now))
+            wait = last + self._delay(failures) - now
+            if wait > 0:
+                return wait
+            self._entries.pop(key, None)
+            self._entries[key] = (failures + 1, now)
             while len(self._entries) > self.MAX_ENTRIES:
                 self._entries.popitem(last=False)
+            return 0.0
 
     def record_success(self, key: str) -> None:
         with self._lock:
@@ -606,28 +648,29 @@ async def security_middleware(request: Request, call_next):
 
     host = request_host(request)
     method = request.method.upper()
-    access = classify(method, request.url.path)
+    path = request.url.path
+    access = classify(method, path)
     if not config.allows_host(host):
         response = _reject(400, "Invalid host header.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
     if not config.auth_required and not _is_loopback_peer(request):
         response = _reject(403, "This Flipper instance only accepts requests from this computer.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
     if config.lan and not _is_private_peer(request):
         response = _reject(403, "This Flipper instance only accepts private-network requests.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     if access is Access.PUBLIC:
         response = await call_next(request)
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     if method not in SAFE_METHODS and not same_origin_request(request, config):
         response = _reject(403, "Cross-origin request rejected. No changes were made.")
-        apply_security_headers(response, config, access)
+        apply_security_headers(response, config, access, path)
         return response
 
     session = None
@@ -640,8 +683,8 @@ async def security_middleware(request: Request, call_next):
             if method in SAFE_METHODS:
                 response = login_redirect(request)
             else:
-                response = _reject(401, "Sign in required. No changes were made.")
-            apply_security_headers(response, config, access)
+                response = HTMLResponse(_SIGNED_OUT_PAGE, status_code=401)
+            apply_security_headers(response, config, access, path)
             return response
 
     response = await call_next(request)
@@ -649,9 +692,9 @@ async def security_middleware(request: Request, call_next):
         session is not None
         and codec is not None
         and access is Access.PRIVATE
-        and request.url.path != LOGOUT_PATH
+        and path != LOGOUT_PATH
         and codec.needs_refresh(session)
     ):
         set_session_cookie(response, config, codec, codec.touch(session))
-    apply_security_headers(response, config, access)
+    apply_security_headers(response, config, access, path)
     return response

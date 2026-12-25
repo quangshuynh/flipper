@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from enum import Enum
 
+from hardware.catalog import CATEGORIES
+
 
 class DealCategory(Enum):
     """Representable categories; membership does not imply pricing support."""
@@ -46,10 +48,13 @@ _CATEGORY_LOOKUP = {
     for key in {_key(category.slug), _key(category.label), _key(category.name)}
 }
 _CATEGORY_LOOKUP.update({"computers": DealCategory.ELECTRONICS, "pc": DealCategory.ELECTRONICS})
+# An item has a finer category, and each of those belongs to one of these.
+_CATEGORY_LOOKUP.update({_key(spec.key): DealCategory.ELECTRONICS for spec in CATEGORIES})
+_CATEGORY_LOOKUP["general"] = DealCategory.EVERYTHING_ELSE
 
 
 def normalize_category(value: str | DealCategory) -> DealCategory:
-    """Normalize a stable slug, display label, enum name, or documented PC alias."""
+    """Normalize a slug, a display label, an enum name, a PC alias, or the category of an item."""
     if isinstance(value, DealCategory):
         return value
     if not isinstance(value, str) or not value.strip():

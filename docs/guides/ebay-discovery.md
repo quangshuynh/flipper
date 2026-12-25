@@ -1,22 +1,53 @@
 # eBay deal discovery
 
-The web [Deals workspace](http://127.0.0.1:8000/deals) is Flipper's first live discovery adapter.
-It uses eBay's official Browse API and performs no scraping or marketplace writes. Search begins only
-when a user submits keywords; there is no polling or background ingestion.
+**Search eBay** on the Deals page finds things that are for sale on eBay right now. It uses eBay's
+official Browse API, needs [keys of your own](#authentication-and-configuration), and only reads.
+Flipper asks eBay when you submit a search or open a result, and never in the background.
 
-## Taxonomy mapping
+You can do without it: add what you find on any marketplace as a [possible
+purchase](possible-purchases.md).
 
-eBay category trees are marketplace-specific. Flipper keeps its 18 stable categories and maps an
-eBay leaf through official ancestry rather than copying eBay's taxonomy into the product model.
+## What a search shows
 
-Commerce Taxonomy supplies the default tree ID, version, and hierarchy. Flipper builds one ancestry
-index for a result set, caches at most eight environment/marketplace entries for 24 hours, and reuses
-an unchanged version. See eBay's official
-[Categories for Buy APIs](https://developer.ebay.com/api-docs/buy/buy-categories.html).
+Enter keywords and, if you like, a category, a range of prices, or a condition. Flipper shows active
+listings with a fixed price, 24 at a time, and **Show more results** leads on. Each one comes with
+its asking price, the shipping to you, its condition, and where it is. What eBay does not say stays
+**Unknown**.
 
-If Taxonomy is unavailable or malformed, Browse discovery still works. A known direct US top-level
-ID is a weak fallback; otherwise Flipper uses **Everything Else** with unknown mapping confidence and
-explicit fallback provenance. It never presents an unknown leaf mapping as authoritative.
+An asking price is only what a seller hopes for. Flipper never takes it as the price that you expect
+to sell for, nor as the price that you paid.
+
+eBay's search returns only listings that are still for sale, so it cannot tell you what similar
+things sold for. Choose **Sold prices** for links to pages where you can look that up yourself.
+
+## Look closer at one listing
+
+Open a result to see what you would earn if you paid what the seller asks. Under **Your
+assumptions**, enter the price that you expect to sell it for, the fees, the shipping on both ways,
+and your other costs. Everything that you leave out stays unknown, and the page names what it still
+needs instead of counting it as zero. [Deal intelligence](../concepts/deal-intelligence.md) explains
+the calculation.
+
+Add the prices of similar things under **Add a price you found**. With at least one sold price and
+all of your assumptions, the page shows a Deal Score as well.
+
+These notes are for a quick look, and they are gone when Flipper restarts. There are two ways to
+keep something:
+
+| Button | What it keeps |
+| --- | --- |
+| **Add to possible purchases** | A [possible purchase](possible-purchases.md) with the facts of the listing, where Flipper keeps the prices you find and says what to pay at most. You enter the asking price yourself, because eBay's terms limit what may be kept and used from its API. |
+| **Save snapshot** | A frozen copy of everything on the page, for [comparing it later](research-history.md) with what really happened. |
+
+## When you bought it
+
+**I bought it** adds the item to your inventory. It asks for what you really paid, the day, and
+where you bought it, and it never takes the asking price or an estimate instead. The history of the
+new item names the eBay listing it came from. The marketplace fields of the item stay empty, because
+they are for the listing with which **you** sell it.
+
+This changes only your own records. Flipper never buys, watches, offers, writes messages, or edits
+anything on eBay.
 
 ## Authentication and configuration
 
@@ -34,43 +65,12 @@ Production Browse access is subject to eBay's Buy API eligibility and approval r
 Sandbox uses `api.sandbox.ebay.com`; Production uses `api.ebay.com`. Credentials and tokens must
 never be committed or exposed in logs.
 
-## Search and normalization
+## How eBay's categories are sorted
 
-Search supports bounded keyword queries, one broad Flipper category, price range, condition, and
-pagination. Flipper requests fixed-price active listings and maps supported eBay top-level category
-IDs centrally into the 18 stable Flipper categories. Unrecognized IDs become `everything-else`.
-That mapping is organizational evidence, not category-specific pricing expertise.
+Flipper has 18 categories of its own, and it finds the one for a listing by following eBay's
+official category tree upward. eBay's Taxonomy API supplies that tree, and Flipper keeps it for a
+day. See eBay's own page about [categories for its Buy
+APIs](https://developer.ebay.com/api-docs/buy/buy-categories.html).
 
-Available source facts can include the item ID, safe eBay URL, title, asking price and currency,
-shipping quote, condition, source location, and listing timestamp. Missing shipping remains unknown.
-An asking price never becomes an expected resale value or actual acquisition cost.
-
-## Expected economics and assumptions
-
-On a deal detail page, the user may temporarily supply estimated tax, travel, resale, fees,
-outbound shipping, other costs, and a time-to-sale range. Every omitted component remains unknown;
-Flipper does not silently replace it with zero. The shared generalized core calculates landed cost,
-net proceeds, profit, ROI, capital tied up, and endpoint-based profit velocity only when inputs permit.
-
-These are expected deal economics. They are distinct from:
-
-- the eBay asking price, which is a source fact;
-- actual acquisition cost and date, which the user supplies after a purchase;
-- inventory valuation snapshots;
-- realized sale proceeds and recorded accounting components.
-
-Assumptions and search results are ephemeral and are not written to SQLite.
-
-## Evidence limitation
-
-Browse returns active purchasable listings. It does not provide a reliable generalized sold/completed
-search dataset for this workflow. Flipper therefore does not fabricate sold comparable counts,
-sell-through, median sold price, or time-to-sale. Active listings are not sold evidence. The detail
-view states this limitation and treats time-to-sale as unknown unless the user supplies an estimate.
-
-## Recording a purchase
-
-`I bought this` is the durable boundary. Its POST form requires actual acquisition cost, actual
-acquisition date, and actual source. The existing inventory service allocates the Q-number and retains
-the eBay item identity. Asking price and analysis estimates are never substituted. This action changes
-only the local inventory database; Flipper never buys, watches, offers, messages, or edits on eBay.
+The search also works while that tree cannot be read. Flipper then recognizes the main categories of
+eBay in the United States, and sorts everything else under **Everything Else**.

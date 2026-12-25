@@ -1,4 +1,8 @@
-"""Explicit conversion of an analyzed listing into durable acquired inventory."""
+"""Explicit conversion of an analyzed listing into durable acquired inventory.
+
+The history of the new item says which listing it was bought from. The item's own link to a
+marketplace stays empty, because that is for the listing the owner will make.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +10,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from inventory.intake import parse_purchase
 from inventory.store import InventoryRecord, InventoryStore
 from deals.models import DealOpportunity
+from marketplace.channels import channel_label
 from models import DealEvaluation, Listing
 from parser.ai_enricher import enrich_specs_with_ai
 from parser.extractor import extract_specs
@@ -80,14 +86,22 @@ def acquire_from_analysis(
     deal = analysis.deal
     listing = deal.listing
     roi = Decimal(str(deal.estimated_roi)) if deal.estimated_roi is not None else None
+    bought = parse_purchase(
+        source=acquisition_source or listing.source,
+        acquired_on=acquired_at,
+        cost=acquisition_cost,
+        notes=notes,
+        now=store.now(),
+    )
     return store.acquire_with_valuation(
         title=listing.title,
-        source=acquisition_source or listing.source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
-        notes=notes,
-        marketplace=listing.source,
-        marketplace_item_id=listing.listing_id,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
+        notes=bought.notes,
+        summary=(
+            f"Added to inventory from the analyzed {listing.source} listing {listing.listing_id}"
+        ),
         analyzed_at=analysis.analyzed_at,
         currency=analysis.currency,
         estimated_market_value=Decimal(str(deal.estimated_market_value)),
@@ -113,12 +127,21 @@ def acquire_opportunity(
     """Cross the explicit boundary from an ephemeral opportunity into inventory."""
     if not acquisition_source.strip():
         raise ValueError("actual acquisition source is required")
+    bought = parse_purchase(
+        source=acquisition_source,
+        acquired_on=acquired_at,
+        cost=acquisition_cost,
+        notes=notes,
+        now=store.now(),
+    )
     return store.add(
         title=opportunity.title,
-        source=acquisition_source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
-        notes=notes,
-        marketplace=opportunity.source.value,
-        marketplace_item_id=opportunity.source_listing_id,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
+        notes=bought.notes,
+        summary=(
+            f"Added to inventory from the {channel_label(opportunity.source.value)} listing "
+            f"{opportunity.source_listing_id}"
+        ),
     )

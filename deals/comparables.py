@@ -55,6 +55,12 @@ def _bounded(value: str | None, name: str, limit: int, *, required: bool = False
 
 @dataclass(frozen=True)
 class Comparable:
+    """One price that the owner found.
+
+    ``counted`` is what an estimate makes of it, with shipping and the owner's adjustments. It is
+    ``None`` where no estimate was made, and in what older versions saved.
+    """
+
     evidence_type: ComparableType
     source: str
     price: Money
@@ -69,6 +75,7 @@ class Comparable:
     category: DealCategory | None = None
     provenance: EvidenceProvenance = USER_RESEARCH_PROVENANCE
     verification_status: VerificationStatus = VerificationStatus.USER_REPORTED
+    counted: Money | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.evidence_type, ComparableType):
@@ -143,11 +150,13 @@ class ComparableEvidenceSet:
     def limitations(self) -> tuple[str, ...]:
         limits: list[str] = []
         if not self.sold:
-            limits.append("No sold evidence")
-            if self.active:
-                limits.append("Active-only evidence")
+            limits.append(
+                "It found only what sellers ask, and no sold price."
+                if self.active
+                else "It found no sold price."
+            )
         if len({row.price.currency for row in self.records}) > 1:
-            limits.append("Multiple currencies; summaries remain separate")
+            limits.append("The prices are in several currencies. Each currency counts for itself.")
         return tuple(limits)
 
     def _summary(self, evidence_type, currency, selected) -> EvidenceSummary:

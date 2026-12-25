@@ -1,10 +1,12 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
+from deals.comparables import Comparable, ComparableType
 from deals.manual import USER_SOURCE_PROVENANCE, create_manual_opportunity
-from deals.models import AmountStatus, ProvenanceKind, SourceIdentity
-from deals.research import EphemeralResearchStore, MAX_MANUAL_OPPORTUNITIES_PER_SESSION
+from deals.models import AmountStatus, Money, ProvenanceKind, SourceIdentity
+from deals.research import MAX_RESEARCH_SESSIONS, EphemeralResearchStore
 
 
 def _fields(**changes):
@@ -62,16 +64,13 @@ def test_blank_shipping_is_unknown_and_url_creation_does_not_fetch(monkeypatch):
     assert stored.inbound_shipping.status is AmountStatus.UNKNOWN
 
 
-def test_manual_workspace_is_isolated_bounded_and_evicts_oldest():
+def test_working_research_belongs_to_one_browser_and_the_oldest_is_forgotten():
+    price = Comparable(ComparableType.SOLD, "Research", Money.of("75"), date(2026, 9, 17))
     store = EphemeralResearchStore()
-    first = None
-    for index in range(MAX_MANUAL_OPPORTUNITIES_PER_SESSION + 1):
-        identity = store.add_opportunity(
-            "a" * 32, create_manual_opportunity(_fields(title=f"Item {index}"))
-        )
-        first = first or identity
+    for index in range(MAX_RESEARCH_SESSIONS + 1):
+        store.add(f"{index:032x}", "ebay:1", price)
 
-    assert len(store.list_opportunities("a" * 32)) == MAX_MANUAL_OPPORTUNITIES_PER_SESSION
-    with pytest.raises(LookupError):
-        store.get_opportunity("a" * 32, first)
-    assert store.list_opportunities("b" * 32) == ()
+    assert store.list(f"{0:032x}", "ebay:1") == ()
+    assert [row.comparable for row in store.list(f"{1:032x}", "ebay:1")] == [price]
+    assert store.list(f"{1:032x}", "ebay:2") == ()
+    assert store.list(None, "ebay:1") == ()

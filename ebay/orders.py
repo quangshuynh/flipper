@@ -59,6 +59,11 @@ class EbayOrder:
     pricing: OrderPricingSummary
     source_line_count: int | None = None
 
+    @property
+    def canceled(self) -> bool:
+        """Whether the cancellation is done. While it is only asked for, the order stands."""
+        return self.cancellation_status == "CANCELED"
+
 
 def _money(value: Any) -> Money | None:
     if not isinstance(value, dict) or "value" not in value or "currency" not in value:

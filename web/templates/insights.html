@@ -1,47 +1,99 @@
 {% extends "base.html" %}
-{% macro revenues(values) -%}
-  {% if values %}{% for currency, amount in values|dictsort %}{{ amount|money(currency) }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}Unavailable{% endif %}
-{%- endmacro %}
-{% macro insight_table(title, groups) -%}
-<section class="panel table-wrap" tabindex="0" aria-label="{{ title }} table">
-  <h2>{{ title }}</h2>
-  {% if groups %}
-  <table>
-    <thead><tr><th scope="col">{{ title|replace('By ', '') }}</th><th scope="col">Completed</th><th scope="col">Revenue</th><th scope="col">Realized profit</th><th scope="col">Median profit</th><th scope="col">Median ROI</th><th scope="col">Median holding time</th></tr></thead>
-    <tbody>{% for group in groups %}<tr>
-      <th scope="row">{{ group.name }}{% if group.completed_count < 3 %}<small>Small sample</small>{% endif %}</th>
-      <td>{{ group.completed_count }}</td>
-      <td>{{ revenues(group.revenue_by_currency) }}</td>
-      <td>{{ group.total_realized_profit_usd|money if group.total_realized_profit_usd is not none else 'Unavailable' }}<small>{{ group.realized_profit_complete_count }} complete; {{ group.incomplete_accounting_count }} incomplete{% if group.unavailable_profit_count %}; {{ group.unavailable_profit_count }} currency-incompatible{% endif %}</small></td>
-      <td>{{ group.median_realized_profit_usd|money if group.median_realized_profit_usd is not none else 'Unavailable' }}<small>{{ group.realized_profit_complete_count }} item{{ '' if group.realized_profit_complete_count == 1 else 's' }}</small></td>
-      <td>{{ group.median_realized_roi|percent }}<small>{{ group.realized_roi_count }} item{{ '' if group.realized_roi_count == 1 else 's' }}</small></td>
-      <td>{{ group.median_holding_days if group.median_holding_days is not none else 'Unavailable' }}{% if group.median_holding_days is not none %} days{% endif %}<small>{{ group.holding_days_count }} item{{ '' if group.holding_days_count == 1 else 's' }}</small></td>
-    </tr>{% endfor %}</tbody>
-  </table>
-  {% else %}<p class="empty">No completed sales in this period.</p>{% endif %}
-</section>
-{%- endmacro %}
-{% block actions %}<div class="page-actions"><a class="button secondary" href="/inventory?status=sold">Sold inventory</a><a class="button secondary" href="/deals/history">Research history</a></div>{% endblock %}
+{% import "partials/values.html" as v %}
+{% import "partials/results.html" as r %}
+
+{% macro sales_of(count) %}{{ count }} {{ 'sale' if count == 1 else 'sales' }}{% endmacro %}
+
+{# An average or a median is rounded to a cent. A sum is exact and passes through unchanged. #}
+{% macro earned(amount, missing='') %}{% if amount is none %}{% if missing %}<span class="muted nowrap">{{ missing }}</span>{% endif %}{% elif amount == 0 %}Broke even{% else %}<span class="nowrap">{{ v.result(amount, '') }}</span>{% endif %}{% endmacro %}
+
+{# In a row of months every note follows its amount after a space, and a phone puts it below. #}
+{% macro month_line(row) %}{% set result = row.result %}<tr>
+<th scope="row">{{ row.name }}{% if row.is_now %} <span class="muted">so far</span>{% endif %}</th>
+{% if row.is_empty %}<td class="muted" colspan="3">Nothing sold</td>
+{% else %}<td{% if row.paid %} data-label="Buyers paid"{% endif %}>{% for amount in row.paid %}<span class="nowrap">{{ amount }}</span>{% if not loop.last %} and {% endif %}{% endfor %}{% if result.sold_count %} <small>from {{ sales_of(result.sold_count) }}{% if result.returned_count %}, {{ result.returned_count }} came back{% endif %}</small>{% elif result.returned_count %}<small>{{ sales_of(result.returned_count) }} came back</small>{% endif %}</td>
+<td>{{ earned(result.result_usd, 'Nothing final') }}{% if result.written_off_usd %} <small>{{ 'with' if result.written_off_usd < 0 else 'after' }} {{ wrote_off(result) }}</small>{% endif %}{% if result.written_off_unknown %} <small>{{ result.written_off_unknown }} written off at an unknown cost</small>{% endif %}{% if result.unavailable_count %} <small>{{ sales_of(result.unavailable_count) }} without a result</small>{% endif %}</td>
+<td data-label="Provisional">{% if result.has_provisional %}<span class="money-provisional nowrap">{{ result.provisional_usd|limited(result.provisional_bound) }}</span> <small>from {{ what_waits(result) }}</small>{% endif %}</td>{% endif %}</tr>{% endmacro %}
+
+{% macro month_lines(rows, label, years=(), total=none) %}<div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }}"><table class="months"><thead><tr><th scope="col">Month</th><th scope="col">Buyers paid</th><th scope="col">Realized</th><th scope="col">Provisional</th></tr></thead><tbody>{% for row in rows %}{{ month_line(row) }}{% endfor %}</tbody>{% if total %}<tfoot>{% for year in years %}{{ month_line(year) }}{% endfor %}{{ month_line(total) }}</tfoot>{% endif %}</table></div>{% endmacro %}
+
+{% macro groups_table(title, name, groups) %}<section class="panel report" aria-labelledby="{{ name }}-title"><h3 id="{{ name }}-title">{{ title }}</h3>{% if caller %}<p class="muted">{{ caller() }}</p>{% endif %}
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="{{ name }}-title"><table class="table-rows"><thead><tr><th scope="col">{{ name|capitalize }}</th><th scope="col">Sold</th><th scope="col">Buyers paid</th><th scope="col">Realized</th><th scope="col">Median profit</th><th scope="col">Median return</th><th scope="col">Median time to sell</th></tr></thead><tbody>{% for group in groups %}{% set final = group.realized_profit_complete_count %}<tr>
+<th scope="row">{{ group.name }}{% if group.completed_count < 3 %}<small>Small sample</small>{% endif %}</th>
+<td data-label="Sold">{{ group.completed_count }}{% if group.returned_count %}<small class="nowrap">{{ group.returned_count }} came back</small>{% endif %}</td>
+<td data-label="Buyers paid">{% for amount in in_currencies(group.revenue_by_currency) %}<span class="nowrap">{{ amount }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+<td data-label="Realized">{{ earned(group.total_realized_profit_usd, 'Nothing final') }}{% if final < group.completed_count and group.total_realized_profit_usd is not none %}<small class="nowrap">{{ sales_of(group.completed_count - final) }} not final</small>{% endif %}</td>
+<td data-label="Median profit">{{ earned(to_cents(group.median_realized_profit_usd)) }}</td>
+<td data-label="Median return">{% if group.median_realized_roi is not none %}{{ group.median_realized_roi|percent }}{% if group.realized_roi_count < final %}<small>from {{ sales_of(group.realized_roi_count) }}</small>{% endif %}{% endif %}</td>
+<td data-label="Median time to sell">{% if group.median_holding_days is not none %}{{ days(group.median_holding_days) }}{% if group.holding_days_count < group.completed_count %}<small>from {{ sales_of(group.holding_days_count) }}</small>{% endif %}{% elif group.completed_count %}{{ v.unknown() }}{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div></section>{% endmacro %}
+
 {% block content %}
-<p class="callout"><strong>Historical realized data.</strong> Insights describe completed records; they are not forecasts or purchase recommendations.</p>
-<form class="filters" method="get" action="/insights">
-  <label for="range">Completed in<select id="range" name="range"><option value="all"{% if selected_range == 'all' %} selected{% endif %}>All time</option><option value="30"{% if selected_range == '30' %} selected{% endif %}>Last 30 days</option><option value="90"{% if selected_range == '90' %} selected{% endif %}>Last 90 days</option><option value="365"{% if selected_range == '365' %} selected{% endif %}>Last 365 days</option></select></label>
-  <button type="submit">Apply</button>
-</form>
-{% set overall = insights.overall %}
-{% if overall.completed_count == 0 %}<section class="panel empty"><h2>No historical outcomes in this period</h2><p>Insights need authoritative completed sales. Change the time range or review inventory and sale accounting.</p><div class="page-actions"><a class="button secondary" href="/insights?range=all">View all time</a><a class="button" href="/inventory">Review inventory</a></div></section>{% endif %}
-<section class="metrics">
-  <article class="metric-primary"><span>Completed sales</span><strong>{{ overall.completed_count }}</strong><small>{% if insights.start %}{{ insights.start }} through {{ insights.end }}{% else %}All recorded sale dates{% endif %}</small></article>
-  <article><span>Gross revenue</span><strong>{{ revenues(overall.revenue_by_currency) }}</strong><small>Authoritative recorded sales</small></article>
-  <article><span>Realized profit</span><strong>{{ overall.total_realized_profit_usd|money if overall.total_realized_profit_usd is not none else 'Unavailable' }}</strong><small>{{ overall.realized_profit_complete_count }} fully reconciled USD item{{ '' if overall.realized_profit_complete_count == 1 else 's' }}</small></article>
-  <article><span>Incomplete accounting</span><strong>{{ overall.incomplete_accounting_count }}</strong><small>Excluded from profit and ROI{% if overall.unavailable_profit_count %}; {{ overall.unavailable_profit_count }} more currency-incompatible{% endif %}</small></article>
+{% if not any_items %}
+<section class="panel empty"><h2>Nothing to look back on yet</h2><p>This page shows what your stock is worth and what each month earned. It fills up as you add items and record sales.</p><div class="form-actions centered"><a class="button accent" href="/inventory/new">Add an item</a></div></section>
+{% else %}
+<p class="lead">A result is <strong>realized</strong> once every cost is known, and <strong>provisional</strong> until then. <strong>Unrealized</strong> profit compares an estimated value with what an item cost, before selling costs. The three are never added up. Other currencies are never converted, and what is unknown is left out instead of counted as zero. Nothing here is a forecast.</p>
+
+<section class="panel report" id="stock" aria-labelledby="stock-title">
+<h2 id="stock-title">{% if stock.item_count %}{{ stock.item_count }} {{ 'item' if stock.item_count == 1 else 'items' }}{% else %}Nothing{% endif %} in stock today</h2>
+{% if stock.item_count %}<div class="figures">{{ r.cells(stock_figures, linked=false) }}</div>{% endif %}
+<dl class="inline-stats">
+{% if stock.average_days_held is not none %}<div><dt>Held on average</dt><dd>{{ days(stock.average_days_held) }}</dd>{% if stock.without_date %}<small>{{ stock.without_date }} without a purchase date</small>{% endif %}</div>{% endif %}
+{% for status, name in (('listed', 'Listed'), ('acquired', 'Not listed yet'), ('sold', 'Sold'), ('archived', 'Archived')) %}{% set count = shelf.status_counts.get(status, 0) %}<div><dt>{{ name }}</dt><dd>{% if count %}<a href="/inventory?status={{ status }}">{{ count }}</a>{% else %}0{% endif %}</dd>{% if status == 'listed' and shelf.average_listed_age_days is not none %}<small>online for {{ days(shelf.average_listed_age_days) }} on average</small>{% elif status == 'acquired' and stock.average_days_unlisted is not none %}<small>here for {{ days(stock.average_days_unlisted) }} on average</small>{% endif %}</div>{% endfor %}
+</dl>
+<p class="muted">The share of your stock that sells in a month is not shown, because the records do not say what was in stock when an earlier month began.</p>
 </section>
-<section class="panel">
-  <h2>Typical completed outcome</h2>
-  <dl class="inline-stats"><div><dt>Median realized profit</dt><dd>{{ overall.median_realized_profit_usd|money if overall.median_realized_profit_usd is not none else 'Unavailable' }}</dd><small>{{ overall.realized_profit_complete_count }} item{{ '' if overall.realized_profit_complete_count == 1 else 's' }}</small></div><div><dt>Median realized ROI</dt><dd>{{ overall.median_realized_roi|percent }}</dd><small>{{ overall.realized_roi_count }} item{{ '' if overall.realized_roi_count == 1 else 's' }}</small></div><div><dt>Median holding time</dt><dd>{{ overall.median_holding_days if overall.median_holding_days is not none else 'Unavailable' }}{% if overall.median_holding_days is not none %} days{% endif %}</dd><small>{{ overall.holding_days_count }} item{{ '' if overall.holding_days_count == 1 else 's' }}</small></div></dl>
-  <p class="muted">Profit and ROI require fully reconciled USD accounting. ROI divides realized profit by positive recorded cost basis. Holding time runs from acquisition date through the UTC sale date. Missing values are excluded, never treated as zero.</p>
+
+<section class="panel report" id="months" aria-labelledby="months-title">
+<h2 id="months-title">Earned by month</h2>
+{% if months.recent %}
+{% if chart %}<p class="chart-key"><span><i class="is-result"></i>Realized in US dollars{% if months.total.result.written_off_usd > 0 %}, less what was written off{% elif months.total.result.written_off_usd %}, with what was gained on refunds{% endif %}</span>{% if chart.has_provisional %}<span><i class="is-provisional"></i>Provisional, with unknown costs</span>{% endif %}</p>{{ r.drawing(chart) }}{% else %}<p>No month of the last year has a result yet.</p>{% endif %}
+{{ month_lines(months.recent, 'Earned by month', months.years, months.total) }}
+{% if months.earlier %}<details><summary>Earlier months</summary>{{ month_lines(months.earlier, 'Earned in earlier months') }}</details>{% endif %}
+{% if confirmed.values()|sum %}<p class="muted">{% if unfinished %}<a href="/sales?state=unknown_costs">{{ sales_of(unfinished) }}</a> {{ 'has unknown costs, so its' if unfinished == 1 else 'have unknown costs, so their' }} profit is not final. {% endif %}You confirmed {% for state, amount in (('fully_reconciled', 'every selling cost'), ('partially_reconciled', 'some selling costs'), ('incomplete', 'no selling cost')) if confirmed.get(state) %}{% if not loop.first %}{{ ' and ' if loop.last else ', ' }}{% endif %}{{ amount }} of <a href="/sales?state={{ state }}">{{ sales_of(confirmed[state]) }}</a>{% endfor %}.</p>{% endif %}
+{% else %}<p>Nothing is sold yet. When you record a sale, its month appears here.</p>{% endif %}
+{% if without_a_loss %}<p class="muted">What you <a href="/inventory?status=archived">archived without a loss</a> is in none of the figures here: {{ without_a_loss }}.</p>{% endif %}
 </section>
-{{ insight_table('By source', insights.by_source) }}
-{{ insight_table('By category', insights.by_category) }}
-<section class="panel"><h2>Interpretation boundary</h2><p>These are descriptive historical facts, not rankings, recommendations, or forecasts. Categories come only from normalized research explicitly linked to inventory; otherwise they remain Unknown. Actual recorded sourcing travel is already included once in realized profit and cost basis.</p></section>
+
+<section class="panel report" id="estimates" aria-labelledby="estimates-title">
+<h2 id="estimates-title">How good your estimates were</h2>
+{% if not compared %}<p>This compares what you expected something to sell for with what its buyer paid. No sold item had an estimate from before its sale yet that was for the same condition. Note what an item is worth on its Research tab before you sell it, and you will see here how close you were.</p>
+{% elif compared|length == 1 %}{% set row = compared[0] %}{% set found = row.comparison %}<p>One sold item had an estimate from before its sale. You expected <a href="/inventory/{{ row.inventory.inventory_id }}">{{ row.inventory.inventory_id }}</a> to sell for <span class="nowrap">{{ found.estimated_resale|money(found.currency) }}</span>, and the buyer paid <span class="nowrap">{{ found.actual_gross|money(found.currency) }}</span>. {% if found.resale_error %}That is <span class="nowrap">{{ found.absolute_resale_error|money(found.currency) }}</span> {{ 'less' if found.resale_error < 0 else 'more' }}{% if found.resale_percentage_error is not none %}, or {{ found.resale_percentage_error|abs|percent }}{% endif %}.{% else %}You were exactly right.{% endif %}</p>
+{% else %}<p>This compares what you expected something to sell for with what its buyer paid. An estimate from when you bought it counts first. If there was none, or if you sold it in a worse condition than you bought it in, the last value on its Research tab before the sale counts.</p>
+<dl class="inline-stats">{% for fact in estimates %}<div><dt>{{ fact.question }}</dt><dd>{{ fact.amount or v.unknown(fact.missing) }}</dd></div>{% endfor %}</dl>
+{% if compared|selectattr('comparison.resale_percentage_error', 'none')|list %}<p class="muted">An estimate of zero has no percentage, so it is left out of that average.</p>{% endif %}
+<details><summary>Show the {{ compared|length }} sales</summary><div class="table-wrap" tabindex="0" role="region" aria-label="Estimates and sales"><table class="table-rows"><thead><tr><th scope="col">Item</th><th scope="col">You expected</th><th scope="col">The buyer paid</th><th scope="col">Difference</th></tr></thead><tbody>{% for row in compared %}<tr>
+<th scope="row"><a href="/inventory/{{ row.inventory.inventory_id }}">{{ row.inventory.inventory_id }}</a><small>{{ row.inventory.title }}</small></th>
+<td data-label="You expected"><span class="nowrap">{{ row.estimate.amount|money(row.estimate.currency) }}</span><small>{% filter unbroken %}{{ row.estimate.label }}, {{ row.estimate.made_on }}{% endfilter %}</small></td>
+<td data-label="The buyer paid"><span class="nowrap">{{ row.sale.gross_amount|money(row.sale.currency) }}</span><small>{{ row.sale.sold_on }}</small></td>
+<td data-label="Difference">{{ v.off_by(row.comparison) }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+{% set foreign = valuations.rows|selectattr('sale')|rejectattr('comparison')|list %}{% if foreign %}<p class="muted">{{ 'One sale was' if foreign|length == 1 else foreign|length ~ ' sales were' }} paid in another currency than expected, so {{ 'it is' if foreign|length == 1 else 'they are' }} not compared.</p>{% endif %}
+</section>
+
+{% if any_sales %}{% set sold = insights.overall %}
+<section class="part" id="sales" aria-labelledby="sales-title">
+<div class="part-head"><h2 id="sales-title">Completed sales</h2>
+<form method="get" action="/insights#sales"><label for="range">Sold in</label><select id="range" name="range">{% for key, label in ranges %}<option value="{{ key }}"{% if selected_range == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="button secondary" type="submit">Apply</button></form></div>
+{% if insights.start %}<p>{{ insights.start }} through {{ insights.end }}</p>{% endif %}
+{% if not (sold.completed_count or sold.returned_count) %}<section class="panel empty"><h3>No sale in this period</h3><p><a href="/insights?range=all#sales">Show all time</a></p></section>
+{% else %}
+<section class="panel report" aria-labelledby="typical-title"><h3 id="typical-title">A typical sale</h3><div class="figures in-pairs">{{ r.cells(typical, linked=false) }}</div></section>
+
+<section class="panel report" aria-labelledby="money-title"><h3 id="money-title">Where the money went</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="money-title"><table class="table-rows"><thead><tr><th scope="col">Result</th><th scope="col">Sales</th><th scope="col">Buyers paid</th><th scope="col">Items cost</th><th scope="col">Selling costs</th><th scope="col">Profit</th><th scope="col">Margin</th></tr></thead><tbody>{% for line in insights.by_currency %}<tr>
+<th scope="row">{{ 'No result' if line.state == 'unavailable' else line.state|capitalize }}</th>
+<td data-label="Sales">{{ line.sale_count }}</td>
+<td class="nowrap" data-label="Buyers paid">{{ line.gross|money(line.currency) }}</td>
+<td data-label="Items cost">{{ v.partly(line.item_costs_usd, line.item_costs_known) }}</td>
+<td data-label="Selling costs">{{ v.partly(line.selling_costs, line.selling_costs_known, line.currency) }}{% if line.credits %}<small>{{ line.credits|money(line.currency) }} credited back</small>{% endif %}</td>
+<td data-label="Profit">{% if line.profit is none %}{{ v.unknown() }}<small>{{ 'other currency than the cost' if line.currency != 'USD' else line.not_entered|join(' or ') ~ ' not entered' }}</small>{% elif line.state == 'provisional' %}<span class="money-provisional nowrap">{{ line.profit|limited(line.bound) }}</span>{% else %}{{ earned(line.profit) }}{% endif %}</td>
+<td data-label="Margin">{% if line.margin is not none %}<span class="nowrap">{{ line.margin|limited_share(line.bound) }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">What an item cost includes the tax, shipping, repairs, and trips recorded for it.{% if sold.returned_count %} A sale that came back is counted here with what its buyer paid, and the refund is one of its selling costs.{% endif %}</p></section>
+
+{{ groups_table('By source', 'source', insights.by_source) }}
+{% call groups_table('By category', 'category', insights.by_category) %}The category is the one you chose for an item, or else the one of the <a href="/deals/history">research</a> linked to it.{% endcall %}
+
+{% endif %}
+</section>{% endif %}
+{% endif %}
 {% endblock %}

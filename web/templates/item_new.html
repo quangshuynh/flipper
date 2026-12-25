@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "partials/forms.html" as f with context %}
+{% block actions %}<div class="page-actions">{% if prospect %}<a class="button secondary" href="/deals/opportunities/{{ prospect.prospect_id }}">Back to {{ prospect.prospect_id }}</a>{% else %}<a class="button secondary" href="/inventory">Back to inventory</a>{% endif %}</div>{% endblock %}
+{% block content %}
+{% if message %}<p class="notice" role="status" id="added">{{ message }}{% if values.get('after') %} <a href="/inventory/{{ values.after }}">Open {{ values.after }}</a>{% if kept %}. {{ kept }}{% endif %}{% endif %}</p>{% endif %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+{% if prospect %}<p class="callout">You are adding {{ prospect.prospect_id }} from your possible purchases.{% if taken_over %} The new item takes over {{ taken_over }}.{% endif %} The seller's asking price is not filled in, because only what you paid counts.</p>{% endif %}
+{% if planned %}<p class="callout">You planned {{ planned }}. This is not copied. Once the item is added, enter what you really spent under Costs.</p>{% endif %}
+{% if values.get('like') %}<p class="callout">Another one of {{ values.like }}. Brand, model, and specifications are copied. Enter what this unit cost and what condition it is in.</p>{% endif %}
+<form class="panel form" method="post" action="/inventory/new">
+{{ f.token() }}{% if prospect %}<input type="hidden" name="prospect" value="{{ prospect.prospect_id }}">{% endif %}{% if values.get('like') %}<input type="hidden" name="like" value="{{ values.like }}">{% endif %}{% if values.get('after') %}<input type="hidden" name="after" value="{{ values.after }}">{% endif %}
+<fieldset><legend>What it is</legend>
+{{ f.field('new', 'title', 'Title', values.get('title', ''), 'Only a title is required. Bought several? Add each one, so that each can be sold on its own.', maxlength=300, required=true, placeholder='Ryzen 7 7700X', start_after='added' if message else '') }}
+<div class="field-row">{{ f.choice('new', 'category', 'Category', kinds, values.get('category', ''), 'Not recorded') }}{{ f.choice('new', 'condition', 'Condition', conditions.items(), values.get('condition', ''), 'Not recorded') }}</div>
+</fieldset>
+<fieldset><legend>Where it came from</legend>
+<div class="field-row">{{ f.field('new', 'source', 'Bought from', values.get('source', ''), maxlength=200, placeholder='Facebook Marketplace', optional=true) }}{{ f.field('new', 'acquired_on', 'Bought on', values.get('acquired_on', ''), 'Leave it blank if you no longer know the day.', kind='date', optional=true) }}</div>
+</fieldset>
+<fieldset><legend>What you paid</legend>
+<div class="field-row">{{ f.money('new', 'price', 'Price', values.get('price', '')) }}{{ f.money('new', 'tax', 'Tax', values.get('tax', '')) }}{{ f.money('new', 'shipping', 'Shipping to you', values.get('shipping', '')) }}</div>
+{{ f.check('new', 'all_in', 'The price is everything I paid', values.get('all_in') == 'yes', hint='Tax and shipping are included, or there were none.') }}
+<p class="field-hint">Leave blank what you do not know. Flipper then says that it is unknown and never counts it as zero.</p>
+</fieldset>
+{{ f.area('new', 'notes', 'Notes', values.get('notes', ''), 'For yourself. Notes never appear in a listing.', maxlength=5000, rows=3, optional=true) }}
+<div class="form-actions">{% if prospect %}<button type="submit">Add item</button>
+{% elif values.get('after') %}<button type="submit" name="next" value="yes">Add and enter the next one</button><button class="button secondary" type="submit">Add item</button>
+{% else %}<button type="submit">Add item</button><button class="button secondary" type="submit" name="next" value="yes">Add and enter the next one</button>{% endif %}</div>
+</form>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "item/frame.html" %}
+{% import "partials/values.html" as v %}
+{% import "partials/forms.html" as f with context %}
+{% import "partials/selling.html" as s %}
+{% set page = '/inventory/' ~ record.inventory_id %}
+{% set needs = plan.missing + (() if plan.cost_cents is not none else ('what you paid',)) %}
+{% set find_value %}{% if why_no_value %}<p><a href="{{ page }}/research">Find its value</a></p>{% endif %}{% endset %}
+{% block item %}
+<div class="with-receipt">
+<section class="receipt" aria-labelledby="receipt-title">
+{% if ladder.main %}<h2 id="receipt-title">At {{ ladder.main.outcome.price_cents|cents }}</h2>
+<p>{{ ladder.main.label|unbroken }}{% if ladder.main.note %}, {{ ladder.main.note }}{% endif %}. An estimate, not a result.{% if ladder.main.fees %} {{ ladder.main.fees }}.{% endif %}</p>
+{{ s.estimate_lines(ladder.main.outcome, plan.cost_cents, plan.unknown_costs) }}
+{{ s.estimate_notes(ladder.main.outcome, plan, page, in_stock, ladder.main.fees, ladder.main.listing, is_pricing=true) }}
+{% elif in_stock %}<h2 id="receipt-title">What you would keep</h2><p>Enter an asking price to see fees, shipping, and profit line by line.</p>{% for text in ladder.unreachable %}<p>{{ text }}</p>{% endfor %}{{ find_value }}
+{% else %}<h2 id="receipt-title">No price was planned</h2><p>No asking price was entered before it left your stock.</p>{% endif %}
+</section>
+
+<div class="stack">
+{{ s.for_all_units(record, in_stock) }}
+{% if ladder.rungs %}<section class="panel" aria-labelledby="ladder-title"><h2 id="ladder-title">What each price would leave you</h2>
+{% if needs and in_stock %}<p class="caution">Flipper cannot work out the profit yet. It still needs {{ needs|listed }}, which you can enter below{% if plan.cost_cents is none %} and under <a href="{{ page }}/costs">Costs</a>{% endif %}.</p>{% endif %}
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="ladder-title"><table class="table-rows ladder"><thead><tr><th scope="col">If it sells for</th><th scope="col">Price</th><th scope="col">You receive</th><th scope="col">Profit</th><th scope="col">Return</th></tr></thead><tbody>
+{% for rung in ladder.rungs %}{% set profit = rung.outcome.profit_cents %}<tr{% if rung.is_main %} class="is-main"{% endif %}><th scope="row">{{ rung.label|unbroken }}{% if rung.note %}<small>{{ rung.note }}</small>{% endif %}{% if rung.fees %}<small>{{ rung.fees }}</small>{% endif %}{% if rung.listing and rung.listing.buyer_shipping_cents is none %}<small>Shipping not noted for <a href="{{ page }}/listings/{{ rung.listing.listing_id }}#edit">{{ rung.listing.listing_id }}</a></small>{% endif %}</th>
+<td data-label="Price">{% if rung.is_target and plan.unknown_costs %}at least {% endif %}{{ rung.outcome.price_cents|cents|unbroken }}</td><td data-label="You receive">{{ v.cents(rung.outcome.estimate.net_cents)|unbroken }}</td>
+<td data-label="Profit">{% if plan.unknown_costs and profit %}at {{ 'most' if profit > 0 else 'least' }} {% endif %}{{ v.result_cents(profit, '') }}</td><td data-label="Return">{% if rung.outcome.roi is none %}{{ v.unknown() }}{% else %}{{ rung.outcome.roi|limited_share(rung.outcome.roi_bound) }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% for text in ladder.unreachable %}<p class="muted">{{ text }}</p>{% endfor %}{{ find_value }}
+{% if in_stock %}<form class="inline-form" method="get" action="{{ page }}/pricing">{{ f.money('try', 'try', 'Try another price', tried) }}<button class="button secondary" type="submit">Show result</button></form>{% endif %}
+</section>{% endif %}
+
+{% if in_stock %}
+<form class="panel form" id="plan" method="post" action="{{ page }}/pricing#plan" aria-labelledby="plan-title">{{ f.opened('plan') }}
+<h2 id="plan-title">Prices and assumptions</h2>{{ f.problem('plan') }}
+<div class="field-row">{{ f.money('plan', 'asking_price', 'Asking price', fields.get('asking_price', '')) }}{{ f.money('plan', 'minimum_offer', 'Lowest offer you accept', fields.get('minimum_offer', ''), hint='Only you see this.') }}</div>
+<fieldset><legend>Fees</legend>
+{{ f.choice('plan', 'fee_profile', 'Where you sell it', fee_choices, fields.get('fee_profile', ''), 'Use the fees below') }}
+{% if plan.profile %}<p class="field-hint">{{ plan.fee_summary }}. <a href="/settings/fees/{{ plan.profile.internal_id }}">Change these fees</a></p>{% endif %}
+{% set own_fees %}<div class="field-row">{{ f.field('plan', 'fee_rate_percent', 'Your own fee rate (%)', fields.get('fee_rate_percent', ''), kind='decimal', hint='Only used when no fees are chosen above.') }}{{ f.money('plan', 'fixed_fee', 'Your own fixed fee', fields.get('fixed_fee', '')) }}</div>{% endset %}
+{% if fields.get('fee_profile') %}<details{{ f.unfold('plan', ('fee_rate_percent', 'fixed_fee'), fields.get('fee_rate_percent') or fields.get('fixed_fee')) }}><summary>Use a rate of your own instead</summary><div class="form">{{ own_fees }}</div></details>{% else %}{{ own_fees }}{% endif %}
+</fieldset>
+<fieldset><legend>Shipping and other costs</legend>
+<div class="field-row">{{ f.money('plan', 'buyer_shipping', 'Shipping the buyer pays', fields.get('buyer_shipping', ''), hint='0 for free shipping or pickup.') }}{{ f.money('plan', 'shipping_cost', 'Shipping you pay', fields.get('shipping_cost', ''), hint='Label, box, and packing.') }}{{ f.money('plan', 'other_costs', 'Other selling costs', fields.get('other_costs', '')) }}</div>
+</fieldset>
+<fieldset><legend>What you want to earn</legend>
+<div class="field-row">{{ f.money('plan', 'target_profit', 'Profit', fields.get('target_profit', ''), optional=true) }}{{ f.field('plan', 'target_roi', 'Return on its cost (%)', fields.get('target_roi', ''), kind='decimal', optional=true) }}</div>
+</fieldset>
+<p class="muted">Leave a field blank when you do not know the amount yet, and enter 0 when there is none.</p>
+<div class="form-actions"><button type="submit">Save pricing</button><a class="button secondary" href="/settings/fees">Manage fees</a></div>
+</form>
+{% if plan.profile and plan.profile.facts.note %}<section class="panel" aria-labelledby="fees-title"><h2 id="fees-title">About these fees</h2><p class="preserve">{{ plan.profile.facts.note|unbroken }}</p><p class="muted">{% if plan.profile.facts.checked_on %}Checked {{ plan.profile.facts.checked_on }}. {% endif %}{% if plan.profile.facts.source_url %}<a href="{{ plan.profile.facts.source_url }}" target="_blank" rel="noopener noreferrer nofollow">Open the source</a>{% endif %}</p></section>{% endif %}
+{% elif record.status == 'sold' and has_sale %}<section class="panel"><h2>It is sold</h2><p>What it really brought in is recorded with the sale.</p><p><a class="button secondary" href="{{ page }}/selling">Open the sale</a></p></section>
+{% elif record.status == 'sold' %}<section class="panel"><h2>It is marked as sold</h2><p>No sale is recorded, so nobody can say what it really brought in.</p><p><a class="button secondary" href="{{ page }}/selling#record-sale">Record the sale</a></p></section>
+{% else %}<section class="panel"><p class="muted">This item is out of stock, so its prices stay as they were.</p></section>{% endif %}
+</div>
+</div>
+{% endblock %}

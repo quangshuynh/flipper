@@ -1,0 +1,34 @@
+{# How the result of a sale adds up. The page of the sale and the Selling tab of its item both show
+   it. A cost that is not known yet says so instead of showing a zero. #}
+{% import "partials/values.html" as v %}
+
+{# What kind of result a sale has, in one word. The list and the page of a sale both use it. #}
+{% macro kind_of_result(row) %}{% set word = 'voided' if row.sale.voided else 'returned' if row.sale.returned else 'no result' if row.economics is none else row.profit_state %}<span class="badge {{ {'realized': 'fully_reconciled', 'no result': 'unknown'}.get(word, word) }}">{{ word }}</span>{% endmacro %}
+
+{% macro lines(entries, currency) %}{% for line in entries %}<div><dt>{{ line.label }}{% if line.amount is not none and line.confirmed is false %} <small>so far</small>{% endif %}</dt><dd>{% if line.amount is none %}{{ v.unknown() }}{% else %}{{ line.amount|money(currency) }}{% endif %}</dd></div>{% endfor %}{% endmacro %}
+
+{% macro receipt(row, sums) %}
+{% set currency = row.sale.currency %}
+<dl>
+{{ lines(sums.paid, currency) }}
+{{ lines(sums.selling, currency) }}
+<div class="receipt-sum"><dt>{{ 'Left after known selling costs' if sums.is_open else 'Left after selling costs' }}</dt><dd>{{ sums.received|money(currency) }}</dd></div>
+{% if not row.sale.voided %}{{ lines(sums.item, 'USD') }}
+{{ result(row) }}{% endif %}
+</dl>
+{% if row.sale.voided %}<p>A voided sale has no result.</p>
+{% elif currency != 'USD' %}<p>No currency conversion: this sale was paid in {{ currency }} and the item in USD, so there is no profit to show.</p>
+{% elif row.awaits_refund %}<p>It came back, so the result depends on the refund. <a href="/sales/{{ row.sale.sale_id }}?edit_accounting=true#accounting">Enter the refund</a></p>
+{% elif not row.economics %}<p>The profit needs what you paid for the item. <a href="/inventory/{{ row.sale.inventory_id }}/costs">Enter what you paid</a></p>
+{% elif row.sale.returned %}<p>The item came back, so what it cost you is not counted here. It counts when you sell it again.</p>
+{% elif row.profit_state == 'realized' %}<p>Every cost is confirmed, so this result is final.</p>{% endif %}
+{% endmacro %}
+
+{% macro result(row) %}
+{% set profit = row.economics.recorded_profit if row.economics else none %}
+{% set word = 'loss' if profit is not none and profit < 0 else 'profit' %}
+{% set final = row.profit_state == 'realized' %}
+<div class="receipt-total"><dt>{% if profit is none %}Profit{% else %}{{ 'Realized' if final else 'Provisional' }} {{ word }}{% endif %}</dt><dd{% if profit is not none %} class="money-{{ word if final else 'provisional' }}"{% endif %}>{% if profit is none %}{{ v.unknown('Unavailable') }}{% else %}{{ profit|limited_amount(row.bound) }}{% endif %}</dd></div>
+{% if row.margin is not none %}<div><dt>{{ 'Realized' if final else 'Provisional' }} margin</dt><dd>{{ row.margin|limited_share(row.bound) }}</dd></div>{% endif %}
+{% if row.roi is not none %}<div><dt>{{ 'Return' if final else 'Provisional return' }} on its cost</dt><dd>{{ row.roi|limited_share(row.roi_bound) }}</dd></div>{% endif %}
+{% endmacro %}

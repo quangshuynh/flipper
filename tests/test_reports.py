@@ -1,9 +1,20 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 import main
+from inventory.costs import CostLedger, PurchaseCosts
 from inventory.store import InventoryStore
-from reports.service import build_summary_report, inventory_report, sales_report
+from reports.service import (
+    ProfitState,
+    build_summary_report,
+    inventory_report,
+    load_sales_report,
+    sales_report,
+    sales_totals,
+)
+from sales.bounds import Bound
 
 
 def _add_item(
@@ -29,8 +40,10 @@ def _add_item(
     return item
 
 
-def _sell(store, number, *, gross="50.00", currency="USD", sold_at="2026-09-01T12:00:00Z"):
-    item = _add_item(store, number, status="listed")
+def _sell(
+    store, number, *, gross="50.00", currency="USD", sold_at="2026-09-01T12:00:00Z", cost="10.00"
+):
+    item = _add_item(store, number, status="listed", cost=cost)
     sale, _ = store.import_sale(
         inventory_id=item.inventory_id,
         marketplace="eBay",
@@ -53,7 +66,7 @@ def test_empty_reports_are_exact_and_safe(tmp_path):
     assert report.inventory.active_capital_usd == Decimal(0)
     assert report.inventory.average_active_acquisition_cost_usd is None
     assert report.sales.rows == ()
-    assert report.sales.gross_by_currency == {}
+    assert sales_totals(report.sales.rows) == ()
     assert report.sales.average_days_held is None
 
 
@@ -78,6 +91,7 @@ def test_inventory_snapshot_counts_statuses_and_excludes_sold_and_archived_capit
     sold = next(row for row in report.rows if row.record.status == "sold")
     assert sold.linked_sale_id == "S000001"
     assert sold.days_held == 31
+    assert sold.listed_age_days is None
     archived = next(row for row in report.rows if row.record.status == "archived")
     assert archived.days_held is None
 
@@ -105,14 +119,13 @@ def test_sales_aggregate_exact_economics_reconciliation_margin_and_days(tmp_path
         store.list_reconciliation_confirmations(),
     )
 
-    assert report.gross_by_currency == {"USD": Decimal("150")}
-    assert report.acquisition_cost_usd == Decimal("20")
-    assert report.reducing_by_currency == {"USD": Decimal("14.55")}
-    assert report.increasing_by_currency == {"USD": Decimal("1.25")}
-    assert report.recorded_profit_by_currency == {"USD": Decimal("116.70")}
-    assert report.fully_reconciled_profit_by_currency == {"USD": Decimal("76.70")}
-    assert report.incomplete_recorded_profit_by_currency == {"USD": Decimal("40")}
-    assert report.aggregate_margin_by_currency == {"USD": Decimal("0.778")}
+    realized, provisional = sales_totals(report.rows)
+    assert (realized.state, realized.gross) == (ProfitState.REALIZED, Decimal("100"))
+    assert (realized.item_costs_usd, realized.selling_costs) == (Decimal("10"), Decimal("14.55"))
+    assert (realized.credits, realized.profit) == (Decimal("1.25"), Decimal("76.70"))
+    assert realized.margin == Decimal("0.767")
+    assert (provisional.state, provisional.gross) == (ProfitState.PROVISIONAL, Decimal("50"))
+    assert (provisional.item_costs_usd, provisional.profit) == (Decimal("10"), Decimal("40"))
     assert report.reconciliation_counts == {
         "incomplete": 0,
         "partially_reconciled": 1,
@@ -120,6 +133,46 @@ def test_sales_aggregate_exact_economics_reconciliation_margin_and_days(tmp_path
     }
     assert report.average_days_held == Decimal("32")
     assert report.median_days_held == Decimal("32.0")
+
+
+def test_what_was_sold_on_the_day_it_was_bought_was_held_for_no_days(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    _sell(store, 1, sold_at="2026-08-01T12:00:00Z")
+    report = load_sales_report(store)
+    assert (report.rows[0].days_held, report.average_days_held) == (0, 0)
+
+
+def test_the_smallest_amounts_have_a_return_and_a_margin_too(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    _sell(store, 1, cost="0.50", gross="0.75")
+    _sell(store, 2, cost="0", gross="0.75")
+    small, free = load_sales_report(store).rows
+    assert (small.economics.recorded_profit, small.roi) == (Decimal("0.25"), Decimal("0.5"))
+    assert small.margin == small.economics.recorded_profit / Decimal("0.75")
+    # What cost nothing has no return on its cost, but it does have a margin.
+    assert (free.roi, free.margin) == (None, 1)
+    [totals] = sales_totals([small])
+    assert totals.margin == small.margin
+
+
+@pytest.mark.parametrize(
+    ("price", "shipping_cost", "bound"),
+    [
+        # Paying more for the item can only lower a return while the sale itself brought money in.
+        ("20", "5", Bound.HIGHEST),
+        ("20", "25", Bound.OPEN),
+    ],
+)
+def test_an_unknown_part_of_the_cost_limits_the_return_only_after_a_sale_that_paid(
+    tmp_path, price, shipping_cost, bound
+):
+    store = InventoryStore(tmp_path / "inventory.db")
+    sale = _sell(store, 1, gross=price)
+    CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(3000, True, None, 0))
+    store.add_sale_cost(sale.sale_id, category="shipping_cost", amount=Decimal(shipping_cost))
+    [row] = load_sales_report(store).rows
+    assert row.roi == (Decimal(price) - Decimal(shipping_cost) - 30) / 30
+    assert row.roi_bound is bound
 
 
 def test_unknown_acquisition_makes_accounting_and_holding_time_unavailable(tmp_path):
@@ -148,8 +201,8 @@ def test_unknown_acquisition_makes_accounting_and_holding_time_unavailable(tmp_p
     assert report.rows[0].acquisition_cost_usd is None
     assert report.rows[0].economics is None
     assert report.rows[0].days_held is None
-    assert report.acquisition_cost_usd is None
-    assert report.recorded_profit_by_currency == {}
+    [totals] = sales_totals(report.rows)
+    assert (totals.item_costs_usd, totals.profit) == (None, None)
 
 
 def test_zero_gross_and_mixed_currency_do_not_invent_profit_or_margin(tmp_path):
@@ -164,12 +217,15 @@ def test_zero_gross_and_mixed_currency_do_not_invent_profit_or_margin(tmp_path):
         store.list_reconciliation_confirmations(),
     )
 
-    assert report.gross_by_currency == {"USD": Decimal(0), "EUR": Decimal("80")}
-    assert report.recorded_profit_by_currency == {"USD": Decimal("-10")}
-    assert report.aggregate_margin_by_currency == {"USD": None}
+    usd, eur = sales_totals(report.rows)
+    assert (usd.currency, usd.gross, usd.profit) == ("USD", Decimal(0), Decimal("-10"))
+    assert (eur.currency, eur.gross, eur.profit) == ("EUR", Decimal("80"), None)
+    assert (usd.margin, eur.margin) == (None, None)
     eur = next(row for row in report.rows if row.sale.currency == "EUR")
     assert eur.economics is None
     assert eur.margin is None
+    # The item was bought for US dollars, and nothing is ever converted.
+    assert (eur.roi, eur.roi_bound, eur.realized_profit) == (None, Bound.OPEN, None)
 
 
 def test_date_ranges_are_inclusive_and_inventory_snapshot_is_not_sale_filtered(tmp_path):
@@ -198,6 +254,20 @@ def test_date_ranges_are_inclusive_and_inventory_snapshot_is_not_sale_filtered(t
     assert [row.record.inventory_id for row in acquired.rows] == ["Q0001"]
 
 
+def test_one_day_is_enough_to_choose_what_was_bought_since_or_until_then(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    for number, day in enumerate(("2026-08-30", "2026-08-31", "2026-09-01"), 1):
+        _add_item(store, number, acquired_at=day)
+
+    def bought(**days):
+        report = inventory_report(store.list(), [], today=date(2026, 10, 2), **days)
+        return [row.record.inventory_id for row in report.rows]
+
+    assert bought(end=date(2026, 8, 31)) == ["Q0001", "Q0002"]
+    assert bought(start=date(2026, 8, 31)) == ["Q0002", "Q0003"]
+    assert bought() == ["Q0001", "Q0002", "Q0003"]
+
+
 def test_missing_or_invalid_lifecycle_timestamps_do_not_fabricate_ages(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     item = _add_item(store, 1, acquired_at="2026-09-10", status="listed")
@@ -217,12 +287,16 @@ def test_cli_reports_output_economics_attention_and_no_customer_pii(tmp_path, ca
     base = ["reports", "--database", str(database)]
     assert main.main([*base, "summary", "--from", "2026-09-01", "--to", "2026-09-01"]) == 0
     summary = capsys.readouterr().out
-    assert "Recorded realized profit (USD): USD 51.56" in summary
-    assert "Fully reconciled realized profit (USD): USD 0.00" in summary
-    assert "1 incomplete" in summary
+    assert "Provisional: 1 sale, some cost is still unknown" in summary
+    assert "Profit: at most USD 51.56, a margin of at most 71.6%" in summary
+    assert "Realized" not in summary
     assert main.main([*base, "sales"]) == 0
     sales_output = capsys.readouterr().out
-    assert "needs attention: fees, shipping, refunds, adjustments" in sales_output
+    assert "provisional profit: at most USD 51.56" in sales_output
+    # A fee was noted, but nobody said that it is the only one.
+    assert (
+        "still unknown: marketplace fees, shipping you paid, refunds, other costs and credits"
+    ) in " ".join(sales_output.split())
     assert "buyer" not in sales_output.lower()
     assert "address" not in sales_output.lower()
     assert main.main([*base, "inventory"]) == 0
@@ -251,4 +325,4 @@ def test_cli_money_output_preserves_subcent_precision(tmp_path, capsys):
     store = InventoryStore(database)
     _sell(store, 1, gross="12.345")
     assert main.main(["reports", "--database", str(database), "sales"]) == 0
-    assert "gross: USD 12.345" in capsys.readouterr().out
+    assert "revenue: USD 12.345" in capsys.readouterr().out

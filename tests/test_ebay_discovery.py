@@ -214,3 +214,13 @@ def test_failures_are_sanitized_and_tokens_never_leak():
     with pytest.raises(EbayDiscoveryError, match="malformed") as error:
         client.search("camera")
     assert "private-token" not in str(error.value)
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_blank_settings_count_as_not_set(monkeypatch, blank):
+    monkeypatch.setenv("EBAY_DISCOVERY_CLIENT_ID", "client")
+    monkeypatch.setenv("EBAY_DISCOVERY_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("EBAY_DISCOVERY_ENV", blank)
+    monkeypatch.setenv("EBAY_DISCOVERY_MARKETPLACE", blank)
+    config = DiscoveryConfig.from_environment()
+    assert (config.environment, config.marketplace_id) == ("production", "EBAY_US")

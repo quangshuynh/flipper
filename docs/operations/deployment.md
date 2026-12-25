@@ -1,8 +1,8 @@
 # Hosted deployment
 
 This is the runbook for the one private, hosted Flipper instance that you reach from a phone over
-HTTPS. It covers the container, the Render service, the persistent disk, secrets, verification,
-the one-time real-data cutover, eBay reconnection, backups, and rollback.
+HTTPS. It covers the container, the Render service, the persistent disk, secrets, verification, the
+one-time real-data cutover, eBay reconnection, backups, and rollback.
 
 ```text
 iPhone / browser
@@ -10,10 +10,10 @@ iPhone / browser
   → Flipper single-user sign-in (web/security.py)
   → FastAPI/Jinja app, one Uvicorn process, one container instance
   → /var/data (Render persistent disk)
-       flipper/flipper_inventory.db     the one authoritative SQLite database
-       flipper/attachments/             attachment files
-       flipper/credentials/ebay-seller.json   file-backed eBay seller token
-       backups/                         Flipper backups (same disk: not disaster recovery)
+      flipper/flipper_inventory.db          the one authoritative database
+      flipper/attachments/                  attachment files
+      flipper/credentials/ebay-seller.json  eBay seller token
+      backups/                              backups, on the same disk
 ```
 
 There is exactly one writable authoritative database. There is no Postgres, no replication, and no
@@ -31,12 +31,12 @@ synchronization with a local copy.
 | Existing eBay compliance service (`flipper-zyui.onrender.com`) | Standalone `ebay.compliance:app`, registered with eBay as the account-deletion endpoint | Unchanged. Not part of the Blueprint. |
 | `flipper-app` (this runbook) | The full private Flipper web app from the `Dockerfile` | New |
 
-The two coexist. The compliance service keeps answering eBay's challenge and signed notifications
-at the URL eBay already knows, so moving it would require changing the eBay developer account and
+The two coexist. The compliance service keeps answering eBay's challenge and signed notifications at
+the URL eBay already knows, so moving it would require changing the eBay developer account and
 re-verifying the endpoint for no benefit. The new service also contains the public
-`/api/ebay/account-deletion` route. Without `EBAY_ACCOUNT_DELETION_*` settings it answers
-`503`, which is harmless because eBay does not call it. Consolidating onto `flipper-app` later
-requires an explicit, approved eBay developer-console change and is not planned.
+`/api/ebay/account-deletion` route. Without `EBAY_ACCOUNT_DELETION_*` settings it answers `503`,
+which is harmless because eBay does not call it. Consolidating onto `flipper-app` later requires an
+explicit, approved eBay developer-console change and is not planned.
 
 ## Why Render
 
@@ -70,9 +70,9 @@ the service, and grow the disk only when needed (disks can grow but not shrink).
 
 `Dockerfile` builds a `python:3.13-slim-bookworm` image (the version CI tests) with the pinned
 `requirements.txt`. The build context is an allow-list (`.dockerignore`): application packages,
-`main.py`, `requirements.txt`, the two deploy scripts, and the sample `data/listings.json`.
-`.env`, databases, attachments, credentials, backups, `context.md`, `.claude/`, tests, docs, and
-`.git` can never enter the image. CI checks the built image for them.
+`main.py`, `requirements.txt`, the two deploy scripts, and the sample `data/listings.json`. `.env`,
+databases, attachments, credentials, backups, `context.md`, `.claude/`, tests, docs, and `.git` can
+never enter the image. CI checks the built image for them.
 
 Image defaults fail closed:
 
@@ -87,11 +87,11 @@ Image defaults fail closed:
 
 1. Refuses to start (exit 65) unless `FLIPPER_DATA_DIR`, or its parent, is a mounted volume other
    than `/`. The database can never silently land on ephemeral storage.
-2. As root, creates the data directory and gives the whole disk to the unprivileged `flipper`
-   user (uid 10001), because Render mounts disks owned by root.
+2. As root, creates the data directory and gives the whole disk to the unprivileged `flipper` user
+   (uid 10001), because Render mounts disks owned by root.
 3. Sets `umask 077`, so the database, attachments, credential file, and backups are owner-only.
-4. Drops to `flipper` with `setpriv` and `exec`s the start command, which becomes PID 1 and
-   receives Render's `SIGTERM` directly.
+4. Drops to `flipper` with `setpriv` and `exec`s the start command, which becomes PID 1 and receives
+   Render's `SIGTERM` directly.
 
 **Start command:**
 
@@ -102,14 +102,14 @@ uvicorn web.app:app --host 0.0.0.0 --port "$PORT" \
 
 - **One process, one worker.** SQLite has one writer, login throttling is per-process, and a
   single-user app needs no throughput scaling.
-- Startup (FastAPI lifespan) validates security settings and storage, then runs migrations once.
-  Any failure exits the process, so Render marks the deploy failed and keeps nothing half-started.
+- Startup (FastAPI lifespan) validates security settings and storage, then runs migrations once. Any
+  failure exits the process, so Render marks the deploy failed and keeps nothing half-started.
   Requests never initialize the schema.
-- **Forwarded headers are not trusted.** Render documents no fixed proxy address range, so there
-  is no safe `--forwarded-allow-ips` value. Flipper's security never needs them: the CSRF origin
-  comes from `FLIPPER_PUBLIC_ORIGIN`, cookies are `Secure` by mode, and redirects are relative.
-  The only effect is that login throttling sees the proxy's address, which makes it global; see
-  [Web security](web-security.md#login-throttling).
+- **Forwarded headers are not trusted.** Render documents no fixed proxy address range, so there is
+  no safe `--forwarded-allow-ips` value. Flipper's security never needs them: the CSRF origin comes
+  from `FLIPPER_PUBLIC_ORIGIN`, cookies are `Secure` by mode, and redirects are relative. The only
+  effect is that login throttling sees the proxy's address, which makes it global; see [Web
+  security](web-security.md#login-throttling).
 - Render sends `SIGTERM` and waits up to its default 30-second shutdown delay. Uvicorn finishes
   in-flight requests for up to 20 seconds and exits. Every write is one SQLite transaction, so an
   interrupted request leaves no partial write.
@@ -124,8 +124,8 @@ flipper backup create --output-dir /var/data/backups
 
 ## Render service
 
-`render.yaml` is a Blueprint for `flipper-app` only: Docker runtime, `starter` plan, one instance,
-a 1 GB disk named `flipper-data` mounted at `/var/data`, health check `GET /login`, and automatic
+`render.yaml` is a Blueprint for `flipper-app` only: Docker runtime, `starter` plan, one instance, a
+1 GB disk named `flipper-data` mounted at `/var/data`, health check `GET /login`, and automatic
 deploys of `main` only after CI passes (`autoDeployTrigger: checksPass`). Pull requests never
 deploy.
 
@@ -166,25 +166,25 @@ health checks use the `onrender.com` host (or the verified custom domain), so th
 trusted-host check.
 
 The `onrender.com` name is known only once the service exists. If it is not free, Render appends a
-suffix. So create the service first, then set `FLIPPER_PUBLIC_ORIGIN` to the URL Render shows.
-With a custom domain, set the origin to that domain and add the `onrender.com` host to
+suffix. So create the service first, then set `FLIPPER_PUBLIC_ORIGIN` to the URL Render shows. With
+a custom domain, set the origin to that domain and add the `onrender.com` host to
 `FLIPPER_ALLOWED_HOSTS` only if you still want to use it.
 
 ### Health check
 
 `GET /login` is already public, reads no data, and reveals nothing beyond a sign-in form. The app
-starts listening only after security validation and migrations succeed, so a passing check means
-the process is up and its storage is ready. No additional route was added, so the deny-by-default
-route classification is unchanged.
+starts listening only after security validation and migrations succeed, so a passing check means the
+process is up and its storage is ready. No additional route was added, so the deny-by-default route
+classification is unchanged.
 
 ## First deployment (synthetic data)
 
 1. Merge the deployment PR so `main` contains the `Dockerfile` and `render.yaml`.
 2. In Render: **New → Blueprint**, select this repository, and review that only `flipper-app` will
-   be created. Enter the secrets. For `FLIPPER_PUBLIC_ORIGIN`, if you do not know the final URL
-   yet, enter `https://flipper-app.onrender.com` and correct it after creation (step 4).
-3. Wait for the deploy. Starting hosted mode with an empty disk creates a new, empty schema-v15
-   database at `/var/data/flipper/flipper_inventory.db`.
+   be created. Enter the secrets. For `FLIPPER_PUBLIC_ORIGIN`, if you do not know the final URL yet,
+   enter `https://flipper-app.onrender.com` and correct it after creation (step 4).
+3. Wait for the deploy. Starting hosted mode with an empty disk creates a new, empty database at
+   `/var/data/flipper/flipper_inventory.db`.
 4. If the actual URL differs, update `FLIPPER_PUBLIC_ORIGIN` (Render redeploys).
 5. From your computer, run the read-only security smoke:
 
@@ -193,28 +193,28 @@ route classification is unchanged.
     ```
 
     It prompts for the owner password without echo. It checks security headers, HSTS, CSP,
-    anti-framing, `no-store`, redirects to sign-in, generic wrong-password handling, the
-    `__Host-` Secure/HttpOnly/SameSite cookie, CSRF origin checks, the public eBay route, hidden
-    framework docs, and sign-out. It changes no data. One deliberate wrong password counts toward
-    throttling.
+    anti-framing, `no-store`, redirects to sign-in, generic wrong-password handling, the `__Host-`
+    Secure/HttpOnly/SameSite cookie, CSRF origin checks, the public eBay route, hidden framework
+    docs, and sign-out. It changes no data. One deliberate wrong password counts toward throttling.
 
 6. Also confirm `http://<service>.onrender.com` redirects to `https://`, and that an unknown host
    does not reach Flipper.
 7. Create synthetic records to prove persistence. In the Render Shell (or SSH):
 
     ```bash
-    flipper inventory add --title "SYNTHETIC persistence probe" --source "synthetic" \
-      --acquired-at 2026-01-01 --cost 1.00
+    flipper inventory add --title "SYNTHETIC persistence probe" \
+      --source synthetic --acquired-at 2026-01-01 --cost 1.00
     flipper backup fingerprint
     ```
 
 8. **Manual Deploy → Restart service**, then **Manual Deploy → Deploy latest commit**. After each,
-   `flipper backup fingerprint` must print the same fingerprint, and the item must appear in the
-   web UI.
+   `flipper backup fingerprint` must print the same fingerprint, and the item must appear in the web
+   UI.
 9. Rehearse backup and restore on the disk (never onto the active directory):
 
     ```bash
-    flipper backup create --output-dir /var/data/backups --name flipper-backup-rehearsal
+    flipper backup create --output-dir /var/data/backups \
+      --name flipper-backup-rehearsal
     flipper backup verify /var/data/backups/flipper-backup-rehearsal
     flipper backup restore /var/data/backups/flipper-backup-rehearsal \
       --destination /var/data/restore-rehearsal
@@ -263,14 +263,14 @@ a PR, a chat, or a public file host:
 scp -s -r <backup directory> <service-ssh-address>:/var/data/incoming/
 ```
 
-The SSH address is on the service's **Connect → SSH** menu; add your SSH public key in Render
-first. If SSH is unavailable, Render documents `magic-wormhole` as an alternative. It is
-end-to-end encrypted, but it must be installed in the shell session first.
+The SSH address is on the service's **Connect → SSH** menu; add your SSH public key in Render first.
+If SSH is unavailable, Render documents `magic-wormhole` as an alternative. It is end-to-end
+encrypted, but it must be installed in the shell session first.
 
 ### Restore beside the running synthetic instance, then switch
 
-The app is running on the synthetic `/var/data/flipper`. Restore never touches it; it creates a
-new directory:
+The app is running on the synthetic `/var/data/flipper`. Restore never touches it; it creates a new
+directory:
 
 ```bash
 flipper backup verify /var/data/incoming/flipper-backup-YYYYMMDD-HHMMSS
@@ -281,15 +281,17 @@ flipper backup verify-restore /var/data/incoming/flipper-backup-YYYYMMDD-HHMMSS 
 flipper backup fingerprint /var/data/flipper-live/flipper_inventory.db
 ```
 
-The fingerprint must equal the source fingerprint recorded on your computer, and
-`verify-restore` must report equivalence (integrity, foreign keys, schema v15, migration history,
-row counts, Q/S/C counters, fingerprint, attachment hashes). If anything differs, **stop**. Do not
-edit records to make them match.
+The fingerprint must equal the source fingerprint recorded on your computer, and `verify-restore`
+must report equivalence (integrity, foreign keys, schema version, migration history, row counts,
+Q/S/C counters, fingerprint, attachment hashes). If anything differs, **stop**. Do not edit records
+to make them match.
 
 Then set `FLIPPER_DATA_DIR=/var/data/flipper-live` in Render's environment. Render stops the old
 instance before it starts the new one, so the database is never replaced underneath a running
-server. The entrypoint gives the new directory to the app user, and startup finds schema v15
-already current, so no data changes.
+server. The entrypoint gives the new directory to the app user, and startup finds the schema already
+current, so no data changes. That holds when your computer ran the same version of Flipper; a newer
+version on the server upgrades the database at its first start, and keeps a copy from before the
+upgrade beside it.
 
 After the restart, run the same `verify-restore` and `fingerprint` commands again. The fingerprint
 must be unchanged.
@@ -302,8 +304,8 @@ unknown and zero still display differently, that provisional versus realized eco
 as before, and that attachments, saved snapshots, frozen Deal Scores, and eBay item and order
 identifiers are intact.
 
-A controlled test mutation is optional. Only edit a note on a record that is itself a harmless
-test record, restart, and confirm it persisted. Never touch money, sales, acquisition cost,
+A controlled test mutation is optional. Only edit a note on a record that is itself a harmless test
+record, restart, and confirm it persisted. Never touch money, sales, acquisition cost,
 reconciliation, or deletions for this. If no such record exists, skip it.
 
 ### Authority transition
@@ -312,12 +314,12 @@ Once equivalence, read-only verification, and persistence pass, the hosted datab
 authoritative writable Flipper.
 
 !!! warning "Do not continue using the old local database for writes after cutover."
-    The local database becomes a retained, frozen recovery copy. Do not delete it, and do not
-    write to it. Local development and tests use synthetic databases, for example
+    The local database becomes a retained, frozen recovery copy. Do not delete it, and do not write
+    to it. Local development and tests use synthetic databases, for example
     `FLIPPER_INVENTORY_DB=/tmp/flipper-dev.db`.
 
-After the transition, delete the synthetic data directory and the uploaded copy on the disk:
-`rm -r /var/data/flipper /var/data/incoming`.
+After the transition, delete the synthetic data directory and the uploaded copy on the disk: `rm -r
+/var/data/flipper /var/data/incoming`.
 
 ### Create the first hosted backup
 
@@ -346,9 +348,9 @@ after the deployment is stable.
     redirects to. The redirect goes to the RuName's configured accept page, not to Flipper, so the
     hosted origin needs no eBay developer-console change. Scopes are unchanged.
 
-3. Check read-only only: the **Settings** page should show Connected, then open the
-   **eBay Listings** and **eBay Orders** pages (or run `flipper ebay orders`). Do not sync,
-   import, or reconcile as part of deployment verification.
+3. Check read-only only: the **Settings** page should show Connected, then open the **eBay
+   Listings** and **eBay Orders** pages (or run `flipper ebay orders`). Do not sync, import, or
+   reconcile as part of deployment verification.
 
 Do not copy the local keyring token to the server. Reauthorizing is the supported path.
 
@@ -357,9 +359,9 @@ Do not copy the local keyring token to the server. Reauthorizing is the supporte
 | Action | Effect on data |
 | --- | --- |
 | Restart service | None. Same disk, same database. |
-| Deploy a new commit | Old instance stops, new image starts on the same disk. Migrations run only if a newer schema ships. |
+| Deploy a new commit | Old instance stops, new image starts on the same disk. Migrations run only if a newer schema ships, after a copy of the database was kept beside it. The disk needs room for that copy. |
 | Change an environment variable | Redeploy as above |
-| Failed deploy (startup error, bad secret) | New instance never serves; the disk is unchanged |
+| Failed deploy (startup error, bad secret) | New instance never serves; the records are unchanged |
 
 A few seconds of downtime per deploy is expected with a disk.
 
@@ -382,19 +384,25 @@ directory plus a `FLIPPER_DATA_DIR` switch, as in the cutover.
 | Right after cutover, before any hosted write | Suspend `flipper-app`. Verify the local database still has the recorded source fingerprint, then resume using it locally. |
 | After the hosted instance has accepted new writes | **Do not** switch back to the old local copy; that silently loses those writes. Recover from the hosted data or the latest verified hosted backup (restore into a new directory, then switch `FLIPPER_DATA_DIR`). |
 
-A bad application release is rolled back by redeploying the previous commit from Render. Data on
-the disk is unaffected, unless the release ran a new migration. Migrations are forward-only, and
-the app refuses a database newer than its code, so restore a pre-release backup in that case.
+A bad application release is rolled back by redeploying the previous commit from Render. Data on the
+disk is unaffected, unless the release ran a new migration. Migrations are forward-only, and the app
+refuses a database newer than its code. In that case go back to the [copy from before the
+upgrade](troubleshooting.md#i-want-to-go-back-to-an-older-version), which the log names, or restore
+a pre-release backup.
 
 ## Logs and privacy
 
 Render keeps Uvicorn's access log: method, path, query string, and status. Sign-in, sign-out, and
 every mutation are `POST` forms, so passwords, accounting values, and notes never appear in logs.
-The server header is suppressed. Flipper never logs secrets, cookies, CSRF data, or tokens.
+What Flipper answers to a form can name an amount. It is kept in memory, and the address of the next
+page only has a random `notice` value that stands for it. The server header is suppressed. Flipper
+never logs secrets, cookies, CSRF data, or tokens.
 
-Deal detail and comparison pages carry temporary research assumptions (tax, resale, fees, travel)
-in the query string, so those numbers appear in the access log. They are research inputs, not
-accounting records or credentials. Keep the Render log view private to your account.
+Some pages do carry what you typed in the query string, so it appears in the access log: the
+temporary assumptions of a live eBay listing and of a comparison (tax, resale, fees, travel), the
+price that you try out on the page of an item or a possible purchase, and what you search or filter
+for. These are questions that you ask, not accounting records or credentials. A serial number that
+you search for is never among them. Keep the Render log view private to your account.
 
 ## Phone access
 
@@ -405,8 +413,8 @@ Checklist for a real iPhone:
 
 1. Open the HTTPS URL; the lock icon shows a valid certificate.
 2. Sign in; tapping the password field does not zoom the page.
-3. Visit Dashboard, Deals, Research History, Inventory, eBay, Sales, Insights, and Settings from
-   the navigation.
+3. Visit Dashboard, Deals, Research History, Inventory, eBay, Sales, Insights, and Settings from the
+   navigation.
 4. Open one inventory item and one sale.
 5. Scroll a dense table sideways; the page itself does not scroll sideways.
 6. Sign out, then open a private page URL; it asks you to sign in again.

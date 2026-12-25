@@ -6,6 +6,7 @@ import main
 import pytest
 
 from acquisition import AnalysisResult, acquire_from_analysis
+from inventory.events import ItemHistory
 from inventory.store import InventoryStore, InventoryValidationError
 from models import DealEvaluation, Listing, ParsedSpecs
 
@@ -63,8 +64,11 @@ def test_explicit_acquisition_creates_q_number_and_exact_baseline(tmp_path):
     assert item.acquired_at == "2026-09-16"
     assert item.source == "estate sale"
     assert item.acquisition_cost != Decimal("300")
-    assert item.marketplace == "synthetic-market"
-    assert item.marketplace_item_id == "export-123"
+    # Those fields are for the owner's own listing, so the history says where this came from.
+    assert (item.marketplace, item.marketplace_item_id) == (None, None)
+    assert ItemHistory(store).list("Q0001")[0].summary == (
+        "Added to inventory from the analyzed synthetic-market listing export-123"
+    )
     baseline = store.baseline_valuation(item.inventory_id)
     assert baseline is not None
     assert baseline.is_baseline is True
@@ -93,6 +97,24 @@ def test_invalid_inventory_input_creates_neither_record(tmp_path):
         )
     assert store.list() == []
     assert store.list_valuation_snapshots() == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "reason"),
+    [
+        ({"acquisition_source": "a" * 201}, "where you bought it must be at most 200 characters"),
+        ({"notes": "Smells\x07"}, "notes contains characters that cannot be stored"),
+        ({"acquisition_cost": "1.250"}, "what you paid in total must have at most two decimal"),
+        ({"acquired_at": "09/16/2026"}, "purchase date must be a date such as 2026-09-01"),
+    ],
+    ids=["source", "notes", "cost", "date"],
+)
+def test_what_is_typed_about_a_purchase_is_read_like_everywhere_else(tmp_path, typed, reason):
+    store = InventoryStore(tmp_path / "inventory.db")
+    bought = {"acquisition_cost": "241.37", "acquired_at": "2026-09-16"} | typed
+    with pytest.raises(InventoryValidationError, match=reason):
+        acquire_from_analysis(store, _analysis(), **bought)
+    assert store.list() == []
 
 
 def test_valuation_insert_failure_rolls_back_item_and_q_sequence(monkeypatch, tmp_path):
@@ -168,28 +190,23 @@ def test_cli_requires_explicit_command_and_reports_q_number(monkeypatch, tmp_pat
     )
     database = tmp_path / "inventory.db"
     monkeypatch.setattr(main, "analyze_listing", lambda *_args, **_kwargs: _analysis())
+    command = ["acquire", "--feed", str(feed), "--listing-id", "export-123", "--cost", "241.37"]
+    command += ["--acquired-at", "2026-09-16", "--database"]
 
-    assert (
-        main.main(
-            [
-                "acquire",
-                "--feed",
-                str(feed),
-                "--listing-id",
-                "export-123",
-                "--cost",
-                "241.37",
-                "--acquired-at",
-                "2026-09-16",
-                "--database",
-                str(database),
-            ]
-        )
-        == 0
-    )
+    # Such as a drive that is not connected.
+    assert main.main([*command, str(feed / "inventory.db")]) == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err.startswith("Error: ")) == ("", True)
+    assert repr(str(feed)) in printed.err
+
+    in_the_future = [part.replace("2026-09-16", "2999-09-16") for part in command]
+    assert main.main([*in_the_future, str(tmp_path / "other.db")]) == 1
+    assert "Error: purchase date cannot be in the future\n" in capsys.readouterr().err
+
+    assert main.main([*command, str(database)]) == 0
     output = capsys.readouterr().out
     assert "Acquired Q0001" in output
-    assert "Actual acquisition cost: $241.37" in output
+    assert "Actual acquisition cost: USD 241.37" in output
     store = InventoryStore(database)
     assert store.get("Q0001").acquisition_cost_cents == 24137
     assert store.baseline_valuation("Q0001") is not None

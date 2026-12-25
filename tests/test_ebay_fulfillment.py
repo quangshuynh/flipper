@@ -4,7 +4,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from ebay.fulfillment import FulfillmentApiError, FulfillmentClient, FulfillmentRateLimitError
+from ebay.fulfillment import (
+    FulfillmentAccessError,
+    FulfillmentApiError,
+    FulfillmentClient,
+    FulfillmentRateLimitError,
+)
 
 
 class OAuth:
@@ -213,6 +218,16 @@ def test_timestamp_rejects_naive_datetime_instead_of_appending_utc():
 def test_api_errors(response, error):
     with pytest.raises(error):
         FulfillmentClient(OAuth(), session=Session([response])).get_orders(*dates())
+
+
+@pytest.mark.parametrize(
+    "status,is_refusal", [(401, True), (403, True), (429, False), (500, False)]
+)
+def test_a_refused_authorization_is_told_from_other_failures(status, is_refusal):
+    session = Session([Response(status, {}), Response(status, {})])
+    with pytest.raises(FulfillmentApiError) as raised:
+        FulfillmentClient(OAuth(), session=session).get_orders(*dates())
+    assert isinstance(raised.value, FulfillmentAccessError) == is_refusal
 
 
 def test_api_error_reports_safe_structured_fields_only():

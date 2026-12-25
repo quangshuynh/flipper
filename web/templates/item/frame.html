@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block header_class %} item-header{% endblock %}
+{% block kicker %}<p class="item-kicker"><span class="q-chip">{{ record.inventory_id }}</span> <span class="badge {{ record.status }}">{{ record.status }}</span></p>{% endblock %}
+{% block heading %}{{ record.title }}{% endblock %}
+{% block content %}
+<nav class="item-tabs" aria-label="{{ record.inventory_id }}">{% for entry in tabs %}<a href="/inventory/{{ record.inventory_id }}{{ entry.path }}"{% if entry.key == tab %} aria-current="page"{% endif %}>{{ entry.label }}</a>{% endfor %}</nav>
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if error_message %}<p class="notice error" role="alert">{{ error_message }}</p>{% endif %}
+{% block item %}{% endblock %}
+{% endblock %}

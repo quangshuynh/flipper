@@ -10,6 +10,7 @@ from ebay.orders import EbayOrder, EbayOrderLineItem, Money, OrderPricingSummary
 from ebay.reconciliation import ReconciliationResult, ReconciliationStatus
 from ebay.sale_import import SaleImportStatus, import_ebay_sales
 from inventory.store import InventoryStore, SaleConflictError, SaleImportError
+from tests.schema_helpers import all_versions
 
 
 SOLD_AT = datetime(2026, 9, 15, 12, 34, 56, tzinfo=timezone.utc)
@@ -282,25 +283,10 @@ def test_v3_database_migrates_to_sales_schema(tmp_path):
         connection.execute("DROP TABLE sale_id_sequence")
     store.initialize()
     with sqlite3.connect(database) as connection:
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [
-            (1,),
-            (2,),
-            (3,),
-            (4,),
-            (5,),
-            (6,),
-            (7,),
-            (8,),
-            (9,),
-            (10,),
-            (11,),
-            (12,),
-            (13,),
-            (14,),
-            (15,),
-        ]
+        assert (
+            connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+            == all_versions()
+        )
         assert connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sales'"
         ).fetchone() == ("sales",)

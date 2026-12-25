@@ -1,19 +1,26 @@
+import asyncio
 import re
+import threading
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 import web.app as web_app
+import web.context as web_context
+import web.routes.results as results_pages
 import web.security as web_security
 from backup.fingerprint import database_state
 from ebay.compliance import ACCOUNT_DELETION_PATH, create_challenge_response
 from inventory.store import InventoryStore
-from tests.web_client import local_client
+from research.prospects import Prospects
+from tests.web_client import local_client, session_secret
 from web.app import app
 from web.passwords import hash_password
 from web.security import (
@@ -29,8 +36,8 @@ from web.security import (
 ORIGIN = "https://flipper.example.test"
 HOST = "flipper.example.test"
 PASSWORD = "correct horse battery staple"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
-OTHER_SECRET = "Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh8Ii9Jj0Kk-Ll_Mm1Nn2Oo3Pp4"
+SECRET = session_secret()
+OTHER_SECRET = session_secret("another start")
 
 # Every registered route, classified. A new route fails this table until it is classified here,
 # and the middleware treats it as private in the meantime.
@@ -48,16 +55,88 @@ EXPECTED_ROUTES = {
     ("POST", "/logout"): MUTATION,
     ("GET", "/"): READ,
     ("GET", "/inventory"): READ,
+    ("GET", "/inventory/new"): READ,
+    ("POST", "/inventory/new"): MUTATION,
+    ("POST", "/inventory/find-serial"): MUTATION,
     ("GET", "/inventory/{inventory_id}"): READ,
+    ("GET", "/inventory/{inventory_id}/edit"): READ,
+    ("POST", "/inventory/{inventory_id}/edit"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/archive"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/bring-back"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/history"): READ,
+    ("POST", "/inventory/{inventory_id}/history/{event_id}/undo"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/details"): READ,
+    ("POST", "/inventory/{inventory_id}/details"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials/{serial_key}/show"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/serials/{serial_key}/remove"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/costs"): READ,
+    ("POST", "/inventory/{inventory_id}/costs"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/costs/never-known"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/costs/ask-again"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses/{expense_id}/void"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/expenses/{expense_id}/restore"): MUTATION,
     ("POST", "/inventory/{inventory_id}/sourcing-travel"): MUTATION,
     ("POST", "/inventory/{inventory_id}/sourcing-travel/clear"): MUTATION,
     ("GET", "/inventory/{inventory_id}/attachments/{attachment_id}"): READ,
     ("POST", "/inventory/{inventory_id}/notes"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/research"): READ,
+    ("POST", "/inventory/{inventory_id}/research/comparables"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/import"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/research/comparables/{comparable_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/edit"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/leave-out"): MUTATION,
+    (
+        "POST",
+        "/inventory/{inventory_id}/research/comparables/{comparable_id}/count-again",
+    ): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/comparables/{comparable_id}/remove"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/value"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/research/own-value"): MUTATION,
+    ("GET", "/research/prices-template.csv"): READ,
+    ("GET", "/inventory/{inventory_id}/pricing"): READ,
+    ("POST", "/inventory/{inventory_id}/pricing"): MUTATION,
+    ("GET", "/settings/fees"): READ,
+    ("POST", "/settings/fees"): MUTATION,
+    ("POST", "/settings/fees/published/{preset_key}"): MUTATION,
+    ("GET", "/settings/fees/{profile_id}"): READ,
+    ("POST", "/settings/fees/{profile_id}"): MUTATION,
+    ("POST", "/settings/fees/{profile_id}/remove"): MUTATION,
     ("GET", "/inventory/{inventory_id}/listing"): READ,
     ("POST", "/inventory/{inventory_id}/listing"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listing/flaws"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/selling"): READ,
+    ("POST", "/inventory/{inventory_id}/not-listed"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/not-sold"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/listings/{listing_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/price"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/end"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/listings/{listing_id}/reopen"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers"): MUTATION,
+    ("GET", "/inventory/{inventory_id}/offers/{offer_id}"): READ,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/counter"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/answer"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/offers/{offer_id}/reopen"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/sale"): MUTATION,
     ("GET", "/sales"): READ,
     ("GET", "/sales/{sale_id}"): READ,
     ("POST", "/sales/{sale_id}/accounting"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/never-known"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/ask-again"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/{cost_id}/change"): MUTATION,
+    ("POST", "/sales/{sale_id}/costs/{cost_id}/remove"): MUTATION,
+    ("GET", "/sales/{sale_id}/edit"): READ,
+    ("POST", "/sales/{sale_id}/edit"): MUTATION,
+    ("GET", "/sales/{sale_id}/return"): READ,
+    ("POST", "/sales/{sale_id}/return"): MUTATION,
+    ("POST", "/sales/{sale_id}/returns/{return_id}/cancel"): MUTATION,
+    ("POST", "/sales/{sale_id}/void"): MUTATION,
+    ("POST", "/sales/{sale_id}/restore"): MUTATION,
     ("GET", "/exports/{dataset}.csv"): READ,
     ("GET", "/analytics"): READ,
     ("GET", "/insights"): READ,
@@ -65,23 +144,39 @@ EXPECTED_ROUTES = {
     ("GET", "/deals"): READ,
     ("GET", "/deals/opportunities/new"): READ,
     ("POST", "/deals/opportunities"): MUTATION,
-    ("GET", "/deals/opportunities/{opportunity_id}"): READ,
+    ("GET", "/deals/opportunities/{prospect_id}"): READ,
+    ("GET", "/deals/opportunities/{prospect_id}/edit"): READ,
+    ("POST", "/deals/opportunities/{prospect_id}/edit"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/plan"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/expected-price"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/pass"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/watch"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/snapshot"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/import"): MUTATION,
+    ("GET", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}"): READ,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/edit"): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/leave-out"): MUTATION,
+    (
+        "POST",
+        "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/count-again",
+    ): MUTATION,
+    ("POST", "/deals/opportunities/{prospect_id}/comparables/{comparable_id}/remove"): MUTATION,
     ("GET", "/deals/ebay/{item_id}"): READ,
     ("GET", "/deals/compare"): READ,
     ("GET", "/deals/history"): READ,
     ("GET", "/deals/history/{snapshot_id}"): READ,
     ("POST", "/deals/ebay/{item_id}/snapshot"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/snapshot"): MUTATION,
     ("POST", "/deals/history/{snapshot_id}/link"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables/{comparable_id}/edit"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/comparables/{comparable_id}/remove"): MUTATION,
     ("POST", "/deals/ebay/{item_id}/acquire"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/edit"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/comparables/{comparable_id}/remove"): MUTATION,
-    ("POST", "/deals/opportunities/{opportunity_id}/acquire"): MUTATION,
     ("GET", "/settings"): READ,
+    ("GET", "/settings/data"): READ,
+    ("POST", "/settings/data/backup"): MUTATION,
+    ("GET", "/settings/data/export.zip"): READ,
+    ("GET", "/settings/data/check"): READ,
     ("GET", "/ebay/listings"): READ,
     ("GET", "/ebay/orders"): READ,
     ("POST", "/ebay/orders/import"): MUTATION,
@@ -90,24 +185,138 @@ EXPECTED_ROUTES = {
 }
 SAMPLE_PARAMETERS = {
     "inventory_id": "Q0001",
+    "prospect_id": "P0001",
     "sale_id": "S000001",
     "snapshot_id": "R000001",
     "dataset": "sales",
+    "event_id": "1",
+    "serial_key": "1",
+    "expense_id": "E000001",
+    "comparable_id": "M000001",
+    "preset_key": "ebay_no_store",
+    "profile_id": "1",
+    "cost_id": "C000001",
+    "return_id": "R000001",
+    "listing_id": "L000001",
+    "offer_id": "O000001",
+}
+PROSPECT = {
+    "source": "local",
+    "title": "Recorder",
+    "category": "electronics",
+    "base_price": "1",
+    "currency": "USD",
+    "condition": "unknown",
 }
 # Plausible bodies so a missing boundary would actually reach and exercise domain code.
 SAMPLE_FORMS = {
+    "/inventory/new": {"title": "Injected"},
+    "/inventory/{inventory_id}/edit": {"title": "Injected", "quantity": "1"},
+    "/inventory/{inventory_id}/archive": {"reason": "lost"},
+    "/inventory/{inventory_id}/details": {"category": "gpu", "brand": "Injected"},
+    "/inventory/{inventory_id}/serials": {"serial_number": "INJECTED-1"},
+    "/inventory/{inventory_id}/costs": {"price": "1.00", "all_in": "yes"},
+    "/inventory/{inventory_id}/expenses": {
+        "category": "repair",
+        "amount": "9.99",
+        "incurred_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/research/comparables": {
+        "evidence_type": "sold",
+        "price": "1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/research/comparables/import": {
+        "rows": "type,price\nsold,1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/research/own-value": {"value": "1.00", "valued_on": "2026-09-01"},
+    "/inventory/{inventory_id}/pricing": {"asking_price": "1.00", "minimum_offer": "0.01"},
+    "/inventory/{inventory_id}/listing": {"platform": "ebay", "title": "Injected"},
+    "/inventory/{inventory_id}/listing/flaws": {"platform": "ebay", "flaws": "Injected"},
+    "/inventory/{inventory_id}/listings": {
+        "marketplace": "eBay",
+        "asking_price": "1.00",
+        "listed_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/listings/{listing_id}": {"listed_on": "2026-09-01"},
+    "/inventory/{inventory_id}/listings/{listing_id}/price": {
+        "price": "1.00",
+        "effective_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/listings/{listing_id}/end": {
+        "reason": "ended",
+        "ended_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers": {
+        "marketplace": "eBay",
+        "amount": "1.00",
+        "received_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}": {
+        "amount": "1.00",
+        "received_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}/counter": {
+        "amount": "1.00",
+        "decided_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/offers/{offer_id}/answer": {
+        "status": "accepted",
+        "decided_on": "2026-09-01",
+    },
+    "/inventory/{inventory_id}/sale": {
+        "marketplace": "eBay",
+        "price": "1.00",
+        "buyer_shipping": "0",
+        "sold_on": "2026-09-01",
+    },
+    "/settings/fees": {
+        "name": "Injected",
+        "platform": "ebay",
+        "percent": "1",
+        "fixed": "0",
+        "minimum": "0",
+        "promoted": "0",
+        "payment_percent": "0",
+        "payment_fixed": "0",
+    },
     "/inventory/{inventory_id}/notes": {"notes": "attacker note"},
     "/inventory/{inventory_id}/sourcing-travel": {"round_trip_miles": "10", "fuel_cost": "5"},
     "/sales/{sale_id}/accounting": {"category": "fees", "action": "record", "amount": "9.99"},
+    "/sales/{sale_id}/costs": {"fees": "9.99", "shipping_cost": "1.00", "nothing_else": "yes"},
+    "/sales/{sale_id}/costs/{cost_id}/change": {"amount": "1.00", "effect": "reduce"},
+    "/sales/{sale_id}/edit": {
+        "marketplace": "eBay",
+        "sold_on": "2026-09-02",
+        "price": "1.00",
+        "buyer_shipping": "0",
+    },
+    "/sales/{sale_id}/return": {"returned_on": "2026-09-10", "refund": "100.00"},
+    "/sales/{sale_id}/void": {"reason": "Injected"},
     "/deals/history/{snapshot_id}/link": {"inventory_id": "Q0001"},
     "/deals/ebay/{item_id}/acquire": {
         "acquisition_cost": "1.00",
         "acquired_at": "2026-09-01",
         "acquisition_source": "attacker",
     },
+    "/settings/data/backup": {"form_token": "injected"},
     "/ebay/listings/import": {"item_id": "1", "sku": "Q0009", "acquisition_cost": "1"},
     "/ebay/orders/import": {"order_id": "o", "line_item_id": "l"},
-    "/deals/opportunities": {"title": "Injected", "price": "1", "currency": "USD"},
+    "/deals/opportunities": PROSPECT,
+    "/deals/opportunities/{prospect_id}/edit": PROSPECT | {"title": "Injected"},
+    "/deals/opportunities/{prospect_id}/plan": {"expected_resale": "1.00", "tax": "0"},
+    "/deals/opportunities/{prospect_id}/pass": {"note": "Injected"},
+    "/deals/opportunities/{prospect_id}/snapshot": {"save_token": "a" * 32},
+    "/deals/opportunities/{prospect_id}/comparables": {
+        "evidence_type": "sold",
+        "price": "1.00",
+        "observed_date": "2026-09-01",
+    },
+    "/deals/opportunities/{prospect_id}/comparables/import": {
+        "rows": "type,price\nsold,1.00",
+        "observed_date": "2026-09-01",
+    },
 }
 
 
@@ -225,11 +434,12 @@ def tripwire(monkeypatch):
         "research_store",
         "acquire_opportunity",
         "import_ebay_sales",
-        "create_manual_opportunity",
         "sync_listings",
         "import_listing",
     ):
         monkeypatch.setattr(web_app, name, wire)
+    # Every page opens the database through here, whichever module it lives in.
+    monkeypatch.setattr(web_context, "initialize_storage", wire)
     return wire
 
 
@@ -340,6 +550,7 @@ def test_signed_in_cross_origin_mutations_are_rejected_before_domain_code(
     wire = Tripwire()
     for name in ("_store", "_discovery", "research_store", "_live_order_review"):
         monkeypatch.setattr(web_app, name, wire)
+    monkeypatch.setattr(web_context, "initialize_storage", wire)
 
     response = hosted.client.post(
         _concrete(route[1]),
@@ -360,7 +571,8 @@ def test_unauthenticated_domain_mutations_leave_real_state_unchanged(hosted):
         ("/inventory/Q0001/sourcing-travel", {"round_trip_miles": "12", "fuel_cost": "4"}),
         ("/sales/S000001/accounting", {"category": "fees", "action": "record", "amount": "5"}),
         ("/sales/S000001/accounting", {"category": "shipping", "action": "confirm_zero"}),
-        ("/deals/opportunities", {"title": "Injected", "price": "1", "currency": "USD"}),
+        ("/deals/opportunities", PROSPECT),
+        ("/deals/opportunities/P0001/pass", {"note": "attacker"}),
         ("/ebay/listings/sync", {}),
         ("/ebay/orders/import", {"order_id": "order-2", "line_item_id": "line-2"}),
     ]
@@ -370,12 +582,14 @@ def test_unauthenticated_domain_mutations_leave_real_state_unchanged(hosted):
     assert _fingerprint(hosted.database) == before
     assert store.get("Q0001").notes == "original note"
     assert store.list_sale_costs("S000001") == []
-    assert web_app.research_store.list_opportunities(None) == ()
+    assert Prospects(store).list() == []
 
     # Positive control: the same request succeeds once signed in, so the check above is real.
     _sign_in(hosted.client)
     assert hosted.client.post("/inventory/Q0001/notes", data={"notes": "owner"}).status_code == 303
     assert store.get("Q0001").notes == "owner"
+    assert hosted.client.post("/deals/opportunities", data=PROSPECT).status_code == 303
+    assert [prospect.title for prospect in Prospects(store).list()] == ["Recorder"]
 
 
 def test_login_and_login_assets_are_reachable_without_a_session(hosted):
@@ -801,36 +1015,36 @@ def test_throttle_backs_off_exponentially_with_a_cap():
     clock = Clock()
     throttle = LoginThrottle(clock)
     for _ in range(LoginThrottle.FREE_FAILURES):
-        assert throttle.retry_after("a") == 0
-        throttle.record_failure("a")
+        assert throttle.begin("a") == 0
     delays = []
     for _ in range(12):
-        delays.append(throttle.retry_after("a"))
+        delays.append(throttle.begin("a"))
+        assert throttle.begin("a") == delays[-1]  # asking too early does not extend the wait
         clock.now += delays[-1]
-        throttle.record_failure("a")
+        assert throttle.begin("a") == 0
     assert delays[:4] == [1, 2, 4, 8]
     assert max(delays) == LoginThrottle.MAX_DELAY_SECONDS
-    assert throttle.retry_after("other") == 0
+    assert throttle.begin("other") == 0
 
 
 def test_throttle_success_resets_and_idle_entries_expire():
     clock = Clock()
     throttle = LoginThrottle(clock)
     for _ in range(8):
-        throttle.record_failure("a")
-        throttle.record_failure("b")
+        throttle.begin("a")
+        throttle.begin("b")
     throttle.record_success("a")
-    assert throttle.retry_after("a") == 0
-    assert throttle.retry_after("b") > 0
+    assert throttle.begin("a") == 0
+    assert throttle.begin("b") > 0
     clock.now += LoginThrottle.FORGET_AFTER_SECONDS
-    assert throttle.retry_after("b") == 0
-    assert len(throttle) == 0
+    assert throttle.begin("b") == 0
+    assert len(throttle) == 1
 
 
 def test_throttle_state_is_bounded():
     throttle = LoginThrottle(Clock())
     for index in range(LoginThrottle.MAX_ENTRIES * 3):
-        throttle.record_failure(f"client-{index}")
+        throttle.begin(f"client-{index}")
     assert len(throttle) == LoginThrottle.MAX_ENTRIES
 
 
@@ -858,7 +1072,69 @@ def test_login_throttling_is_generic_skips_verification_and_recovers(hosted, mon
 
     clock.now += 1
     assert _sign_in(hosted.client).status_code == 303
-    assert web_security.login_throttle.retry_after("testclient") == 0
+    assert len(web_security.login_throttle) == 0
+
+
+def _visitor(address):
+    """A browser at one address, for requests that are on their way at the same time."""
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=(address, 50000)),
+        base_url=ORIGIN,
+        headers={"Origin": ORIGIN},
+    )
+
+
+def test_guesses_sent_at_the_same_moment_are_limited_too(hosted, monkeypatch):
+    monkeypatch.setattr(web_security, "login_throttle", LoginThrottle(Clock()))
+    checked = []
+
+    def slow(config, password):
+        checked.append(password)
+        time.sleep(0.02)
+        return False
+
+    monkeypatch.setattr(web_app, "_verify_owner_password", slow)
+
+    async def guess_together():
+        async with _visitor("192.0.2.1") as visitor:
+            guesses = [visitor.post("/login", data={"password": f"guess {n}"}) for n in range(30)]
+            return [answer.status_code for answer in await asyncio.gather(*guesses)]
+
+    answers = asyncio.run(guess_together())
+    assert len(checked) == LoginThrottle.FREE_FAILURES
+    assert answers.count(401) == LoginThrottle.FREE_FAILURES
+    assert answers.count(429) == 30 - LoginThrottle.FREE_FAILURES
+
+
+def test_other_pages_answer_while_passwords_are_checked(hosted, monkeypatch):
+    monkeypatch.setattr(web_security, "login_throttle", LoginThrottle(Clock()))
+    finish = threading.Event()
+    at_once = []
+
+    def check(config, password):
+        at_once.append(password)
+        finish.wait(20)
+        return False
+
+    monkeypatch.setattr(web_app, "_verify_owner_password", check)
+
+    async def look_at_a_page_meanwhile():
+        visitors = [_visitor(f"192.0.2.{number}") for number in range(1, 61)]
+        guesses = [
+            asyncio.create_task(visitor.post("/login", data={"password": "guess"}))
+            for visitor in visitors
+        ]
+        try:
+            while not at_once:
+                await asyncio.sleep(0.01)
+            async with _visitor("198.51.100.1") as owner:
+                page = await asyncio.wait_for(owner.get("/login"), timeout=10)
+            return page.status_code, len(at_once)
+        finally:
+            finish.set()
+            await asyncio.gather(*guesses)
+
+    assert asyncio.run(look_at_a_page_meanwhile()) == (200, 1)
 
 
 def test_malformed_login_requests_do_not_grow_throttle_state(hosted):
@@ -1013,8 +1289,16 @@ def test_invalid_hosted_configuration_fails_without_revealing_values(
 @pytest.mark.parametrize(
     ("environ", "message"),
     [
-        ({web_security.PASSWORD_HASH_ENV: "set"}, "must be configured together"),
-        ({web_security.SESSION_SECRET_ENV: SECRET}, "must be configured together"),
+        (
+            {web_security.PASSWORD_HASH_ENV: "set"},
+            "must be configured together; create FLIPPER_SESSION_SECRET with "
+            "`python main.py auth session-secret`",
+        ),
+        (
+            {web_security.SESSION_SECRET_ENV: SECRET},
+            "must be configured together; create FLIPPER_PASSWORD_HASH with "
+            "`python main.py auth hash-password`",
+        ),
         ({web_security.PUBLIC_ORIGIN_ENV: ORIGIN}, "only valid with FLIPPER_WEB_SECURITY_MODE"),
     ],
 )
@@ -1062,7 +1346,7 @@ def test_browser_errors_are_generic(hosted, monkeypatch, password_hash):
     def failing(*_args, **_kwargs):
         raise ValueError(f"internal detail {hosted.database} {SECRET}")
 
-    monkeypatch.setattr(web_app, "build_summary_report", failing)
+    monkeypatch.setattr(results_pages, "load_sales_report", failing)
     client = TestClient(
         app,
         base_url=ORIGIN,
@@ -1071,7 +1355,7 @@ def test_browser_errors_are_generic(hosted, monkeypatch, password_hash):
     )
     response = client.get("/")
     assert response.status_code == 500
-    assert response.text == "Internal Server Error"
+    assert "Something went wrong" in response.text
     missing = hosted.client.get("/inventory/Q9999")
     assert missing.status_code == 404
     for text in (response.text, missing.text):

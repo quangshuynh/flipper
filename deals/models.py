@@ -114,7 +114,9 @@ class CostComponent:
 class SourceIdentity(str, Enum):
     EBAY = "ebay"
     FACEBOOK_MARKETPLACE = "facebook-marketplace"
+    HARDWARESWAP = "hardwareswap"
     MERCARI = "mercari"
+    SWAPPA = "swappa"
     CRAIGSLIST = "craigslist"
     ESTATE_SALE = "estate-sale"
     LOCAL = "local"
