@@ -482,7 +482,7 @@ def build_parser() -> argparse.ArgumentParser:
     acquire.add_argument("--source", help="where you bought it (default: where it was listed)")
     acquire.add_argument("--notes", default="", help="notes for yourself")
     acquire.add_argument("--database", default=None, help=argparse.SUPPRESS)
-    deals = commands.add_parser("deals", help="analyze source-neutral deal economics")
+    deals = commands.add_parser("deals", help="work out whether a deal is worth it")
     deal_commands = deals.add_subparsers(dest="deals_command", required=True)
     deal_analyze = deal_commands.add_parser(
         "analyze",
@@ -555,42 +555,40 @@ def build_parser() -> argparse.ArgumentParser:
         ("--additional-travel-cost", "additional_travel_cost", "tolls and parking, 0 for none"),
     ):
         trip.add_argument(option, type=exact_number, dest=name, help=help_text)
-    ebay = commands.add_parser("ebay", help="eBay seller integration")
+    ebay = commands.add_parser("ebay", help="your own listings, orders, and fees on eBay")
     ebay_commands = ebay.add_subparsers(dest="ebay_command", required=True)
-    ebay_commands.add_parser("connect", help="authorize a seller account")
-    ebay_commands.add_parser("disconnect", help="remove local seller authorization")
-    orders = ebay_commands.add_parser("orders", help="show recent seller orders")
+    ebay_commands.add_parser("connect", help="connect your eBay account")
+    ebay_commands.add_parser("disconnect", help="forget the connection to your eBay account")
+    orders = ebay_commands.add_parser("orders", help="show your recent orders")
     _add_order_days(orders)
-    reconcile = ebay_commands.add_parser(
-        "reconcile", help="match seller order lines to local inventory"
-    )
+    reconcile = ebay_commands.add_parser("reconcile", help="show which item each order belongs to")
     _add_order_days(reconcile)
     reconcile.add_argument("--database", default=None, help=argparse.SUPPRESS)
     import_sales = ebay_commands.add_parser(
-        "import-sales", help="persist deterministically matched order lines as sales"
+        "import-sales", help="record the orders that match one item exactly as sales"
     )
     _add_order_days(import_sales)
     import_sales.add_argument("--database", default=None, help=argparse.SUPPRESS)
     finances = ebay_commands.add_parser(
-        "finances", help="show read-only seller financial transactions"
+        "finances", help="show the fees, refunds, and labels that eBay reported"
     )
     _add_order_days(finances)
     finances.add_argument("--database", default=None, help=argparse.SUPPRESS)
     import_finances = ebay_commands.add_parser(
-        "import-finances", help="import supported matched Finances costs into local sales"
+        "import-finances", help="record those that match a sale as its costs"
     )
     _add_order_days(import_finances)
     import_finances.add_argument("--database", default=None, help=argparse.SUPPRESS)
     listings = ebay_commands.add_parser(
-        "listings", help="show active seller listings and local reconciliation"
+        "listings", help="compare your active listings with the inventory"
     )
     listings.add_argument("--database", default=None, help=argparse.SUPPRESS)
     sync_listings = ebay_commands.add_parser(
-        "sync-listings", help="explicitly sync safe matched listings to local inventory"
+        "sync-listings", help="link each item to the listing that has its Q-number"
     )
     sync_listings.add_argument("--database", default=None, help=argparse.SUPPRESS)
     import_listing = ebay_commands.add_parser(
-        "import-listing", help="adopt one missing-local listing; unknown history may be omitted"
+        "import-listing", help="add an item that is only listed on eBay"
     )
     import_listing.add_argument("sku")
     import_listing.add_argument("--source", help="where you bought it, if known")
@@ -604,13 +602,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--cost", type=exact_amount, help="what you paid in USD, in total, if known"
     )
     import_listing.add_argument("--database", default=None, help=argparse.SUPPRESS)
-    inventory = commands.add_parser("inventory", help="manage local inventory")
+    inventory = commands.add_parser("inventory", help="what you own, what it cost, and what it is")
     inventory.add_argument("--database", default=None, help=argparse.SUPPRESS)
     inventory.add_argument("--attachment-root", help=argparse.SUPPRESS)
     inventory_commands = inventory.add_subparsers(dest="inventory_command", required=True)
     cli.add_new_item_command(inventory_commands)
-    inventory_commands.add_parser("list", help="list inventory")
-    show = inventory_commands.add_parser("show", help="show one inventory record")
+    inventory_commands.add_parser("list", help="list every item")
+    show = inventory_commands.add_parser("show", help="show what is recorded about one item")
     show.add_argument("inventory_id")
     update = inventory_commands.add_parser(
         "update",
@@ -636,10 +634,12 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--quantity", type=whole_number, help="how many of them")
     update.add_argument("--notes", help="notes for yourself, in place of those there are")
     cli.add_listing_link_options(update)
-    status = inventory_commands.add_parser("status", help="transition inventory lifecycle status")
+    status = inventory_commands.add_parser(
+        "status", help="mark an item as acquired, listed, sold, or archived"
+    )
     status.add_argument("inventory_id")
     status.add_argument("status", choices=VALID_STATUSES)
-    attach = inventory_commands.add_parser("attach", help="import a local attachment")
+    attach = inventory_commands.add_parser("attach", help="keep a photo or a PDF with an item")
     attach.add_argument("inventory_id")
     attach.add_argument("source")
     attach.add_argument(
@@ -648,16 +648,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="what it is (default: product_photo for a picture, other for a PDF)",
     )
     attachments = inventory_commands.add_parser(
-        "attachments", help="list attachments for one inventory item"
+        "attachments", help="list the files kept with an item"
     )
     attachments.add_argument("inventory_id")
     remove_attachment = inventory_commands.add_parser(
-        "remove-attachment", help="remove one attachment by durable ID"
+        "remove-attachment", help="remove one of these files"
     )
     remove_attachment.add_argument("inventory_id")
     remove_attachment.add_argument("attachment_id")
     valuation = inventory_commands.add_parser(
-        "valuation", help="show immutable valuation snapshots for one inventory item"
+        "valuation", help="show the estimates kept with an item"
     )
     valuation.add_argument("inventory_id")
     attach_valuation = inventory_commands.add_parser(
@@ -699,22 +699,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="how it was estimated (default component-estimator, which is the analysis of a feed)",
     )
     cli.add_commands(commands, inventory_commands)
-    auth = commands.add_parser(
-        "auth", help="generate web sign-in configuration values (never stored by Flipper)"
-    )
+    auth = commands.add_parser("auth", help="make the values that a password for the web app needs")
     auth_commands = auth.add_subparsers(dest="auth_command", required=True)
     auth_commands.add_parser(
         "hash-password",
-        help="prompt for the owner password without echo and print FLIPPER_PASSWORD_HASH",
+        help="ask for your password and print its FLIPPER_PASSWORD_HASH",
     )
-    auth_commands.add_parser(
-        "session-secret", help="print a new random FLIPPER_SESSION_SECRET value"
-    )
+    auth_commands.add_parser("session-secret", help="print a new random FLIPPER_SESSION_SECRET")
     web = commands.add_parser("web", help="serve the web app beyond this computer")
     web_commands = web.add_subparsers(dest="web_command", required=True)
     web_lan_parser = web_commands.add_parser(
         "lan",
-        help="serve Flipper to a phone on this trusted private network (sign-in required)",
+        help="open Flipper to a phone in your home network, with a password",
         description=(
             "Expose Flipper to devices on this computer's private network over plain HTTP. "
             "Requires FLIPPER_PASSWORD_HASH. Not for public Wi-Fi, port forwarding, or the "
@@ -733,14 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=web_lan.ALL_INTERFACES,
         help="one private IPv4 address of this computer to listen on (default: all interfaces)",
     )
-    backup = commands.add_parser(
-        "backup", help="create, verify, and restore local database + attachment backups"
-    )
+    backup = commands.add_parser("backup", help="back up your records and files, and restore them")
     backup.add_argument("--database", default=None, help=argparse.SUPPRESS)
     backup.add_argument("--attachment-root", help=argparse.SUPPRESS)
     backup_commands = backup.add_subparsers(dest="backup_command", required=True)
     backup_create = backup_commands.add_parser(
-        "create", help="capture a verified backup of the configured database and attachments"
+        "create", help="back up your records and files, and check the backup"
     )
     backup_create.add_argument(
         "--output-dir",
@@ -749,23 +743,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backup_create.add_argument("--name", help="backup directory name (default: timestamped)")
     backup_verify = backup_commands.add_parser(
-        "verify", help="independently verify a backup without the source database"
+        "verify", help="check a backup without the records it was made from"
     )
     backup_verify.add_argument("backup_path", help="backup directory")
     backup_restore = backup_commands.add_parser(
-        "restore", help="restore a verified backup into a new directory"
+        "restore", help="check a backup and restore it into a new directory"
     )
     backup_restore.add_argument("backup_path", help="backup directory")
     backup_restore.add_argument(
         "--destination", required=True, help="new directory to create (must not exist)"
     )
     backup_verify_restore = backup_commands.add_parser(
-        "verify-restore", help="prove a restored directory is equivalent to its backup"
+        "verify-restore", help="check that a restored directory is the same as its backup"
     )
     backup_verify_restore.add_argument("backup_path", help="backup directory")
     backup_verify_restore.add_argument("restored_path", help="restored data directory")
     backup_fingerprint = backup_commands.add_parser(
-        "fingerprint", help="print the read-only logical fingerprint of a database"
+        "fingerprint", help="print a fingerprint of the records, to compare two databases"
     )
     backup_fingerprint.add_argument(
         "database_path", nargs="?", help="database file (default: configured database)"

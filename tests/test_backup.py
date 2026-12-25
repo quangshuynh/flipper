@@ -955,7 +955,9 @@ def test_unexpected_files_make_backup_invalid(made, location):
 def test_missing_manifest_or_directory_is_not_a_backup(made, tmp_path):
     (made / "manifest.json").unlink()
     assert "manifest.json is missing" in verify_backup(made).problems[0]
-    assert verify_backup(tmp_path / "nowhere").status is BackupStatus.INVALID
+    nowhere = verify_backup(tmp_path / "nowhere")
+    assert nowhere.status is BackupStatus.INVALID
+    assert nowhere.problems == (f"there is no backup folder {tmp_path / 'nowhere'}",)
 
 
 def test_malformed_manifest_values_are_rejected(made):

@@ -490,10 +490,10 @@ These read your own seller account and need the setup in
 | `python main.py ebay connect` | Let Flipper read your seller account |
 | `python main.py ebay disconnect` | Forget that permission on this computer |
 | `python main.py ebay listings` | Compare your active listings with the inventory |
-| `python main.py ebay sync-listings` | Fill in what the listings say about items with the same Q-number |
+| `python main.py ebay sync-listings` | Link each item to the listing that has its Q-number |
 | `python main.py ebay import-listing Q0004 --cost 45` | Add an item that is only listed on eBay |
 | `python main.py ebay orders --from 2026-12-01` | Show recent orders |
-| `python main.py ebay reconcile` | Show which item each order line belongs to |
+| `python main.py ebay reconcile` | Show which item each order belongs to |
 | `python main.py ebay import-sales` | Record the orders that match one item exactly as sales |
 | `python main.py ebay finances --from 2026-12-01 --to 2026-12-15` | Show fees, refunds, and labels that eBay reported |
 | `python main.py ebay import-finances` | Record those that match a sale as its costs |

@@ -582,7 +582,7 @@ def _read_manifest(backup: Path) -> VerificationResult:
         return VerificationResult(BackupStatus.INVALID, (message,))
 
     if not backup.is_dir():
-        return invalid("backup directory does not exist")
+        return invalid(f"there is no backup folder {os.path.abspath(backup)}")
     manifest_path = backup / MANIFEST_FILENAME
     if not manifest_path.is_file():
         return invalid("manifest.json is missing; this is not a complete Flipper backup")
