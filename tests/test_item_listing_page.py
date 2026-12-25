@@ -127,6 +127,18 @@ def test_marketplace_without_a_format_of_its_own_falls_back_to_ebay(browser, sto
     assert _chosen(browser.get(LISTING)) == "ebay"
 
 
+@pytest.mark.parametrize("marketplace", PLATFORMS, ids=lambda entry: entry.key)
+def test_the_sources_of_a_marketplaces_rules_are_named_links(browser, card, marketplace):
+    page = browser.get(f"{LISTING}?for={marketplace.key}").text
+    about = page.partition(f"About {marketplace.label}</summary>")[2].partition("</details>")[0]
+    links = re.findall(r'<a href="(https://[^"]+)"[^>]*>([^<]+)</a>', about)
+
+    assert [(html.unescape(name), html.unescape(address)) for address, name in links] == [
+        (source.name, source.address) for source in marketplace.sources
+    ]
+    assert "://" not in re.sub(r"<[^>]*>", "", about)  # an address is never printed as text
+
+
 def test_values_for_the_marketplace_form_stand_next_to_the_text(browser, store, card):
     page = _text(browser.get(LISTING))
     assert "Also enter on eBay Condition Used Price Not set" in page

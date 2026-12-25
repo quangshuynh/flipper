@@ -43,7 +43,7 @@
 {% if advice %}<h3>Worth a look</h3>{{ check_list(advice) }}{% endif %}
 {% if tests %}<details><summary>What to test on it</summary>{{ check_list(tests) }}</details>{% endif %}</section>{% endif %}
 <section class="panel"><details><summary>{{ 'About this text' if platform.key == 'plain' else 'About ' ~ platform.label }}</summary><ul class="checklist">{% for tip in platform.tips %}<li>{{ tip }}</li>{% endfor %}<li>Limits: {{ platform.limit_source }}.</li></ul>
-{% if platform.sources %}<p>{% for source in platform.sources %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer nofollow">Source {{ loop.index }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</details></section>
+{% if platform.sources %}<p>Where to check it: {% for source in platform.sources %}<a href="{{ source.address }}" target="_blank" rel="noopener noreferrer nofollow">{{ source.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</details></section>
 </div>
 
 <div class="stack posting-rest">
