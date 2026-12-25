@@ -134,6 +134,28 @@ def test_stock_figures_are_the_same_on_both_pages_and_say_what_they_leave_out(br
         )
 
 
+def test_what_the_stock_is_worth_leads_to_the_items_that_still_need_a_value(browser, store):
+    def leads_to(dashboard):
+        return re.search(r'<a href="([^"]+)"><span>They are worth about', dashboard.text)[1]
+
+    first, second = (add(store, name, "500") for name in ("RTX 4080", "SSD"))
+    ItemValues(store).set_own(first, value="600", valued_on="2026-12-01")
+    page = browser.get("/")
+    assert _figures(page)["They are worth about"] == ("USD 600.00", "1 of 2 items have a value")
+    assert leads_to(page) == "/inventory?needs=value"
+
+    ItemValues(store).set_own(second, value="150", valued_on="2026-09-01")
+    page = browser.get("/")
+    note = "All 2 items have a value. 1 value is older than 90 days"
+    assert _figures(page)["They are worth about"] == ("USD 750.00", note)
+    assert leads_to(page) == "/inventory?needs=value"
+
+    ItemValues(store).set_own(second, value="150", valued_on="2026-12-01")
+    page = browser.get("/")
+    assert _figures(page)["They are worth about"] == ("USD 750.00", "All 2 items have a value")
+    assert leads_to(page) == "/inventory"
+
+
 def test_an_unknown_part_of_the_cost_makes_the_unrealized_profit_an_upper_limit(browser, store):
     item = add(store, "SSD", "100")
     CostLedger(store).set_purchase_costs(item, PurchaseCosts(10000, True, None, 0))
@@ -574,6 +596,18 @@ def test_a_gain_on_refunds_can_be_the_only_result(browser, store):
     )
 
 
+def test_what_was_archived_without_a_loss_says_what_it_does_not_know(browser, store):
+    said = "What you archived without a loss is in none of the figures here:"
+    untaxed = add(store, "SSD", "50")
+    CostLedger(store).set_purchase_costs(untaxed, PurchaseCosts(5000, True, None, 0))
+    archive_item(store, untaxed, reason="kept")
+    assert f"{said} at least USD 50.00 for 1 item you kept." in _text(browser.get("/insights"))
+
+    archive_item(store, add(store, "Lot", "300"), reason="split")
+    both = "at least USD 50.00 for 1 item you kept and USD 300.00 for 1 item you split."
+    assert f"{said} {both}" in _text(browser.get("/insights"))
+
+
 def test_what_was_archived_without_a_loss_is_named(browser, store):
     assert "archived without a loss" not in browser.get("/insights").text
     for reason, cost in (("kept", "25"), ("kept", "10.50"), ("split", "300"), ("other", "7")):
@@ -627,6 +661,19 @@ def test_the_typical_sale_says_how_many_sales_it_rests_on(browser, store):
     # 10, 30, 70, and 71 days
     assert figures["Median time to sell"] == ("50 days", "From the day you bought it, 4 sales")
     assert figures["Average time to sell"] == ("45 days", "One slow sale can pull it up")
+
+
+def test_the_time_a_sale_took_says_what_it_rests_on(browser, store):
+    unknown = ("Unknown", "No purchase date is known")
+    _add(store, "Found in a box", paid="100")
+    sell(store, "Q0001", "2026-12-01", 15000)
+    figures = _figures(browser.get("/insights"))
+    assert figures["Median time to sell"] == figures["Average time to sell"] == unknown
+
+    sell(store, add(store, "A", "100", acquired="2026-11-21"), "2026-12-01", 15000)
+    figures = _figures(browser.get("/insights"))
+    assert figures["Median time to sell"] == ("10 days", "From the day you bought it, 1 sale")
+    assert figures["Average time to sell"] == ("10 days", "The same sale")
 
 
 def test_something_that_cost_nothing_has_a_profit_but_no_return(browser, store):

@@ -384,6 +384,12 @@ def test_the_price_is_no_question_once_a_buyer_has_agreed_on_one(browser, store)
     assert list(_tasks(browser)) == [CASES["accepted offer"].one]
 
 
+def test_the_price_is_no_question_once_the_item_is_gone(browser, store):
+    item = _leave_unchanged(store)
+    _sell(store, item)
+    assert list(_tasks(browser)) == [CASES["listing of something gone"].one]
+
+
 def test_missing_and_old_values_are_told_apart(browser, store):
     _ready(store, value_age=None)
     _ready(store, value_age=400)
@@ -450,6 +456,7 @@ def test_two_offers_for_one_item_lead_to_the_offers_of_that_item(browser, store)
         "Q0001",
         "/inventory/Q0001/selling#offers",
     )
+    assert '<strong class="is-urgent">2</strong>' in browser.get("/").text
 
 
 def test_every_marketplace_where_something_gone_is_still_online_is_named(browser, store):
@@ -534,6 +541,15 @@ def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, s
         assert re.search(rf'<optgroup label="Gaps in your records">.*{chosen}', page)
 
 
+def test_a_condition_is_only_missing_from_what_is_in_stock(browser, store):
+    without_details, without_condition, sold = (_ready(store) for _ in range(3))
+    details = parse_details({"category": "gpu", "brand": "MSI"})
+    ItemDetailsRepository(store).save(without_condition, details)
+    _sell(store, sold)
+    missing = sorted(_rows(browser, "/inventory?needs=condition"))
+    assert missing == [without_details, without_condition]
+
+
 def test_the_cost_of_the_stock_leads_to_the_items_whose_cost_is_not_complete(browser, store):
     _ready(store)
     unpriced, untaxed, sold, kept = (_ready(store) for _ in range(4))
@@ -566,6 +582,17 @@ def test_an_item_that_is_only_listed_somewhere_else_needs_no_ebay_link(browser, 
     assert list(_tasks(browser)) == ["listed item is not linked to eBay"]
 
 
+def test_only_a_listed_item_needs_both_numbers_of_its_ebay_listing(browser, store):
+    _ready(store, linked=False, status="acquired")
+    assert list(_tasks(browser)) == [CASES["not listed"].one]
+
+    half = _ready(store, linked=False)
+    store.update(half, marketplace="eBay", marketplace_item_id="110000000001")
+    assert _rows(browser, "/inventory?needs=ebay") == [half]
+    store.update(half, marketplace_sku=half)
+    assert list(_tasks(browser)) == [CASES["not listed"].one]
+
+
 def test_a_link_to_ebay_is_only_asked_for_while_ebay_is_connected(browser, store, ebay):
     item = _ready(store, linked=False)
     assert SellerOAuthConfig.connection_status_from_environment().connected is True
@@ -593,9 +620,13 @@ def test_the_listing_something_was_bought_from_is_no_link_to_ebay(browser, store
 
 
 def test_many_numbers_are_cut_short(browser, store):
-    items = [_ready(store, files=0) for _ in range(7)]
-    count, detail, link = _tasks(browser)["items have no photos or files"]
+    items = [_ready(store, files=0) for _ in range(5)]
+    waiting = "items have no photos or files"
+    # "And 1 more" would take as much room as the number itself.
+    assert _tasks(browser)[waiting][:2] == (5, "Q0001, Q0002, Q0003, Q0004, and Q0005")
 
+    items += [_ready(store, files=0) for _ in range(2)]
+    count, detail, link = _tasks(browser)[waiting]
     assert (count, detail) == (7, "Q0001, Q0002, Q0003, Q0004, and 3 more")
     assert sorted(_rows(browser, link)) == items
 

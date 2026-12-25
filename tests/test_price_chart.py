@@ -19,9 +19,8 @@ def _price(number, cents, kind=ComparableType.SOLD, **changes):
         price_cents=cents,
         buyer_shipping_cents=0,
         condition=ComparableCondition.USED_TESTED,
-        event_date=TODAY if kind is ComparableType.SOLD else None,
         observed_date=TODAY,
-        **changes,
+        **{"event_date": TODAY if kind is ComparableType.SOLD else None} | changes,
     )
 
 
@@ -92,6 +91,31 @@ def test_sold_and_asking_prices_have_rows_of_their_own():
     assert chart.band_x + chart.band_width == pytest.approx(chart.rows[0].dots[-1].x, abs=0.05)
 
 
+def test_the_line_in_the_shaded_part_stands_at_the_median():
+    chart = _chart(70_000, 71_000, 75_000)
+    assert chart.middle_x == chart.rows[0].dots[1].x
+
+
+def test_asking_prices_alone_have_no_shaded_part():
+    """Without a sold price there is no estimate, so there is nothing to shade or to explain."""
+    asking = [_price(number, 90_000 + number, ComparableType.ACTIVE_ASKING) for number in (1, 2)]
+    chart = _chart(rows=asking)
+    assert [row.label for row in chart.rows] == ["Asking"]
+    assert (chart.band_x, chart.band_width, chart.middle_x) == (None, 0.0, None)
+    assert "shaded" not in chart.caption
+
+    # A single sold price is no range either.
+    assert "shaded" not in _chart(70_000, rows=asking).caption
+
+
+def test_a_sold_price_without_a_date_says_only_that_it_was_sold():
+    chart = _chart(70_000, rows=[_price(9, 74_000, event_date=None)])
+    assert [dot.text for dot in chart.rows[0].dots] == [
+        "USD 700.00, sold 2026-12-22",
+        "USD 740.00, sold",
+    ]
+
+
 def test_a_price_that_was_left_out_is_still_drawn_and_says_so():
     chart = _chart(70_000, 74_000, rows=[_price(9, 20_000, excluded=True)])
     lowest = chart.rows[0].dots[0]
@@ -116,6 +140,12 @@ def test_the_price_shown_includes_shipping_and_adjustments():
     chart = _chart(70_000, rows=[adjusted])
 
     assert chart.rows[0].dots[0].text.startswith("USD 648.50, sold")
+
+
+def test_the_text_of_a_mark_runs_away_from_the_nearer_edge():
+    marks = (Mark("Left", 71_000), Mark("Middle", 75_000), Mark("Right", 79_000))
+    chart = _chart(70_000, 80_000, marks=marks)
+    assert [line.anchor for line in chart.lines] == ["start", "middle", "end"]
 
 
 def test_marks_have_texts_on_lines_of_their_own():

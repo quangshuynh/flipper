@@ -155,8 +155,7 @@ def _has_no_date(item: InventoryRecord, shelf: Shelf) -> bool:
 
 def _has_no_condition(item: InventoryRecord, shelf: Shelf) -> bool:
     details = shelf.details.get(item.internal_id)
-    known = details is not None and details.condition not in (None, "unknown")
-    return _in_stock(item) and not known
+    return _in_stock(item) and (details is None or details.condition is None)
 
 
 def _has_no_sale(item: InventoryRecord, shelf: Shelf) -> bool:
