@@ -596,7 +596,7 @@ def test_many_numbers_are_cut_short(browser, store):
     items = [_ready(store, files=0) for _ in range(7)]
     count, detail, link = _tasks(browser)["items have no photos or files"]
 
-    assert (count, detail) == (7, "Q0001, Q0002, Q0003, Q0004 and 3 more")
+    assert (count, detail) == (7, "Q0001, Q0002, Q0003, Q0004, and 3 more")
     assert sorted(_rows(browser, link)) == items
 
 

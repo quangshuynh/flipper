@@ -25,14 +25,15 @@
 
 {# What the lines above leave open, with the page where it can be entered. ``fees`` names fees that
    are not the ones planned for the item, ``listing`` is where the price was asked or offered, and
-   ``is_pricing`` is for the pricing page itself. #}
-{% macro estimate_notes(outcome, plan, page, fees='', listing=none, is_pricing=false) %}
+   ``is_pricing`` is for the pricing page itself. The plan of an item that is gone cannot change any
+   more, so only what it cost can still be entered. #}
+{% macro estimate_notes(outcome, plan, page, in_stock, fees='', listing=none, is_pricing=false) %}
 {% if outcome.roi is not none %}<p>{{ outcome.roi|limited_share(outcome.roi_bound, 'of what it cost you')|capital }}.</p>{% endif %}
 {% set missing = outcome.estimate.missing %}
-{% if missing or plan.cost_cents is none %}<p>Still needed for the profit: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
-{%- set needs_fees = fees and 'selling fees' in missing %}
-{%- set needs_shipping = listing and listing.buyer_shipping_cents is none %}
-{%- set needs_plan = not needs_fees and not is_pricing and missing|length > (1 if needs_shipping else 0) %}
+{% if missing or plan.cost_cents is none %}<p>{{ 'Still needed for the profit' if in_stock else 'Not entered before it left your stock' }}: {{ (missing + (() if plan.cost_cents is not none else ('what you paid',)))|join(', ') }}.
+{%- set needs_fees = in_stock and fees and 'selling fees' in missing %}
+{%- set needs_shipping = in_stock and listing and listing.buyer_shipping_cents is none %}
+{%- set needs_plan = in_stock and not needs_fees and not is_pricing and missing|length > (1 if needs_shipping else 0) %}
 {%- set links = [] %}
 {%- if needs_fees %}{% set links = links + [('/settings/fees', 'add fees')] %}{% endif %}
 {%- if needs_plan %}{% set links = links + [(page ~ '/pricing', 'open pricing')] %}{% endif %}

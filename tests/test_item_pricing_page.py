@@ -436,14 +436,31 @@ def test_the_plan_of_a_sold_item_stays_readable_but_not_changeable(browser, stor
     assert FeeProfiles(store).list() == []
 
 
-def test_an_archived_item_nobody_priced_does_not_ask_for_a_price(browser, store):
+@pytest.mark.parametrize("planned", [{}, {"shipping_cost": "8"}])
+def test_an_archived_item_nobody_priced_does_not_ask_for_a_price(browser, store, planned):
     _add(store, paid="80")
+    ItemPricing(store).save("Q0001", parse_pricing(planned))
     archive_item(store, "Q0001", reason="lost")
 
     page = browser.get(PRICING)
 
-    assert "Nothing was entered here before it left your stock." in _text(page)
+    assert "No asking price was entered before it left your stock." in _text(page)
     assert "Enter an asking price" not in _text(page)
+
+
+def test_an_unfinished_plan_of_a_lost_item_asks_for_nothing(browser, store):
+    _add(store, paid="80")
+    ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "150", "other_costs": "0"}))
+    assert "Still needed for the profit: selling fees" in _text(browser.get(PRICING))
+    archive_item(store, "Q0001", reason="lost")
+
+    text = _text(browser.get(PRICING))
+
+    assert (
+        "Not entered before it left your stock: selling fees, shipping the buyer pays, "
+        "shipping you pay." in text
+    )
+    assert "Still needed" not in text and "It still needs" not in text
 
 
 def test_a_repair_moves_the_break_even_price(browser, store):

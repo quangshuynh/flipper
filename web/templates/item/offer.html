@@ -10,9 +10,9 @@
 <div class="with-receipt">
 <section class="receipt" aria-labelledby="receipt-title">
 <h2 id="receipt-title">At {{ outcome.price_cents|cents }}</h2>
-<p>{{ 'The price you asked in return' if offer.counter_cents is not none else 'The price the buyer offers' }}. An estimate, not a result.{% if check.fees %} {{ check.fees }}.{% endif %}</p>
+<p>{% if offer.agreed_cents is not none %}The price you agreed on{% elif offer.counter_cents is not none %}The price you asked in return{% elif offer.undecided and in_stock %}The price the buyer offers{% else %}The price the buyer offered{% endif %}. An estimate, not a result.{% if check.fees %} {{ check.fees }}.{% endif %}</p>
 {{ s.estimate_lines(outcome, plan.cost_cents, plan.unknown_costs) }}
-{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, check.fees, check.listing) }}
+{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, in_stock, check.fees, check.listing) }}
 </section>
 
 <div class="stack">

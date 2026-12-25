@@ -406,4 +406,4 @@ def _named(item: InventoryRecord) -> str:
 def _names(numbers: Sequence[str]) -> str:
     if len(numbers) <= _NAMED + 1:
         return listed(numbers)
-    return f"{', '.join(numbers[:_NAMED])} and {len(numbers) - _NAMED} more"
+    return listed([*numbers[:_NAMED], f"{len(numbers) - _NAMED} more"])

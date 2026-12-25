@@ -61,7 +61,8 @@ def _against_lowest(plan: PricingPlan, price: int) -> str:
 def _against_asking(price: int, listing: ListingRecord | None) -> str:
     if listing is None or not listing.asking_price_cents:
         return ""
-    asked = f"the {format_money(listing.asking_price_cents)} you ask there"
+    verb = "ask" if listing.active else "asked"
+    asked = f"the {format_money(listing.asking_price_cents)} you {verb} there"
     share = f"{Decimal(price) / listing.asking_price_cents:.0%}"
     difference = price - listing.asking_price_cents
     if share == "100%" and difference:  # so close that only the rounding makes it all of it

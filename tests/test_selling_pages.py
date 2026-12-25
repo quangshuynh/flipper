@@ -543,6 +543,50 @@ def test_only_the_asking_price_itself_is_all_of_it(browser, store, item, amount,
     assert f"{said}. Received" in _text(browser.get(f"/inventory/{item}/selling"))
 
 
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ("accepted", "The price you agreed on."),
+        ("declined", "The price the buyer offered."),
+        ("expired", "The price the buyer offered."),
+    ],
+)
+def test_an_answered_offer_speaks_about_the_past(browser, store, item, answer, said):
+    _offer(store, item)
+    Offers(store).decide("O000001", answer, decided_on="2026-06-11")
+    text = _text(browser.get(f"/inventory/{item}/offers/O000001"))
+    assert f"At USD 480.00 {said} An estimate, not a result." in text
+
+
+def test_an_old_offer_asks_for_nothing_that_can_no_longer_be_planned(browser, store, item):
+    _plan(store, item, shipping_cost="")
+    listing = _list(store, item, buyer_shipping="0")
+    _offer(store, item, listing_id=listing.listing_id)
+    page = f"/inventory/{item}/offers/O000001"
+    before = _text(browser.get(page))
+    assert "Still needed for the profit: shipping you pay. Open pricing" in before
+
+    _press(browser, f"/inventory/{item}/sale", **_sale(listing="L000001"))
+
+    after = _text(browser.get(page))
+    assert "The price the buyer offered. An estimate, not a result." in after
+    assert "92% of the USD 520.00 you asked there" in after
+    assert "Not entered before it left your stock: shipping you pay." in after
+    assert "Still needed" not in after and "Open pricing" not in after
+
+
+def test_what_something_cost_can_be_entered_after_it_was_sold(browser, store):
+    item = _add(store, "Cooler")
+    _offer(store, item, amount="50")
+    _press(browser, f"/inventory/{item}/sale", **_sale(price="60"))
+    page = browser.get(f"/inventory/{item}/offers/O000001")
+    assert (
+        "Not entered before it left your stock: selling fees, shipping you pay, what you paid. "
+        "Enter what you paid"
+    ) in _text(page)
+    assert f'href="/inventory/{item}/costs">Enter what you paid</a>' in page.text
+
+
 def test_an_offer_that_would_lose_money_says_so(browser, store, item):
     _plan(store, item)
     listing = _list(store, item, buyer_shipping="0")

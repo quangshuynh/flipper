@@ -11,7 +11,7 @@
 <h2 id="receipt-title">At {{ outcome.price_cents|cents }}</h2>
 <p>If it sells for the full price. An estimate, not a result.{% if fees %} {{ fees }}.{% endif %}</p>
 {{ s.estimate_lines(outcome, plan.cost_cents, plan.unknown_costs) }}
-{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, fees, listing) }}
+{{ s.estimate_notes(outcome, plan, '/inventory/' ~ record.inventory_id, in_stock, fees, listing) }}
 </section>{% endif %}
 <div class="stack">
 {{ s.for_all_units(record, in_stock) }}
