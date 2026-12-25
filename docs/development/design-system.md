@@ -128,8 +128,8 @@ text when editing them.
 
 ## Known gaps
 
-- Remote marketplace photos are not shown on Deals cards because the CSP allows only same-origin
-  images; cards show a labeled placeholder instead.
+- The results of an eBay search have no photos, because the CSP allows only images from Flipper
+  itself.
 - Bundling an open-source display font would require adding `font-src 'self'` to the CSP.
 - There is a single light theme. Every color is a token on `:root`, so a dark variant needs only an
   alternate token block (a dark draft was explored during the redesign and set aside).
