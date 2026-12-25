@@ -10,10 +10,10 @@ iPhone / browser
   → Flipper single-user sign-in (web/security.py)
   → FastAPI/Jinja app, one Uvicorn process, one container instance
   → /var/data (Render persistent disk)
-       flipper/flipper_inventory.db     the one authoritative SQLite database
-       flipper/attachments/             attachment files
-       flipper/credentials/ebay-seller.json   file-backed eBay seller token
-       backups/                         Flipper backups (same disk: not disaster recovery)
+      flipper/flipper_inventory.db          the one authoritative database
+      flipper/attachments/                  attachment files
+      flipper/credentials/ebay-seller.json  eBay seller token
+      backups/                              backups, on the same disk
 ```
 
 There is exactly one writable authoritative database. There is no Postgres, no replication, and no
@@ -202,8 +202,8 @@ classification is unchanged.
 7. Create synthetic records to prove persistence. In the Render Shell (or SSH):
 
     ```bash
-    flipper inventory add --title "SYNTHETIC persistence probe" --source "synthetic" \
-      --acquired-at 2026-01-01 --cost 1.00
+    flipper inventory add --title "SYNTHETIC persistence probe" \
+      --source synthetic --acquired-at 2026-01-01 --cost 1.00
     flipper backup fingerprint
     ```
 
@@ -213,7 +213,8 @@ classification is unchanged.
 9. Rehearse backup and restore on the disk (never onto the active directory):
 
     ```bash
-    flipper backup create --output-dir /var/data/backups --name flipper-backup-rehearsal
+    flipper backup create --output-dir /var/data/backups \
+      --name flipper-backup-rehearsal
     flipper backup verify /var/data/backups/flipper-backup-rehearsal
     flipper backup restore /var/data/backups/flipper-backup-rehearsal \
       --destination /var/data/restore-rehearsal

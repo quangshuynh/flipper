@@ -104,7 +104,8 @@ they work without a script:
 - Amounts read `USD 1,234.56`, a loss says so in words, and dates are `2026-12-22`. Filters in
   `web/context.py` do this. `unbroken` keeps an amount or a date on one line.
 - An accepted form redirects to `#content`, so the confirmation is the first thing on the screen. A
-  refused one comes back with what was typed, and says what is wrong and how to correct it.
+  refused one comes back with what was typed. The page opens at that form, and what is wrong and how
+  to correct it stands right beside it (`f.problem()`, `refusals()` in `web/item_page.py`).
 - A form that creates something carries a one-time `form_token()`. Sending the same values twice
   creates one record. Other values are a new entry, because browsers bring back a page with its form
   filled in.
