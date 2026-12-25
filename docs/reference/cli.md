@@ -102,6 +102,9 @@ python main.py prospects watch P0002
 python main.py prospects show P0002
 ```
 
+`prospects watch` takes back a pass. It also takes back a purchase that you entered by mistake, once
+its item is archived with `inventory archive --reason entered_in_error`.
+
 These correct a price, leave it out of the estimate, count it again, or delete it:
 
 ```bash
@@ -329,7 +332,8 @@ The profit is **provisional** until the fees, the shipping, the refunds, and the
 sale are known, and the cost of the item too. A provisional profit is shown as *at most*, and a loss
 as *at least*, because a missing cost can only make it worse. `sales costs` enters what you know by
 now. What you leave out stays unknown, and `--nothing-else` says that there was no refund and no
-other cost. When you know everything at once, `sales record` takes the same options.
+other cost. If an amount of that kind is recorded already, the command names those that correct it or
+add another one. When you know everything at once, `sales record` takes the same options.
 `--fee-credit` is for fees that you got back. `sales costs` also takes `--never-known` for what you
 will never find out, and `--ask-again`. In place of `--marketplace`, `sales record` takes the number
 of an active listing with `--listing`.
@@ -347,10 +351,11 @@ python main.py sales cancel-return R000001
 
 These correct a sale. `sales edit` is for sales that you recorded by hand, because imported ones
 keep what eBay reported. `sales change-cost` corrects an amount that you entered, `sales add-cost`
-adds another one, and `sales remove-cost` takes one away. With `--effect increase` an amount raises
-the profit instead of lowering it. `--currency` has to be that of the sale, which it is when you
-leave it out. `sales confirm` says that you know all costs of one kind, and `sales unconfirm` takes
-that back. `sales void` takes a sale that never happened out of the books:
+adds another one, and `sales remove-cost` takes one away. A fee cannot go while more of it came back
+than would be left. With `--effect increase` an amount raises the profit instead of lowering it.
+`--currency` has to be that of the sale, which it is when you leave it out. `sales confirm` says
+that you know all costs of one kind, and `sales unconfirm` takes that back. `sales void` takes a
+sale that never happened out of the books:
 
 ```bash
 python main.py sales edit S000001 --price 236 --note "Paid by card"

@@ -114,7 +114,7 @@ def add_prospect_commands(prospects) -> None:
 
     for name, status, help_text in (
         ("pass", PASSED, "note that you will not buy it"),
-        ("watch", WATCHING, "take back a pass"),
+        ("watch", WATCHING, "take back a pass, or a purchase that was entered by mistake"),
     ):
         decide = add_command(prospects, name, _decide_prospect, help_text)
         decide.set_defaults(status=status)

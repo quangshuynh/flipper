@@ -4,8 +4,9 @@ A prospect is the manual form of ``deals/manual.py``, typed by the owner and che
 code, but kept in the database. Its asking price is what a seller wants and never becomes a cost:
 what was really paid is entered with the purchase and belongs to the inventory item.
 
-Passing on a prospect can be taken back. Buying it cannot: its comparables move to the new item,
-and the prospect stays as a read-only record of what was known before the purchase.
+Passing on a prospect can be taken back. When it is bought, its comparables move to the new item,
+and the prospect stays as a read-only record of what was known before the purchase. Only a purchase
+that was entered by mistake is taken back, once its item is archived as that.
 """
 
 from __future__ import annotations

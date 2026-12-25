@@ -59,8 +59,8 @@ def add_buy_command(prospects) -> None:
         "record that you bought it, as a new inventory item",
         more="The prices you found move to the item. From a plan in US dollars it takes over the "
         "fees you chose, the shipping you pay, other selling costs, and what you want to earn. "
-        "Title, category, source, condition, and notes are taken over unless you name others. This "
-        "cannot be taken back.",
+        "Title, category, source, condition, and notes are taken over unless you name others. If "
+        "it was a mistake, archive the item as entered_in_error, and watch the purchase again.",
     )
     buy.add_argument("prospect_id")
     buy.add_argument("--title", help="what it is")
