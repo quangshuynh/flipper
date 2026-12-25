@@ -12,7 +12,7 @@ from datetime import date
 
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
-from inventory.costs import CostBasis
+from inventory.costs import COST_PARTS, CostBasis
 from inventory.store import InventoryRecord
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
@@ -58,7 +58,7 @@ def item_figures(
     says why there is no value although somebody looked.
     """
     page = f"/inventory/{record.inventory_id}"
-    paid = _paid(record, page)
+    paid = _paid(record, sale, page)
     earlier = (_with_returned(record, sale, returned, f"{page}/selling"),) if returned else ()
     if record.status == "sold":
         return (paid, *(() if sale is None else _sold(sale)), *earlier)
@@ -79,11 +79,17 @@ def item_figures(
     )
 
 
-def _paid(record: InventoryRecord, page: str) -> Figure:
+def _paid(record: InventoryRecord, sale: SaleReportRow | None, page: str) -> Figure:
     basis = record.cost_basis
     path = f"{page}/costs"
     if basis.recorded is None:
-        return Figure("You paid", "", "Add the price to see any profit", path, "Unknown")
+        note = "Add the price to see any profit"
+        if _price_given_up(basis):
+            note = "You will never know the price"
+        elif sale is not None and sale.sale.currency != "USD":
+            # A price in US dollars gives this sale no profit either.
+            note = f"Still unknown: {', '.join(basis.missing)}"
+        return Figure("You paid", "", note, path, "Unknown")
     paid = basis.recorded
     if paid < 0:
         paid, note = paid - basis.expenses, "More than that came back"
@@ -96,6 +102,10 @@ def _paid(record: InventoryRecord, page: str) -> Figure:
     if basis.missing:
         note = f"Still unknown: {', '.join(basis.missing)}"
     return Figure("You paid", money(paid), note, path)
+
+
+def _price_given_up(basis: CostBasis) -> bool:
+    return COST_PARTS["purchase_price"] in basis.given_up
 
 
 def _worth(value: ValueRecord | None, why_none: str, page: str, today: date) -> Figure:
@@ -165,12 +175,10 @@ def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
     )
     cost = _selling_cost(row, path)
     if row.economics is None:
-        needs = (
-            "Needs what you paid"
-            if row.cost_basis.recorded is None
-            else f"Flipper does not convert {sale.currency}"
-        )
-        return sold, cost, Figure("You earned", "", needs, path, "Not known yet")
+        missing, why = "Not known yet", "Needs what you paid"
+        if sale.currency != "USD":
+            missing, why = "No result", f"Flipper does not convert {sale.currency}"
+        return sold, cost, Figure("You earned", "", why, path, missing)
     result = Result(row.economics.recorded_profit, row.bound)
     limit = _limit(result)
     note = f"{limit}. Some costs are unknown" if limit else "Final, every cost is confirmed"
@@ -219,6 +227,8 @@ def result_in_words(row: SaleReportRow) -> str:
         return "No result until you enter the refund."
     if row.sale.currency != "USD":
         return f"No result, because Flipper does not convert {row.sale.currency}."
+    if _price_given_up(row.cost_basis):
+        return "No result, because you will never know what you paid for the item."
     return "No result until you enter what you paid for the item."
 
 
@@ -331,6 +341,8 @@ def cost_when_it_left(record: InventoryRecord) -> str:
             return "What it cost you was never recorded."
         parts = " Give its parts that cost when you add them." if reason == "split" else ""
         return f"What it cost you, {cost}, no longer counts in any total.{parts}" if cost else ""
+    if _price_given_up(basis):
+        return "How much you lost stays unknown, because you will never know what you paid."
     if basis.recorded is None:
         return "How much you lost is unknown until you enter what you paid."
     if basis.recorded == 0 and basis.missing:

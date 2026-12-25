@@ -6,10 +6,11 @@ from decimal import Decimal
 import pytest
 
 from inventory.archive import archive_item
-from inventory.costs import CostLedger, parse_purchase_costs
+from inventory.costs import CostLedger, PurchaseCosts, parse_purchase_costs
 from inventory.details import ItemDetailsRepository, parse_details, same_product
 from inventory.intake import add_item, parse_new_item
-from inventory.store import InventoryStore
+from inventory.never_known import ask_again, stop_asking, stop_asking_about_sale
+from inventory.store import RECONCILIATION_CATEGORIES, InventoryStore
 from marketplace.fee_profiles import FeeProfiles
 from marketplace.listing_texts import ListingTexts
 from marketplace.listings import MarketplaceListings
@@ -22,7 +23,7 @@ from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts, parse_selling_costs
 from tests.page_forms import said
 from web.context import SubmittedForms, redirect
-from web.item_summary import cost_when_it_left, item_figures
+from web.item_summary import cost_when_it_left, item_figures, result_in_words
 from web.next_step import next_step
 
 TODAY = date(2026, 12, 22)
@@ -444,7 +445,43 @@ def test_a_sale_in_another_currency_shows_no_profit(store):
         sold_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
     earned = _figure(store, "You earned")
-    assert (earned.amount, earned.note) == ("", "Flipper does not convert CAD")
+    assert (earned.missing, earned.note) == ("No result", "Flipper does not convert CAD")
+    no_result = "Sold in CAD. Flipper converts nothing, so this sale has no result."
+    unknown = "marketplace fees, shipping you paid, refunds, other costs and credits"
+    assert _facts(store)[1].text == f"{no_result} Still unknown: {unknown}."
+
+    # Nobody is told to enter a price for the sake of a profit that never comes.
+    CostLedger(store).set_purchase_costs("Q0001", PurchaseCosts(None))
+    assert _figure(store, "You earned").note == "Flipper does not convert CAD"
+    assert _figure(store, "You paid").note == "Still unknown: purchase price"
+    assert _facts(store)[1].text == f"{no_result} Still unknown: purchase price, {unknown}."
+    for category in RECONCILIATION_CATEGORIES:
+        store.set_reconciliation_confirmation("S000001", category, confirmed=True)
+    stop_asking_about_sale(store, "S000001")
+    assert _facts(store)[1].text == no_result
+
+
+def test_a_price_that_was_given_up_is_not_asked_for(store):
+    _add(store, price="")
+    assert _figure(store, "You paid").note == "Add the price to see any profit"
+    stop_asking(store, "Q0001")
+    assert _figure(store, "You paid").note == "You will never know the price"
+
+    _sell(store, "2026-12-05", "700", ALL_KNOWN)
+    assert _figure(store, "You earned").note == "Needs what you paid"
+    row = load_item_sales(store, store.get("Q0001")).current
+    never = "No result, because you will never know what you paid for the item."
+    assert result_in_words(row) == never
+    ask_again(store, "Q0001")
+    row = load_item_sales(store, store.get("Q0001")).current
+    assert result_in_words(row) == "No result until you enter what you paid for the item."
+
+    lost = archive_item(store, _add(store, price=""), reason="lost")
+    assert cost_when_it_left(lost) == "How much you lost is unknown until you enter what you paid."
+    stop_asking(store, lost.inventory_id)
+    assert cost_when_it_left(store.get(lost.inventory_id)) == (
+        "How much you lost stays unknown, because you will never know what you paid."
+    )
 
 
 ALL_KNOWN = {"fees": "10", "shipping_cost": "0", "nothing_else": "yes"}

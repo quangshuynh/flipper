@@ -241,10 +241,14 @@ def _after_sale(record: InventoryRecord, sale: SaleReportRow | None) -> NextStep
     address = f"/sales/{sale.sale.sale_id}"
     if sale.profit_state is ProfitState.REALIZED:
         return NextStep("Sold, and every cost is confirmed.", (("Open the sale", address),))
+    currency = sale.sale.currency
+    result = "Sold, but the result is not final."
+    if currency != "USD":
+        result = f"Sold in {currency}. Flipper converts nothing, so this sale has no result."
     if sale.to_enter:
         of_item = len(sale.to_enter) == len(sale.cost_basis.to_enter)
         return NextStep(
-            f"Sold, but the result is not final. Still unknown: {', '.join(sale.to_enter)}.",
+            f"{result} Still unknown: {', '.join(sale.to_enter)}.",
             (
                 (
                     "Complete the costs",
@@ -254,6 +258,8 @@ def _after_sale(record: InventoryRecord, sale: SaleReportRow | None) -> NextStep
                 ),
             ),
         )
+    if currency != "USD":
+        return NextStep(result, (("Open the sale", address),))
     if sale.given_up:
         return NextStep(
             f"Sold. Some of its costs nobody will ever know: {', '.join(sale.given_up)}.",
