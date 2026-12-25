@@ -335,6 +335,7 @@ def test_a_listing_that_ebay_does_not_return_says_why(browser, monkeypatch, erro
         assert text in _text(page)
         assert "discovery" not in page.text and "raw detail" not in page.text
         assert ("Nothing was saved" in _text(page)) == (page is not opened)
+        assert ("There is nothing to show" in _text(page)) == (page is opened)
     assert _rows(browser) == []
 
 

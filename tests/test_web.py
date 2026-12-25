@@ -1202,6 +1202,34 @@ def test_a_search_leads_on_to_the_results_after_the_first_24(monkeypatch, tmp_pa
     assert asked == [0, 24, 0, 48]
 
 
+def test_a_search_without_a_match_says_what_to_try(monkeypatch, tmp_path):
+    client, _ = _client(monkeypatch, tmp_path)
+    for name in ("EBAY_DISCOVERY_CLIENT_ID", "EBAY_DISCOVERY_CLIENT_SECRET"):
+        monkeypatch.setenv(name, "example")
+    found = []
+
+    class Shop(_Discovery):
+        def search(self, *args, **kwargs):
+            return {"itemSummaries": list(found)}
+
+    monkeypatch.setattr(web_app, "_discovery", Shop)
+    unmatched = "No active listing matches"
+    advice = "Try broader keywords or fewer filters."
+
+    untouched = client.get("/deals").text
+    nothing = client.get("/deals?q=camera").text
+    found.append(_discovery_item())
+    something = client.get("/deals?q=camera").text
+
+    assert unmatched in nothing and advice in nothing
+    assert "<article" not in nothing and "Compare selected" not in nothing
+    # The words that were searched for are still in their field, so that they can be changed.
+    assert 'value="camera"' in nothing
+    for page in (untouched, something):
+        assert unmatched not in page and advice not in page
+    assert "eBay search is not set up" not in untouched + nothing + something
+
+
 def test_deal_acquisition_requires_actual_facts_and_uses_q_number(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
     monkeypatch.setattr(web_app, "_discovery", _Discovery)
