@@ -316,7 +316,14 @@ def test_an_order_that_was_imported_leads_to_its_sale(browser, store, monkeypatc
     assert 'Imported as <a href="/sales/S000001">S000001</a>' in page.text
     assert "</button>" not in _content(page)
 
-    SaleCorrections(store).void("S000001", reason="The buyer never paid")
+    corrections = SaleCorrections(store)
+    back = corrections.record_return("S000001", ReturnFacts("2026-09-25", 7500))
+    page = browser.get("/ebay/orders")
+    assert "Imported as S000001 . It came back on 2026-09-25." in _text(page)
+    assert "</button>" not in _content(page)
+
+    corrections.cancel_return(back.return_id)
+    corrections.void("S000001", reason="The buyer never paid")
     page = browser.get("/ebay/orders")
     assert 'You voided <a href="/sales/S000001">S000001</a>' in page.text
     assert "Import this sale" not in page.text
@@ -343,6 +350,26 @@ def test_a_canceled_order_is_not_offered_as_a_sale(browser, store, monkeypatch):
     assert text.count("The order was canceled, so there is nothing to import.") == 2
     assert "refunded, shipped Canceled" in text
     assert "Import this sale" not in page.text
+
+    # A sale that came back has no result any more, so there is nothing left to void.
+    back = ReturnFacts("2026-09-25", 7500)
+    SaleCorrections(store).record_return("S000001", back)
+    text = _text(browser.get("/ebay/orders"))
+    assert "Imported as S000001 . It came back on 2026-09-25." in text
+    assert "void that sale" not in text
+
+
+def test_no_amount_of_an_order_is_split_between_two_lines(browser, store, monkeypatch):
+    first, second = _linked(store), _linked(store, title="Ryzen 7 7700X", listing="120")
+    alone = _ebay_order(_order_line(sku=first))
+    both = [_order_line("line-1", first), _order_line("line-2", second)]
+    _mock_live_orders(monkeypatch, [alone, replace(_ebay_order(*both), order_id="order-2")])
+
+    page = _content(browser.get("/ebay/orders"))
+
+    amounts = re.findall(r"USD [\d,.]*\d", page)
+    assert len(amounts) > 10
+    assert re.findall(r'<span class="nowrap">(USD [\d,.]*\d)</span>', page) == amounts
 
 
 def test_an_order_that_was_canceled_since_the_page_was_opened_is_not_imported(

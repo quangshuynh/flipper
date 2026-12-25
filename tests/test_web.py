@@ -222,8 +222,8 @@ def test_ebay_sales_review_discovers_exact_match_without_mutating_local_state(
     assert response.status_code == 200
     assert "Olympus recorder" in response.text
     assert "USD 75.00" in response.text
-    assert "The buyer paid USD 8.07 to ship all 3 items together." in response.text
-    assert "USD 3.98 sales tax" in response.text
+    assert 'The buyer paid <span class="nowrap">USD 8.07</span> to ship all 3' in response.text
+    assert '<span class="nowrap">USD 3.98</span> sales tax' in response.text
     assert "It had no custom label" in response.text
     assert "No item has the label Q9999." in response.text
     assert response.text.count(">Import this sale</button>") == 1

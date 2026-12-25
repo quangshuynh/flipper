@@ -274,24 +274,25 @@ def _day_of(order: EbayOrder) -> str:
 def _recorded(sale: SaleRecord, line: EbayOrderLineItem, canceled: bool) -> dict[str, Any]:
     if sale.voided:
         return {"note": "You voided", "sale": sale}
+    after, action = _came_back(sale), ""
     if canceled:
-        after = "The order was canceled, so void that sale."
-        return {"note": "Imported as", "sale": sale, "after": after}
-    # Imports from before Flipper kept the parts of a price can still get them.
-    complete = sale.item_revenue is not None or line.line_item_cost is None
-    return {
-        "note": "Imported as",
-        "sale": sale,
-        "action": "" if complete else f"Complete {sale.sale_id}",
-    }
+        after = after or "The order was canceled, so void that sale."
+    elif sale.item_revenue is None and line.line_item_cost is not None:
+        # Imports from before Flipper kept the parts of a price can still get them.
+        action = f"Complete {sale.sale_id}"
+    return {"note": "Imported as", "sale": sale, "after": after, "action": action}
+
+
+def _came_back(sale: SaleRecord) -> str:
+    return f"It came back on {sale.returned_on}." if sale.returned else ""
 
 
 def _matched(
     order: EbayOrder, line: EbayOrderLineItem, item: InventoryRecord, sale: SaleRecord | None
 ) -> dict[str, Any]:
     if sale is not None:
-        after = f"It came back on {sale.returned_on}." if sale.returned else ""
-        return {"note": f"{item.inventory_id} was already sold as", "sale": sale, "after": after}
+        sold_as = f"{item.inventory_id} was already sold as"
+        return {"note": sold_as, "sale": sale, "after": _came_back(sale)}
     page = f"/inventory/{item.inventory_id}"
     if item.status not in IN_STOCK:
         return {
