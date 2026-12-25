@@ -109,8 +109,7 @@ def _populate(data_dir):
     _run(
         store.path,
         [
-            # An offer, an item value, a sale that was undone, and serial numbers have no
-            # public API that this test could use yet.
+            # The rest is written the way it is stored, so that these tests stand on their own.
             (
                 "INSERT INTO item_events (inventory_internal_id, occurred_at, kind, summary, "
                 "changes_json) VALUES (1, ?, 'edited', 'Notes changed', ?)",
@@ -435,6 +434,13 @@ def test_the_readme_explains_every_file_and_table(database, tmp_path, include_at
     assert max(map(len, readme.splitlines())) <= 100
     assert "2026-09-20 at 12:00:00 UTC" in readme
     assert "It is not a backup" in readme
+    assert "tables/sale_voids.csv says when you undid it." in readme
+    # What it promises has to fit this archive, which leaves out the serial numbers.
+    assert "It also contains serial numbers" not in readme
+    assert ("It also contains your photos and documents (2)" in readme) == include_attachments
+    assert ("other attachments: 2" in readme) != include_attachments
+    assert ("The files stay in Flipper's attachment folder." in readme) != include_attachments
+    assert "Nothing that Flipper has recorded was left out." not in readme
 
 
 def test_every_table_of_the_current_schema_has_a_description(tmp_path):
@@ -469,6 +475,13 @@ def test_an_empty_database_can_be_exported(tmp_path):
     assert _tables(members)["inventory_items"] == []
     assert _csv_rows(members["tables/inventory_items.csv"]) == []
     assert "Serial numbers: none recorded" in members["README.txt"].decode()
+
+    # Neither what was asked for nor what was left out counts while there is none of it.
+    readme = _members(portable_bytes(path, include_serials=True, now=NOW))["README.txt"].decode()
+    assert "It also contains serial numbers" not in readme
+    assert "Photos, receipts and other attachments: none recorded" in readme
+    assert "attachment folder" not in readme
+    assert "Nothing that Flipper has recorded was left out." not in readme
 
 
 # What is left out
@@ -576,6 +589,22 @@ def test_a_serial_number_repeated_in_typed_text_is_pointed_out(database, tmp_pat
     found = json.loads(members["manifest.json"])["left_out"][0]["still_in_text"]
     assert "inventory_items.notes" in found and "inventory_items.title" not in found
     assert "inventory_items.notes" in members["README.txt"].decode()
+
+
+def test_only_a_whole_and_long_enough_serial_number_is_pointed_out(database):
+    """A part of a number, or a number as short as a year, is all over the data."""
+    _run(database, [("UPDATE item_serials SET serial_number = '2023' WHERE label = 'Card'", ())])
+    store = InventoryStore(database)
+
+    def pointed_out(notes):
+        store.update("Q0002", notes=notes)
+        manifest = json.loads(_members(portable_bytes(database, now=NOW))["manifest.json"])
+        return "inventory_items.notes" in manifest["left_out"][0]["still_in_text"]
+
+    assert not pointed_out("Built in 2023 with part 4471 and a PSU")
+    assert pointed_out("The new one is PSU/4471-ZX.")
+    _run(database, [("UPDATE item_serials SET serial_number = 'A2023' WHERE label = 'Card'", ())])
+    assert pointed_out("The card says A2023")
 
 
 # Attachments
@@ -709,7 +738,12 @@ def test_the_same_data_and_time_give_the_same_bytes(database, tmp_path):
     assert export("second") == first
     # Two exports in a row could hide a clock time, because ZIP files only keep every other second.
     with zipfile.ZipFile(tmp_path / "first" / FILENAME) as archive:
-        assert {member.date_time for member in archive.infolist()} == {(2026, 9, 20, 12, 0, 0)}
+        members = archive.infolist()
+    assert {member.date_time for member in members} == {(2026, 9, 20, 12, 0, 0)}
+    # Linux and macOS give an unpacked file these rights, whichever system packed it.
+    assert {(member.create_system, member.external_attr >> 16) for member in members} == {
+        (3, 0o644)
+    }
 
     later = export_portable(database, tmp_path / "later", now=NOW + timedelta(seconds=1))
     assert later.path.name == "flipper-export-20260920T120001Z.zip"
@@ -722,6 +756,15 @@ def test_the_download_is_the_same_archive_as_the_file(database, tmp_path):
     assert result.path == tmp_path / "out" / FILENAME == tmp_path / "out" / export_filename(NOW)
     assert portable_bytes(database, now=NOW) == result.path.read_bytes()
     assert portable_bytes(database, include_serials=True, now=NOW) != result.path.read_bytes()
+
+
+def test_a_download_that_was_put_together_wrongly_is_not_handed_out(database, monkeypatch):
+    entry = portable._file_entry
+    monkeypatch.setattr(
+        portable, "_file_entry", lambda path, size, _sha256: entry(path, size, "0" * 64)
+    )
+    with pytest.raises(ExportError, match="README.txt was changed after the export"):
+        portable_bytes(database, now=NOW)
 
 
 def test_the_time_is_written_in_utc_and_must_be_unambiguous(database, tmp_path):
@@ -801,6 +844,9 @@ def test_a_database_from_an_older_flipper_is_exported_but_not_upgraded(tmp_path,
     assert result.schema_version == 15
     assert "item_serials" not in result.row_counts
     members = _members(result.path)
+    # It has no table that would say whether it is a demo or which sales were undone.
+    assert json.loads(members["manifest.json"])["demonstration_data"] is False
+    assert "sale_voids" not in members["README.txt"].decode()
     assert "tables/item_serials.csv" not in members
     assert _tables(members)["inventory_items"][0]["title"] == "Old item"
     assert _csv_rows(members["inventory.csv"])[0]["title"] == "Old item"
@@ -853,6 +899,37 @@ def test_a_failure_while_writing_leaves_no_partial_file(
     if expected is ExportError:
         assert "No space left on device" in str(caught.value)
     assert list((tmp_path / "out").iterdir()) == []
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (OSError(28, "No space left on device"), "No space left on device"),
+        (OSError("the disk is gone"), "the disk is gone"),
+    ],
+)
+def test_a_failure_of_the_disk_is_said_in_one_sentence(
+    database, tmp_path, scratch, monkeypatch, failure, reason
+):
+    def fail(*_arguments):
+        raise failure
+
+    export = export_portable(database, tmp_path / "earlier", now=NOW)
+    monkeypatch.setattr(portable, "_check_archive", fail)
+    with pytest.raises(ExportError) as caught:
+        verify_export(export.path)
+    assert str(caught.value) == f"the export could not be read: {reason}"
+
+    monkeypatch.setattr(portable, "_write_archive", fail)
+    for export in (
+        lambda: export_portable(database, tmp_path / "out" / "deeper", now=NOW),
+        lambda: portable_bytes(database, now=NOW),
+    ):
+        with pytest.raises(ExportError) as caught:
+            export()
+        assert str(caught.value) == f"the export could not be completed: {reason}"
+    assert list((tmp_path / "out" / "deeper").iterdir()) == []
     assert list(scratch.iterdir()) == []
 
 
@@ -1135,6 +1212,10 @@ def test_verify_refuses_what_is_not_an_export(exported, tmp_path):
         (_seal({**manifest, "row_counts": None}), "manifest.json was changed"),
         (_seal({**manifest, "files": []}), "manifest.json was changed"),
         (_seal({**manifest, "files": [*files, {**files[0], "path": []}]}), "manifest.json was"),
+        (_seal({**manifest, "files": [*files, "sales.csv"]}), "manifest.json was changed"),
+        (_seal({**manifest, "files": [*files, {"path": "a.csv"}]}), "manifest.json was changed"),
+        (_seal({**manifest, "files": files[:1]}), "manifest.json was changed"),
+        (_seal({**manifest, "left_out": ["serial numbers"]}), "manifest.json was changed"),
     ):
         with pytest.raises(ExportError, match=message):
             verify_export(with_manifest(value))
