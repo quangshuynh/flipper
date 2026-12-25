@@ -143,6 +143,13 @@ def test_every_authoritative_difference_changes_the_fingerprint(base, tmp_path, 
     assert fingerprint(variant(base, tmp_path, statement)) != fingerprint(base)
 
 
+def test_what_an_index_covers_is_part_of_the_fingerprint(base, tmp_path):
+    first = variant(base, tmp_path, "CREATE INDEX extra ON sales (currency)", name="first.db")
+    second = variant(base, tmp_path, "CREATE INDEX extra ON sales (quantity)", name="second.db")
+
+    assert fingerprint(first) != fingerprint(second)
+
+
 def test_row_insertion_order_does_not_affect_fingerprint(tmp_path):
     rows = [
         (3, "Q0003", "Three", None),

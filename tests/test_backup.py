@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import os
@@ -237,6 +238,14 @@ def source(tmp_path):
 def made(source, tmp_path):
     result = create_backup(source.database, tmp_path / "backups", name="b1", clock=lambda: NOW)
     return result.path
+
+
+@pytest.fixture(scope="module")
+def recorded(tmp_path_factory):
+    """The manifest of a complete backup, which no test may change."""
+    folder = tmp_path_factory.mktemp("recorded")
+    store = populate(folder / "data")
+    return create_backup(store.path, folder / "backups", clock=lambda: NOW).manifest
 
 
 # Backup creation
@@ -530,6 +539,23 @@ def test_many_missing_files_are_counted_instead_of_all_being_named(source, tmp_p
     assert message.endswith("; and 4 more files are missing")
 
 
+@pytest.mark.parametrize(
+    ("missing", "ending"), [(3, " removes its entry"), (4, "; and one more file is missing")]
+)
+def test_only_files_that_are_not_named_are_counted(source, tmp_path, monkeypatch, missing, ending):
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    for _copy in range(missing - 2):
+        AttachmentService(source.store).add("Q0001", tmp_path / "photo.jpg")
+    for file in source.attachments.iterdir():
+        file.unlink()
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+
+    assert str(refused.value).count("is missing: there is no file") == 3
+    assert str(refused.value).endswith(ending)
+
+
 def test_attachment_removal_in_flight_is_retried(source, tmp_path, monkeypatch):
     victim = sorted(source.attachments.iterdir())[0]
     parked = victim.with_name(".parked")
@@ -547,6 +573,63 @@ def test_attachment_removal_in_flight_is_retried(source, tmp_path, monkeypatch):
     assert result.manifest["source"]["capture_attempts"] == 2
     assert result.manifest["attachments"]["count"] == 2
     assert verify_backup(result.path).ok
+
+
+@pytest.mark.parametrize("for_good", [False, True])
+def test_a_file_that_vanishes_while_it_is_copied(source, tmp_path, monkeypatch, for_good):
+    copy_file, refusals = service._copy_file, []
+
+    def vanished(file, target):
+        if for_good or not refusals:
+            refusals.append(file)
+            raise FileNotFoundError(2, "No such file or directory", str(file))
+        return copy_file(file, target)
+
+    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setattr(service, "_copy_file", vanished)
+
+    if for_good:
+        with pytest.raises(BackupError, match="is missing: there is no file"):
+            create_backup(source.database, tmp_path / "out", name="vanished")
+        assert list((tmp_path / "out").iterdir()) == []
+    else:
+        result = create_backup(source.database, tmp_path / "out", name="vanished")
+        assert result.manifest["source"]["capture_attempts"] == 2
+        assert result.manifest["attachments"]["count"] == 2
+
+
+def test_a_folder_that_appears_during_the_backup_is_left_alone(source, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+
+    def appear(staging):
+        (out / "b1").mkdir()
+        (out / "b1" / "mine.txt").write_text("not a backup")
+        return verify_backup(staging)
+
+    monkeypatch.setattr(service, "verify_backup", appear)
+    with pytest.raises(BackupError, match="appeared during capture; refusing to overwrite"):
+        create_backup(source.database, out, name="b1")
+
+    assert [path.name for path in out.rglob("*")] == ["b1", "mine.txt"]
+
+
+def test_a_stored_file_name_cannot_lead_out_of_the_attachment_folder(source, tmp_path):
+    [photo] = AttachmentService(source.store).list("Q0002")
+    (source.data_dir / "outside.jpg").write_bytes(JPEG)
+    with closing(sqlite3.connect(source.database)) as connection:
+        connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute(
+            "UPDATE inventory_attachments SET stored_filename = '../outside.jpg' "
+            "WHERE attachment_id = ?",
+            (photo.attachment_id,),
+        )
+        connection.commit()
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+
+    assert str(refused.value) == (f"attachment {photo.attachment_id} has an unsafe stored filename")
+    assert list((tmp_path / "out").iterdir()) == []
 
 
 def test_attachment_size_disagreeing_with_metadata_is_refused(source, tmp_path):
@@ -718,10 +801,41 @@ def test_newer_schema_source_is_refused_and_not_modified(source, tmp_path):
         connection.execute("INSERT INTO schema_migrations (version) VALUES (?)", (99,))
     before = tree_digest(source.data_dir)
 
-    with pytest.raises(BackupError, match="newer"):
+    with pytest.raises(BackupError, match="^source database schema is newer than this Flipper"):
         create_backup(source.database, tmp_path / "out")
 
     assert tree_digest(source.data_dir) == before
+
+
+# An index that SQLite lost track of, which reading the tables would not show, and a confirmation
+# of a sale that does not exist.
+DAMAGE = {
+    "SQLite integrity_check reported 1 problem(s)": (
+        "PRAGMA writable_schema = ON",
+        "DELETE FROM sqlite_master WHERE name = 'extra'",
+    ),
+    "SQLite foreign_key_check reported 1 violation(s)": (
+        "INSERT INTO sale_reconciliation_confirmations VALUES (999, 'fees', '2026')",
+    ),
+}
+
+
+def damage(database: Path, problem: str) -> None:
+    with closing(sqlite3.connect(database)) as connection:
+        for statement in ("CREATE INDEX extra ON sales (currency)", *DAMAGE[problem]):
+            connection.execute(statement)
+        connection.commit()
+
+
+@pytest.mark.parametrize("problem", DAMAGE)
+def test_damaged_records_are_not_backed_up_as_if_they_were_whole(source, tmp_path, problem):
+    damage(source.database, problem)
+
+    with pytest.raises(BackupError) as refused:
+        create_backup(source.database, tmp_path / "out")
+
+    assert str(refused.value) == f"source database is not consistent: {problem}"
+    assert list((tmp_path / "out").iterdir()) == []
 
 
 def test_unsafe_backup_names_are_refused(source, tmp_path):
@@ -826,17 +940,33 @@ def test_invalid_sqlite_fails_even_with_resealed_hash(made):
     assert any("SQLite" in problem or "open" in problem for problem in result.problems)
 
 
-def test_foreign_key_inconsistency_fails(made):
-    with sqlite3.connect(made / "flipper_inventory.db") as connection:
-        connection.execute(
-            "INSERT INTO sale_reconciliation_confirmations VALUES (999, 'fees', '2026')"
-        )
+def test_another_database_fails_even_with_resealed_hash(made):
+    database = made / "flipper_inventory.db"
+    database.unlink()
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE notes (text TEXT)")
+    manifest = json.loads((made / "manifest.json").read_text())
+    manifest["database"]["sha256"] = hashlib.sha256(database.read_bytes()).hexdigest()
+    manifest["database"]["size_bytes"] = database.stat().st_size
+    write_manifest(made, manifest, seal=True)
+
+    result = verify_backup(made)
+
+    assert result.status is BackupStatus.INVALID
+    assert result.problems == (
+        "database has no schema_migrations table; it is not a Flipper database",
+    )
+
+
+@pytest.mark.parametrize("problem", DAMAGE)
+def test_a_damaged_database_fails_even_with_resealed_facts(made, problem):
+    damage(made / "flipper_inventory.db", problem)
     reseal(made)
 
     result = verify_backup(made)
 
     assert result.status is BackupStatus.INVALID
-    assert result.problems == ("SQLite foreign_key_check reported 1 violation(s)",)
+    assert result.problems == (problem,)
 
 
 def test_modified_manifest_fails_checksum(made):
@@ -920,6 +1050,25 @@ def test_database_schema_disagreeing_with_manifest_is_invalid(made):
     assert any("does not match manifest" in problem for problem in result.problems)
 
 
+def test_a_history_of_upgrades_with_a_gap_is_invalid(made):
+    with closing(sqlite3.connect(made / "flipper_inventory.db")) as connection:
+        connection.execute("DELETE FROM schema_migrations WHERE version = 5")
+        connection.commit()
+    reseal(made)
+
+    assert verify_backup(made).problems == ("schema_migrations history is not contiguous",)
+
+
+def test_a_manifest_with_another_history_of_upgrades_is_invalid(made):
+    manifest = json.loads((made / "manifest.json").read_text())
+    manifest["schema_migrations"].remove(5)
+    write_manifest(made, manifest, seal=True)
+
+    assert verify_backup(made).problems == (
+        "schema_migrations history does not match the manifest",
+    )
+
+
 def test_missing_attachment_fails(made):
     victim = sorted((made / "attachments").iterdir())[0]
     victim.unlink()
@@ -942,6 +1091,31 @@ def test_modified_attachment_fails(made):
     assert any(problem.endswith("sha256 does not match") for problem in result.problems)
 
 
+def test_an_attachment_that_differs_from_its_record_fails_even_when_resealed(made):
+    manifest = json.loads((made / "manifest.json").read_text())
+    [entry, _other] = manifest["attachments"]["files"]
+    file = made / entry["path"]
+    file.write_bytes(file.read_bytes() + b"more")
+    entry["sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
+    entry["size_bytes"] += len(b"more")
+    manifest["attachments"]["total_bytes"] += len(b"more")
+    write_manifest(made, manifest, seal=True)
+
+    assert verify_backup(made).problems == (
+        "attachment inventory does not match the database attachment records",
+    )
+
+
+def test_a_missing_part_of_a_backup_is_named(made, tmp_path):
+    without_files = shutil.copytree(made, tmp_path / "without-files")
+    shutil.rmtree(without_files / "attachments")
+    without_database = shutil.copytree(made, tmp_path / "without-database")
+    (without_database / "flipper_inventory.db").unlink()
+
+    assert "attachments directory is missing" in verify_backup(without_files).problems
+    assert verify_backup(without_database).problems == ("database file is missing",)
+
+
 @pytest.mark.parametrize("location", ["notes.txt", "attachments/extra.jpg"])
 def test_unexpected_files_make_backup_invalid(made, location):
     (made / location).write_bytes(b"extra")
@@ -960,14 +1134,104 @@ def test_missing_manifest_or_directory_is_not_a_backup(made, tmp_path):
     assert nowhere.problems == (f"there is no backup folder {tmp_path / 'nowhere'}",)
 
 
-def test_malformed_manifest_values_are_rejected(made):
-    manifest = json.loads((made / "manifest.json").read_text())
-    manifest["attachments"]["files"][0]["path"] = "attachments/../../escape.jpg"
-    write_manifest(made, manifest, seal=True)
+@pytest.mark.parametrize(
+    ("where", "value", "problem"),
+    [
+        ("created_at", 2026, "created_at is missing"),
+        ("flipper_schema_version", "29", "schema version is missing"),
+        ("flipper_schema_version", True, "schema version is missing"),
+        ("schema_migrations", 29, "schema_migrations is missing"),
+        ("schema_migrations", [1, "2"], "schema_migrations is missing"),
+        ("demonstration_data", "no", "demonstration_data is malformed"),
+        ("database", [], "database section is missing"),
+        ("database.filename", "other.db", "database filename is unexpected"),
+        ("database.sha256", 5, "database sha256 is malformed"),
+        ("database.sha256", "a" * 63, "database sha256 is malformed"),
+        ("database.size_bytes", "9", "database size is malformed"),
+        ("database.size_bytes", -1, "database size is malformed"),
+        ("logical_fingerprint", None, "logical fingerprint is missing"),
+        ("logical_fingerprint.algorithm", "v2", "logical fingerprint algorithm is not supported"),
+        ("logical_fingerprint.sha256", None, "logical fingerprint is malformed"),
+        ("logical_fingerprint.sha256", "none", "logical fingerprint is malformed"),
+        ("table_row_counts", [], "table_row_counts is malformed"),
+        ("table_row_counts.sales", "1", "table_row_counts is malformed"),
+        ("table_row_counts.sales", -1, "table_row_counts is malformed"),
+        ("counters", None, "counters are malformed"),
+        ("counters", {"q_number": 5}, "counters are malformed"),
+        ("counters.q_number", "5", "counters are malformed"),
+        ("credentials_included", None, "credentials_included must be false"),
+        ("credentials_included", True, "credentials_included must be false"),
+        ("attachments", None, "attachments section is missing"),
+        ("attachments.directory", "files", "attachment directory differs"),
+        ("attachments.files", None, "attachment file list is missing"),
+        ("attachments.files.0", "photo.jpg", "attachment entry is malformed"),
+        ("attachments.files.0.path", 5, "attachment path is unsafe"),
+        ("attachments.files.0.path", "photo.jpg", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/..", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/.hidden.jpg", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/a/b.jpg", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/a\\b.jpg", "attachment path is unsafe"),
+        ("attachments.files.0.path", "attachments/../../x.jpg", "attachment path is unsafe"),
+        ("attachments.files.0.attachment_id", None, "attachment ID is missing"),
+        ("attachments.files.0.size_bytes", "9", "attachment size is malformed"),
+        ("attachments.files.0.size_bytes", -1, "attachment size is malformed"),
+        ("attachments.files.0.sha256", None, "attachment sha256 is malformed"),
+        ("attachments.files.0.sha256", "none", "attachment sha256 is malformed"),
+        ("attachments.count", 3, "attachment count disagrees with files"),
+        ("attachments.total_bytes", 3, "attachment total bytes disagree with files"),
+    ],
+)
+def test_a_manifest_that_says_something_impossible_is_refused(
+    recorded, tmp_path, where, value, problem
+):
+    """Everything a manifest says is checked before anything else, so no other file is needed."""
+    manifest = copy.deepcopy(recorded)
+    *parents, last = (int(part) if part.isdigit() else part for part in where.split("."))
+    section = manifest
+    for part in parents:
+        section = section[part]
+    section[last] = value
+    write_manifest(tmp_path, manifest, seal=True)
 
-    result = verify_backup(made)
+    result = verify_backup(tmp_path)
 
-    assert result.problems == ("manifest is malformed: attachment path is unsafe",)
+    assert result.status is BackupStatus.INVALID
+    assert result.problems == (f"manifest is malformed: {problem}",)
+
+
+@pytest.mark.parametrize(
+    ("field", "problem"),
+    [
+        ("attachment_id", "attachment ID is duplicated"),
+        ("path", "attachment path is duplicated"),
+    ],
+)
+def test_a_manifest_that_lists_a_file_twice_is_refused(recorded, tmp_path, field, problem):
+    manifest = copy.deepcopy(recorded)
+    [first, second] = manifest["attachments"]["files"]
+    second[field] = first[field]
+    write_manifest(tmp_path, manifest, seal=True)
+
+    assert verify_backup(tmp_path).problems == (f"manifest is malformed: {problem}",)
+
+
+@pytest.mark.parametrize(
+    ("said", "problem"),
+    [
+        ([], "manifest does not describe a Flipper backup"),
+        ({"format": "flipper-portable-export"}, "manifest does not describe a Flipper backup"),
+        ({"format": "flipper-backup"}, "manifest format version is missing"),
+        ({"format": "flipper-backup", "format_version": "1"}, "manifest format version is missing"),
+    ],
+)
+def test_a_manifest_of_something_else_is_refused(tmp_path, said, problem):
+    (tmp_path / "manifest.json").write_text(json.dumps(said))
+
+    result = verify_backup(tmp_path)
+
+    assert result.status is BackupStatus.INVALID
+    assert result.problems == (problem,)
 
 
 def test_verification_works_after_backup_is_moved(made, tmp_path):
@@ -1080,6 +1344,41 @@ def test_restore_that_fails_equivalence_is_discarded(made, tmp_path, monkeypatch
     assert list((tmp_path / "parent").iterdir()) == []
 
 
+@pytest.mark.parametrize("changed", ["the database", "an attachment"])
+def test_a_backup_that_changes_while_it_is_restored_is_refused(
+    made, tmp_path, monkeypatch, changed
+):
+    copy_file = service._copy_file
+
+    def changed_meanwhile(file, target):
+        size, sha256 = copy_file(file, target)
+        is_database = file.name == "flipper_inventory.db"
+        return size, "0" * 64 if is_database == (changed == "the database") else sha256
+
+    monkeypatch.setattr(service, "_copy_file", changed_meanwhile)
+    message = "^(backup database|attachment [0-9a-f-]+) changed while restoring$"
+    with pytest.raises(RestoreError, match=message) as refused:
+        restore_backup(made, tmp_path / "parent" / "dest")
+
+    assert str(refused.value).startswith("backup database") == (changed == "the database")
+    assert list((tmp_path / "parent").iterdir()) == []
+
+
+def test_a_folder_that_appears_during_the_restore_is_left_alone(made, tmp_path, monkeypatch):
+    destination = tmp_path / "parent" / "dest"
+
+    def appear(backup, restored):
+        destination.mkdir()
+        (destination / "mine.txt").write_text("not a restore")
+        return verify_restored(backup, restored)
+
+    monkeypatch.setattr(service, "verify_restored", appear)
+    with pytest.raises(RestoreError, match="appeared during restore; refusing to overwrite"):
+        restore_backup(made, destination)
+
+    assert [path.name for path in (tmp_path / "parent").rglob("*")] == ["dest", "mine.txt"]
+
+
 def test_restore_refuses_active_and_ambiguous_locations(made, source, tmp_path):
     with pytest.raises(RestoreError, match="active database"):
         restore_backup(
@@ -1089,6 +1388,13 @@ def test_restore_refuses_active_and_ambiguous_locations(made, source, tmp_path):
         )
     with pytest.raises(RestoreError, match="active attachment"):
         restore_backup(made, source.attachments / "nested", active_database=source.database)
+    with pytest.raises(RestoreError, match="active attachment"):
+        restore_backup(
+            made,
+            tmp_path / "new-data",
+            active_database=source.database,
+            active_attachment_root=tmp_path / "new-data" / "attachments",
+        )
     with pytest.raises(RestoreError, match="inside the backup"):
         restore_backup(made, made / "attachments" / "restored")
     before = tree_digest(source.data_dir)
@@ -1123,6 +1429,14 @@ def test_verify_restored_detects_divergence(made, tmp_path):
     problems = verify_restored(made, destination).problems
     assert "logical fingerprint does not match the manifest" in problems
     assert "table inventory_items has 4 rows; manifest records 3" in problems
+
+
+def test_verify_restored_names_a_missing_attachment_folder(made, tmp_path):
+    destination = tmp_path / "restored"
+    restore_backup(made, destination)
+    shutil.rmtree(destination / "attachments")
+
+    assert "attachments directory is missing" in verify_restored(made, destination).problems
 
 
 def test_verify_restored_reports_missing_database(made, tmp_path):
