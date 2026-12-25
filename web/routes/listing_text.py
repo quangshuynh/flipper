@@ -25,7 +25,7 @@ from web.context import (
     redirect,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, explain, find_item, item_page
+from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
 
 router = APIRouter()
 
@@ -95,7 +95,7 @@ async def save_flaws(request: Request, inventory_id: str):
             record,
             chosen,
             sent_flaws=fields,
-            error_message=explain(exc),
+            problems={"flaws": explain(exc)},
             status_code=400,
         )
     return _back(record, chosen, message="Flaws saved.")
@@ -122,6 +122,7 @@ def _show(
     typed: tuple[str, str] | None = None,
     sent: dict[str, str] | None = None,
     sent_flaws: dict[str, str] | None = None,
+    problems: dict[str, str] | None = None,
     **context,
 ) -> Response:
     """Render the page. ``typed`` is a text to look at first, and what was sent came back."""
@@ -152,6 +153,7 @@ def _show(
         photos=_photos(store, record),
         photo_ideas=photo_checklist(facts, chosen),
         earlier_condition=ListingTexts(store).earlier_condition(record.inventory_id),
+        **refusals(problems, flaws=record.status in IN_STOCK),
         **context,
     )
 
@@ -197,5 +199,5 @@ def _usual_platform(
 
 
 def _back(record: InventoryRecord, chosen: Platform, *, message: str) -> Response:
-    page = f"/inventory/{record.inventory_id}/listing"
+    page = f"/inventory/{record.inventory_id}/listing#content"
     return redirect(page, **{"for": chosen.key, "message": message})

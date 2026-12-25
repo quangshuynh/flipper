@@ -557,7 +557,7 @@ def test_a_fee_that_was_not_filled_in_is_not_taken_for_no_fee(browser, store, mi
 
     assert page.status_code == 400
     assert "is required" in _text(page)
-    assert "put-away" in page.text and '<details class="panel put-away" open>' in page.text
+    assert '<details class="panel put-away" id="new" open>' in page.text
     assert FeeProfiles(store).list() == []
 
 

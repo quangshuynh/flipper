@@ -248,17 +248,39 @@ def test_a_listing_without_an_item_can_be_added(browser, store, monkeypatch):
     assert (record.title, record.acquisition_cost) == ("Samsung 9100 PRO 2TB", Decimal("150.00"))
 
 
-def test_a_refused_fact_keeps_what_was_typed(browser, store, monkeypatch):
-    _mock_live_listings(monkeypatch, [_listing("Q0007", "140", "Samsung 9100 PRO 2TB", "210.00")])
+def test_a_refused_fact_is_explained_beside_its_form_and_keeps_what_was_typed(
+    browser, store, monkeypatch
+):
+    listed = [
+        _listing("Q0005", "139", "Ryzen 7 7700X", "180.00"),
+        _listing("Q0007", "140", "Samsung 9100 PRO 2TB", "210.00"),
+    ]
+    _mock_live_listings(monkeypatch, listed)
     typed = {"acquisition_cost": "12x", "acquired_at": "2026-09-01", "source": "Micro Center"}
 
     refused = _press(browser, "/ebay/listings/import", item_id="140", sku="Q0007", **typed)
 
     assert refused.status_code == 400
-    assert "Acquisition cost must be a valid USD amount." in _text(refused)
-    assert "<details open><summary>Add Q0007 to your inventory" in refused.text
+    # The page opens at the form that was sent, and not at the one of the other listing.
+    assert 'action="/ebay/listings/import#add-Q0007"' in refused.text
+    before, _, form = refused.text.partition('<details id="add-Q0007" open>')
+    reason, _, fields = form.partition("<label")
+    assert "Acquisition cost must be a valid USD amount." in reason
+    assert 'role="alert"' not in before and "<details open" not in before
     for value in typed.values():
-        assert f'value="{value}"' in refused.text
+        assert f'value="{value}"' in fields
+    assert store.list() == []
+
+
+def test_a_listing_that_is_gone_is_explained_at_the_top(browser, store, monkeypatch):
+    """The page has no form for it any more, so nothing beside a form could say it."""
+    _mock_live_listings(monkeypatch, [_listing("Q0005", "139", "Ryzen 7 7700X", "180.00")])
+
+    refused = _press(browser, "/ebay/listings/import", item_id="140", sku="Q0007")
+
+    assert refused.status_code == 400
+    top = refused.text.partition("<table")[0]
+    assert 'role="alert"' in top and "Nothing was saved." in top
     assert store.list() == []
 
 

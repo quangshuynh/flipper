@@ -12,6 +12,6 @@
 {% if published %}<section class="panel" aria-labelledby="published-title"><h2 id="published-title">Published fees</h2>
 <p class="muted">Copied from each marketplace's own page on the day shown. Marketplaces change their fees, so compare with your last payout.</p>
 <ul class="ledger">{% for preset in published %}<li><div><strong>{{ preset.name }}</strong><small>{{ preset.summary }}</small><small>{{ 'Checked' if preset.source_url else 'Entered' }} {{ preset.checked_on }}{% if preset.source_url %}. <a href="{{ preset.source_url }}" target="_blank" rel="noopener noreferrer nofollow">Open the source</a>{% endif %}</small></div><form method="post" action="/settings/fees/published/{{ preset.key }}"><button class="button secondary small" type="submit" aria-label="Add {{ preset.name }}">Add</button></form></li>{% endfor %}</ul></section>{% endif %}
-<details class="panel put-away"{% if is_new %} open{% endif %}><summary>Enter your own</summary><form class="form" method="post" action="/settings/fees">{{ f.token() }}{{ p.fee_fields('new', fields, platforms) }}<div class="form-actions"><button type="submit">Add fees</button></div></form></details>
+<details class="panel put-away" id="new"{% if problems %} open{% endif %}><summary>Enter your own</summary>{{ f.problem('new') }}<form class="form" method="post" action="/settings/fees#new">{{ f.token() }}{{ p.fee_fields('new', fields, platforms) }}<div class="form-actions"><button type="submit">Add fees</button></div></form></details>
 </div>
 {% endblock %}

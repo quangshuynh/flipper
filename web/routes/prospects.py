@@ -57,7 +57,7 @@ from web.context import (
 )
 from web.edits import EditForm
 from web.fee_choices import fee_choices, own_fees
-from web.item_page import CORRECTABLE, explain
+from web.item_page import CORRECTABLE, explain, refusals
 from web.price_chart import Mark, asked
 
 router = APIRouter()
@@ -158,6 +158,7 @@ def _show(
     added: str = "",
     tried: str = "",
     fields: _Fields | None = None,
+    problems: _Fields | None = None,
     **context,
 ) -> Response:
     """Render the page. ``fields`` is a refused plan, which comes back with everything typed."""
@@ -171,13 +172,7 @@ def _show(
     except CORRECTABLE as exc:
         tried_cents = None
         context |= {"error_message": explain(exc), "status_code": 400}
-    # A form that the page no longer has cannot show its own problem, so the top of the page does.
-    for name, has_form in (
-        ("plan_problem", prospect.status != BOUGHT),
-        ("pass_problem", prospect.status == WATCHING),
-    ):
-        if name in context and not has_form:
-            context["error_message"] = context.pop(name)
+    can_change = prospect.status != BOUGHT
     outcome = plan.at_asking if tried_cents is None else plan.at(tried_cents)
     estimate = found["estimate"].value_cents
     form = _plan_form(plan, fields)
@@ -217,9 +212,14 @@ def _show(
             "pasted": {"observed_date": local_today().isoformat()},
             "import_problems": (),
             "import_omitted": 0,
-            "plan_problem": "",
-            "pass_problem": "",
             "reason": "",
+            **refusals(
+                problems,
+                plan=can_change,
+                add=can_change,
+                paste=can_change,
+                decision=prospect.status == WATCHING,
+            ),
             **context,
         },
     )
@@ -330,9 +330,8 @@ async def save_plan(request: Request, prospect_id: str):
         )
         plan = plans.save(prospect.prospect_id, read(form))
     except CORRECTABLE as exc:
-        return _show(
-            request, store, prospect, fields=fields, plan_problem=explain(exc), status_code=400
-        )
+        problems = {"plan": explain(exc)}
+        return _show(request, store, prospect, fields=fields, problems=problems, status_code=400)
     return _top(prospect, message=f"Assumptions saved.{_advice(plan)}{copied}")
 
 
@@ -392,7 +391,7 @@ async def pass_on(request: Request, prospect_id: str):
             store,
             prospect,
             reason=fields.get("note", ""),
-            pass_problem=explain(exc),
+            problems={"decision": explain(exc)},
             status_code=400,
         )
     return _top(prospect, message=f"You passed on {prospect.prospect_id}. Its research is kept.")

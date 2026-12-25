@@ -30,8 +30,8 @@
 </section>{% endif %}
 
 {% if in_stock %}
-<form class="panel form" method="post" action="{{ page }}/pricing" aria-labelledby="plan-title">{{ f.opened('plan') }}
-<h2 id="plan-title">Prices and assumptions</h2>
+<form class="panel form" id="plan" method="post" action="{{ page }}/pricing#plan" aria-labelledby="plan-title">{{ f.opened('plan') }}
+<h2 id="plan-title">Prices and assumptions</h2>{{ f.problem('plan') }}
 <div class="field-row">{{ f.money('plan', 'asking_price', 'Asking price', fields.get('asking_price', '')) }}{{ f.money('plan', 'minimum_offer', 'Lowest offer you accept', fields.get('minimum_offer', ''), hint='Only you see this.') }}</div>
 <fieldset><legend>Fees</legend>
 {{ f.choice('plan', 'fee_profile', 'Where you sell it', fee_choices, fields.get('fee_profile', ''), 'Use the fees below') }}

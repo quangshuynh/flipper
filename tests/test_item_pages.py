@@ -25,6 +25,8 @@ from web.context import unbroken
 from web.item_page import TABS
 
 SERIAL = "SN-4080-FE-00137"
+ITEM = "/inventory/Q0001"
+DEAL = "/deals/opportunities/P0001"
 
 
 @pytest.fixture
@@ -69,6 +71,13 @@ def _add(store, title="RTX 4080", *, paid=None, **fields):
     cost = {} if paid is None else {"price": paid, "all_in": "yes"}
     item = parse_new_item({"title": title, **cost, **fields}, now=store.now())
     return add_item(store, item).inventory_id
+
+
+def _watch(store) -> str:
+    """Add something that was seen for sale and is not bought yet."""
+    fields = {"title": "RX 7900 XT", "category": "gpu", "condition": "used_tested"}
+    offered = {"base_price": "500", "currency": "USD", "source": "facebook-marketplace"}
+    return Prospects(store).create(fields | offered).prospect_id
 
 
 # Adding an item
@@ -1014,25 +1023,48 @@ def test_a_mistake_about_the_trip_keeps_what_was_typed(browser, store):
     assert store.get_sourcing_travel("Q0001") is None
 
 
+FOUND_PRICES = "type,price\nsold,{}"
+FEES = {
+    "name": "Local shop",
+    "platform": "local",
+    "percent": "10",
+    **dict.fromkeys(("fixed", "minimum", "promoted", "payment_percent", "payment_fixed"), "0"),
+}
+
+
 @pytest.mark.parametrize(
-    ("path", "fields"),
+    ("action", "fields"),
     [
-        ("expenses", {"category": "repair", "amount": "5", "incurred_on": "2026-12-01"}),
-        ("expenses/E000001/void", {}),
-        ("expenses/E000001/restore", {}),
-        ("sourcing-travel", {"fuel_cost": "4"}),
-        ("sourcing-travel/clear", {"confirm": "1"}),
-        ("serials", {"serial_number": SERIAL}),
-        ("serials/00000000/remove", {}),
+        (f"{ITEM}/costs", {"price": "560", "all_in": "yes"}),
+        (f"{ITEM}/expenses", {"category": "repair", "amount": "5", "incurred_on": "2026-12-01"}),
+        (f"{ITEM}/expenses/E000001/void", {}),
+        (f"{ITEM}/expenses/E000001/restore", {}),
+        (f"{ITEM}/sourcing-travel", {"fuel_cost": "4"}),
+        (f"{ITEM}/sourcing-travel/clear", {"confirm": "1"}),
+        (f"{ITEM}/serials", {"serial_number": SERIAL}),
+        (f"{ITEM}/serials/00000000/remove", {}),
+        (f"{ITEM}/pricing", {"asking_price": "700"}),
+        (f"{ITEM}/listing/flaws", {"platform": "ebay", "flaws": "One fan rattles"}),
+        (f"{ITEM}/research/own-value", {"value": "650", "valued_on": "2026-06-20"}),
+        (
+            f"{ITEM}/research/comparables/import",
+            {"rows": FOUND_PRICES.format("640"), "observed_date": "2026-06-20"},
+        ),
+        (
+            f"{DEAL}/comparables/import",
+            {"rows": FOUND_PRICES.format("640"), "observed_date": "2026-06-20"},
+        ),
+        ("/settings/fees", FEES),
     ],
 )
-def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, path, fields):
-    """The answer is above the tabs' content. Opening at the form would scroll past it."""
+def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, action, fields):
+    """The answer is above everything else. Opening at the form would scroll past it."""
     _add(store, "RTX 4080", paid="560")
     CostLedger(store).add_expense(
         "Q0001", category="repair", amount="18.40", incurred_on="2026-12-01"
     )
-    answer = _press(browser, f"/inventory/Q0001/{path}", **fields)
+    _watch(store)
+    answer = _press(browser, action, **fields)
     assert answer.status_code == 303
     assert said(answer)
     assert answer.headers["location"].endswith("#content")
@@ -1041,21 +1073,43 @@ def test_the_answer_to_a_form_is_where_the_page_opens(browser, store, path, fiel
 @pytest.mark.parametrize(
     ("action", "fields"),
     [
-        ("/inventory/Q0001/notes", {"notes": "a" * 5_001}),
-        ("/inventory/Q0001/archive", {"reason": ""}),
-        ("/inventory/Q0001/serials", {"serial_number": ""}),
+        (f"{ITEM}/notes", {"notes": "a" * 5_001}),
+        (f"{ITEM}/archive", {"reason": ""}),
+        (f"{ITEM}/serials", {"serial_number": ""}),
+        (f"{ITEM}/costs", {"price": "4,20"}),
+        (f"{ITEM}/expenses", {"category": "repair", "amount": "-5"}),
+        (f"{ITEM}/sourcing-travel", {"fuel_cost": "abc"}),
+        (f"{ITEM}/pricing", {"asking_price": "abc"}),
+        (f"{ITEM}/listing/flaws", {"platform": "ebay", "flaws": "a" * 2_001}),
+        (f"{ITEM}/research/own-value", {"value": "abc"}),
+        (f"{ITEM}/research/comparables", {"price": "abc"}),
+        (f"{ITEM}/research/comparables/import", {"rows": FOUND_PRICES.format("abc")}),
+        (f"{ITEM}/research/comparables/import", {"rows": FOUND_PRICES.format("640")}),
+        (f"{ITEM}/listings", {"platform": ""}),
+        (f"{ITEM}/offers", {"amount": "abc"}),
+        (f"{ITEM}/sale", {"price": "abc"}),
+        (f"{DEAL}/comparables", {"price": "abc"}),
+        (f"{DEAL}/comparables/import", {"rows": FOUND_PRICES.format("abc")}),
+        (f"{DEAL}/plan", {"tax": "abc"}),
+        (f"{DEAL}/pass", {"note": "a" * 5_001}),
         ("/inventory/find-serial", {"serial_number": "unknown"}),
+        ("/sales/S000001/costs", {"fees": "abc"}),
         ("/sales/S000001/void", {"reason": "a" * 501}),
+        ("/settings/fees", {"name": ""}),
     ],
 )
-def test_a_refusal_beside_its_form_is_where_the_page_opens(browser, store, action, fields):
+def test_a_refusal_is_beside_its_form_and_where_the_page_opens(browser, store, action, fields):
     _add(store, "RTX 4080", paid="560")
     sold = {"marketplace": "eBay", "price": "200", "buyer_shipping": "0", "sold_on": "2026-06-20"}
     ManualSales(store).record(_add(store, "Ryzen 7 7700X"), parse_sale_facts(sold))
+    _watch(store)
     page = _press(browser, action, **fields)
     [anchor] = re.findall(rf'action="{re.escape(action)}#([\w-]+)"', page.text)
-    section = page.text.partition(f'id="{anchor}"')[2]
-    assert 0 < section.index('class="notice error"') < section.index(f'action="{action}')
+    before, _, section = page.text.partition(f'id="{anchor}"')
+    # It is read before the first field, and no heading of another part is in between.
+    reason, _, _fields = section.partition("<label")
+    assert 'class="notice error"' in reason and reason.count("<h2") <= 1
+    assert 'class="notice error"' not in before
     assert page.text.count('class="notice error"') == 1
 
 

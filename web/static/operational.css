@@ -165,7 +165,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 /* Forms with hints (partials/forms.html) */
 .form{display:grid;gap:1.1rem}
 .panel.form{max-width:980px}
-.form h2{margin:0}
+.form h2,.form>.notice{margin:0}
 .form fieldset,.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
 .stack>.panel{margin:0;max-width:none}.stack>.caution{margin:0}
 .detail-grid.is-uneven{align-items:start}

@@ -202,7 +202,7 @@ async def add_price(
         entered = parse_comparable({"currency": subject.currency, **fields}, today=local_today())
         record = Comparables(store).add(subject.number, entered)
     except CORRECTABLE as exc:
-        return show(price=fields, error_message=explain(exc), status_code=400)
+        return show(price=fields, problems={"add": explain(exc)}, status_code=400)
     return submitted_forms.remember(
         fields,
         redirect(f"{subject.page}#add", added=record.comparable_id),
@@ -225,16 +225,16 @@ async def import_prices(
             pasted=pasted,
             import_problems=exc.problems,
             import_omitted=exc.omitted,
-            error_message="Nothing was added yet. Correct these rows and paste them again.",
+            problems={"paste": "Nothing was added yet. Correct these rows and send them again."},
             status_code=400,
         )
     except CORRECTABLE as exc:
-        return show(pasted=pasted, error_message=explain(exc), status_code=400)
+        return show(pasted=pasted, problems={"paste": explain(exc)}, status_code=400)
     known = len(rows) - len(added)
     message = f"{len(added)} {'price' if len(added) == 1 else 'prices'} added."
     if known:
         message += f" {known} {'was' if known == 1 else 'were'} already there."
-    return redirect(subject.page, message=message)
+    return redirect(f"{subject.page}#content", message=message)
 
 
 def price_form(price: ComparableRecord, sent: Mapping[str, str] | None = None) -> EditForm:

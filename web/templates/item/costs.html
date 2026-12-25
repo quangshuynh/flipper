@@ -22,8 +22,8 @@
 </section>
 
 <div class="stack">
-<form class="panel form" method="post" action="{{ page }}/costs" aria-labelledby="purchase-title">{{ f.opened('purchase') }}
-<h2 id="purchase-title">What you paid</h2>
+<form class="panel form" id="purchase" method="post" action="{{ page }}/costs#purchase" aria-labelledby="purchase-title">{{ f.opened('purchase') }}
+<h2 id="purchase-title">What you paid</h2>{{ f.problem('purchase') }}
 <div class="field-row">{{ f.money('purchase', 'price', 'Price', purchase.get('price', '')) }}{{ f.money('purchase', 'tax', 'Tax', purchase.get('tax', '')) }}{{ f.money('purchase', 'shipping', 'Shipping to you', purchase.get('shipping', '')) }}</div>
 {{ f.check('purchase', 'all_in', 'The price is everything I paid', purchase.get('all_in') == 'yes', hint='Tax and shipping are included, or there were none. Leave both fields blank then.') }}
 <div class="form-actions"><button type="submit">Save purchase costs</button></div>
@@ -33,7 +33,7 @@
 <h2 id="added-title">Added since</h2>
 {% if expenses %}<ul class="ledger">{% for expense in expenses %}<li><div><strong>{{ expense.label }}</strong> <span class="nowrap">{{ expense.signed_cents|cents }}</span><small>{{ expense.incurred_on }}{% if expense.note %}, {{ expense.note }}{% endif %}</small></div><form method="post" action="{{ page }}/expenses/{{ expense.expense_id }}/void"><button class="button secondary small" type="submit" aria-label="Void {{ expense.label }} {{ expense.expense_id }}">Void</button></form></li>{% endfor %}</ul>
 {% else %}<p class="muted">Repairs, parts, thermal paste, a cable you had to buy. Money you got back from the seller goes here too and lowers the cost.</p>{% endif %}
-<form class="form" method="post" action="{{ page }}/expenses">{{ f.token() }}
+<form class="form" id="expense" method="post" action="{{ page }}/expenses#expense">{{ f.token() }}{{ f.problem('expense') }}
 <div class="field-row">{{ f.choice('expense', 'category', 'What for', categories, expense.get('category', ''), 'Choose', credits|join(' and ') ~ ' lower the cost.', required=true) }}{{ f.money('expense', 'amount', 'Amount', expense.get('amount', ''), required=true) }}{{ f.field('expense', 'incurred_on', 'Date', expense.get('incurred_on', ''), kind='date', required=true) }}</div>
 {{ f.field('expense', 'note', 'Note', expense.get('note', ''), maxlength=500, optional=true) }}
 <div class="form-actions"><button class="button secondary" type="submit">Add cost</button></div></form>
@@ -43,7 +43,7 @@
 <section class="panel" id="travel" aria-labelledby="travel-title"><h2 id="travel-title">Actual sourcing travel</h2>
 <p class="muted">The trip to fetch it. Fuel and other expenses count as cost; miles and minutes are only for you. A sale stays provisional while one of the two amounts is unknown, so enter 0 where there was none.</p>
 {% if linked_snapshots %}<p>Expected / modeled travel: {% for snapshot in linked_snapshots %}<a href="/deals/history/{{ snapshot.snapshot_id }}">{{ snapshot.saved_at[:10] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-<form class="form" method="post" action="{{ page }}/sourcing-travel">{{ f.opened('travel') }}
+<form class="form" method="post" action="{{ page }}/sourcing-travel#travel">{{ f.opened('travel') }}{{ f.problem('travel') }}
 <div class="field-row"><div class="field"><label for="travel-miles">Round-trip miles</label><input id="travel-miles" name="round_trip_miles" inputmode="decimal" value="{{ trip.get('round_trip_miles', '') }}"{{ f.describe('travel', 'round_trip_miles') }}>{{ f.newer('travel', 'round_trip_miles') }}</div>
 <div class="field"><label for="travel-minutes">Travel minutes</label><input id="travel-minutes" name="travel_minutes" inputmode="numeric" value="{{ trip.get('travel_minutes', '') }}"{{ f.describe('travel', 'travel_minutes') }}>{{ f.newer('travel', 'travel_minutes') }}</div>
 <div class="field"><label for="travel-fuel">Fuel (USD)</label><input id="travel-fuel" name="fuel_cost" inputmode="decimal" value="{{ trip.get('fuel_cost', '') }}"{{ f.describe('travel', 'fuel_cost') }}>{{ f.newer('travel', 'fuel_cost') }}</div>

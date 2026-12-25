@@ -47,7 +47,6 @@ def _show(request: Request, **context) -> Response:
             "published": profiles.unused_presets(),
             "platforms": tuple(CHANNELS.items()),
             "fields": NEW_PROFILE,
-            "is_new": False,
             **context,
         },
     )
@@ -67,11 +66,9 @@ async def add_profile(request: Request):
         store = open_store()
         profile = FeeProfiles(store).create(parse_profile(fields, now=store.now()))
     except CORRECTABLE as exc:
-        return _show(
-            request, fields=fields, is_new=True, error_message=explain(exc), status_code=400
-        )
+        return _show(request, fields=fields, problems={"new": explain(exc)}, status_code=400)
     return submitted_forms.remember(
-        fields, redirect("/settings/fees", message=f"{profile.name} added.")
+        fields, redirect("/settings/fees#content", message=f"{profile.name} added.")
     )
 
 

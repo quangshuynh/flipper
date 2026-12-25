@@ -73,7 +73,7 @@ from web.deal_comparison import (
     from_plan,
     side_by_side,
 )
-from web.item_page import explain
+from web.item_page import explain, refusals
 from web.passwords import verify_password
 from web.possible_purchases import possible_purchases
 from web.saved_research import came_back, comparisons, saved_research, verdict
@@ -787,10 +787,12 @@ def _ebay_listings_page(
     request: Request,
     *,
     entered: Mapping[str, str] | None = None,
+    problem: str = "",
     status_code: int = 200,
-    **context,
 ):
-    page = {"section": "ebay", "title": "eBay listings", "entered": entered or {}, **context}
+    """Show the active listings. ``entered`` came back from one of the forms, and why it did."""
+    entered = entered or {}
+    page = {"section": "ebay", "title": "eBay listings", "entered": entered}
     try:
         rows = ebay_account.listing_rows(_live_listing_results(_store()))
     except _NO_LISTINGS as exc:
@@ -798,6 +800,7 @@ def _ebay_listings_page(
         return _render(
             request, "ebay_listings.html", obstacle=stop, status_code=stop.status_code, **page
         )
+    has_form = any(row.adds == entered.get("sku") for row in rows)
     return _render(
         request,
         "ebay_listings.html",
@@ -805,6 +808,7 @@ def _ebay_listings_page(
         rows=rows,
         to_link=sum(row.can_link for row in rows),
         status_code=status_code,
+        **refusals({"add": problem} if problem else None, add=has_form),
         **page,
     )
 
@@ -898,13 +902,14 @@ async def ebay_listing_import(request: Request):
             acquisition_cost=fields.get("acquisition_cost"),
         )
     except _NO_LISTINGS as exc:
-        return _redirect("/ebay/listings", error_message=ebay_account.nothing_changed(exc))
+        why = ebay_account.nothing_changed(exc)
+        return _redirect("/ebay/listings#content", error_message=why)
     except (InventoryValidationError, ValueError) as exc:
         return await run_in_threadpool(
             _ebay_listings_page,
             request,
             entered=fields,
-            error_message=explain(exc),
+            problem=explain(exc),
             status_code=400,
         )
     return _redirect(

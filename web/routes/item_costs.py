@@ -31,7 +31,7 @@ from web.context import (
     submitted_forms,
 )
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, asking, explain, find_item, item_page
+from web.item_page import CORRECTABLE, asking, explain, find_item, item_page, refusals
 
 router = APIRouter()
 
@@ -73,6 +73,7 @@ def _render(
     purchase: dict[str, str] | None = None,
     expense: dict[str, str] | None = None,
     trip: dict[str, str] | None = None,
+    problems: dict[str, str] | None = None,
     **context,
 ):
     expenses = CostLedger(store).list_expenses(record.inventory_id)
@@ -94,6 +95,7 @@ def _render(
         travel=travel,
         trip=fetched.values,
         linked_snapshots=store.list_research_snapshots(record.inventory_id),
+        **refusals(problems, purchase=True, expense=True, travel=True),
         **context,
     )
 
@@ -119,10 +121,10 @@ async def save_purchase_costs(request: Request, inventory_id: str):
         )
         CostLedger(store).set_purchase_costs(record.inventory_id, costs)
     except CORRECTABLE as exc:
-        return _render(
-            request, store, record, purchase=fields, error_message=explain(exc), status_code=400
-        )
-    return redirect(f"/inventory/{record.inventory_id}/costs", message="Purchase costs saved.")
+        problems = {"purchase": explain(exc)}
+        return _render(request, store, record, purchase=fields, problems=problems, status_code=400)
+    path = f"/inventory/{record.inventory_id}/costs#content"
+    return redirect(path, message="Purchase costs saved.")
 
 
 @router.post("/inventory/{inventory_id}/costs/never-known")
@@ -160,9 +162,8 @@ async def add_expense(request: Request, inventory_id: str):
             note=fields.get("note", ""),
         )
     except CORRECTABLE as exc:
-        return _render(
-            request, store, record, expense=fields, error_message=explain(exc), status_code=400
-        )
+        problems = {"expense": explain(exc)}
+        return _render(request, store, record, expense=fields, problems=problems, status_code=400)
     return submitted_forms.remember(
         fields,
         redirect(
@@ -224,9 +225,8 @@ async def save_sourcing_travel(request: Request, inventory_id: str):
             note=fields.get("note", ""),
         )
     except (InventoryValidationError, SourcingTravelValidationError) as exc:
-        return _render(
-            request, store, record, trip=fields, error_message=explain(exc), status_code=400
-        )
+        problems = {"travel": explain(exc)}
+        return _render(request, store, record, trip=fields, problems=problems, status_code=400)
     path = f"/inventory/{record.inventory_id}/costs#content"
     return redirect(path, message="Actual sourcing travel saved.")
 

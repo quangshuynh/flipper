@@ -17,7 +17,7 @@ from research.values import ItemValues
 from web.context import open_store, post_fields, redirect
 from web.edits import EditForm
 from web.fee_choices import fee_choices, own_fees
-from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
+from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
 
 router = APIRouter()
 
@@ -33,6 +33,7 @@ def _show(
     *,
     tried: str = "",
     fields: dict[str, str] | None = None,
+    problems: dict[str, str] | None = None,
     **context,
 ) -> Response:
     in_stock = record.status in IN_STOCK
@@ -68,6 +69,7 @@ def _show(
         edits={form.scope: form},
         tried=tried,
         has_sale=load_item_sales(store, record).current is not None,
+        **refusals(problems, plan=in_stock),
         **context,
     )
 
@@ -91,7 +93,7 @@ async def save_pricing(request: Request, inventory_id: str):
         )
         pricing.save(record.inventory_id, parse_pricing(form))
     except CORRECTABLE as exc:
-        return _show(
-            request, store, record, fields=fields, error_message=explain(exc), status_code=400
-        )
-    return redirect(f"/inventory/{record.inventory_id}/pricing", message=f"Pricing saved.{copied}")
+        problems = {"plan": explain(exc)}
+        return _show(request, store, record, fields=fields, problems=problems, status_code=400)
+    page = f"/inventory/{record.inventory_id}/pricing#content"
+    return redirect(page, message=f"Pricing saved.{copied}")

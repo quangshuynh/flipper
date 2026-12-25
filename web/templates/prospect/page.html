@@ -44,7 +44,7 @@
 
 {% if can_change %}<form class="panel form" id="plan" method="post" action="{{ page }}/plan#plan" aria-labelledby="plan-title">{{ f.opened('plan') }}
 <h2 id="plan-title">Your assumptions</h2>
-{% if plan_problem %}<p class="notice error" role="alert">{{ plan_problem }}</p>{% endif %}
+{{ f.problem('plan') }}
 {% if plan.suggested_by %}<p class="muted">The fees and what you want to earn are taken over from <a href="/deals/opportunities/{{ plan.suggested_by }}">{{ plan.suggested_by }}</a>, the last one you planned.</p>{% endif %}
 <fieldset><legend>Selling it</legend>
 <div class="field-row">{{ f.field('plan', 'expected_resale', 'Expected selling price (' ~ money ~ ')', fields.get('expected_resale', ''), plan.outdated_expectation ~ '. Save it again if you still expect it.' if plan.outdated_expectation else 'For a lot, the price of the whole lot.', kind='decimal') }}{{ f.field('plan', 'outbound_shipping', 'Shipping you pay (' ~ money ~ ')', fields.get('outbound_shipping', ''), 'Label, box, and packing. 0 when the buyer picks it up.', kind='decimal') }}{{ f.field('plan', 'other_selling_cost', 'Other selling costs (' ~ money ~ ')', fields.get('other_selling_cost', ''), kind='decimal') }}</div>
@@ -83,8 +83,8 @@
 {% if saved_copy %}<p>The latest one is from <a href="/deals/history/{{ saved_copy.snapshot_id }}">{{ saved_copy.saved_at|moment }}</a>.</p>{% endif %}
 {% if can_change %}<form method="post" action="{{ page }}/snapshot"><input type="hidden" name="save_token" value="{{ save_token }}"><button class="button secondary" type="submit">Save snapshot</button></form>{% endif %}</section>{% endif %}
 
-{% if prospect.status == 'watching' %}<details class="panel put-away" id="pass"{% if pass_problem %} open{% endif %}><summary>Pass on it</summary>
-<form class="form" method="post" action="{{ page }}/pass#pass">{% if pass_problem %}<p class="notice error" role="alert">{{ pass_problem }}</p>{% endif %}
+{% if prospect.status == 'watching' %}<details class="panel put-away" id="pass"{% if problems.decision %} open{% endif %}><summary>Pass on it</summary>
+{{ f.problem('decision') }}<form class="form" method="post" action="{{ page }}/pass#pass">
 <p class="muted">It moves out of your list, and you can watch it again at any time.</p>
 {{ f.area('pass', 'note', 'Why', reason, maxlength=note_max, rows=2, optional=true) }}
 <div class="form-actions"><button class="button secondary" type="submit">Pass on it</button></div></form></details>{% endif %}

@@ -22,7 +22,7 @@ from research.values import FROM_COMPARABLES, ItemValues, ValueRecord, current_o
 from web import evidence
 from web.context import local_today, open_store, post_fields, redirect, submitted_forms, today
 from web.edits import EditForm
-from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page
+from web.item_page import CORRECTABLE, IN_STOCK, explain, find_item, item_page, refusals
 from web.price_chart import Mark, asked
 
 router = APIRouter()
@@ -64,8 +64,10 @@ def _show(
     *,
     query: str = "",
     added: str = "",
+    problems: dict[str, str] | None = None,
     **context,
 ) -> Response:
+    in_stock = record.status in IN_STOCK
     subject = replace(_subject(store, record), marks=_marks(store, record))
     records = Comparables(store).list(record.inventory_id)
     found = evidence.evidence(records, subject, query=query, added=added)
@@ -97,6 +99,7 @@ def _show(
             "own": {"valued_on": local_today().isoformat()},
             "import_problems": (),
             "import_omitted": 0,
+            **refusals(problems, own=in_stock, add=in_stock, paste=in_stock),
             **context,
         },
     )
@@ -258,8 +261,7 @@ async def set_own_value(request: Request, inventory_id: str):
             note=fields.get("note", ""),
         )
     except CORRECTABLE as exc:
-        return _show(
-            request, store, record, own=fields, error_message=explain(exc), status_code=400
-        )
-    page = f"/inventory/{record.inventory_id}/research"
+        problems = {"own": explain(exc)}
+        return _show(request, store, record, own=fields, problems=problems, status_code=400)
+    page = f"/inventory/{record.inventory_id}/research#content"
     return submitted_forms.remember(fields, redirect(page, message=_recorded(values, value)))

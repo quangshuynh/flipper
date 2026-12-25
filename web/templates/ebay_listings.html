@@ -16,8 +16,8 @@
 <td data-label="Asking price">{% if row.price %}<span class="nowrap">{{ row.price }}</span>{% else %}{{ v.unknown() }}{% endif %}{% if row.available and row.available > 1 %}<small>{{ row.available }} available</small>{% endif %}</td>
 <td class="whole-row" data-label="In Flipper">{% if row.badge %}<span class="badge {{ row.tone }}">{{ row.badge }}</span>{% endif %}
 {% if row.item and not row.badge %}<p>{{ row.note }} <a href="/inventory/{{ row.item.inventory_id }}">{{ row.item.inventory_id }}</a><small>{{ row.item.title }}</small></p>{% else %}<p>{{ row.note }}{% if row.item %} <a class="nowrap" href="/inventory/{{ row.item.inventory_id }}">Open {{ row.item.inventory_id }}</a>{% endif %}</p>{% endif %}
-{% if row.adds %}<details{% if entered.get('sku') == row.adds %} open{% endif %}><summary>Add {{ row.adds }} to your inventory</summary>
-<form class="stacked-form" method="post" action="/ebay/listings/import"><input type="hidden" name="item_id" value="{{ row.item_id }}"><input type="hidden" name="sku" value="{{ row.adds }}">{% set kept = entered if entered.get('sku') == row.adds else {} %}
+{% if row.adds %}{% set is_refused = entered.get('sku') == row.adds %}<details id="add-{{ row.adds }}"{% if is_refused %} open{% endif %}><summary>Add {{ row.adds }} to your inventory</summary>{% if is_refused %}{{ f.problem('add') }}{% endif %}
+<form class="stacked-form" method="post" action="/ebay/listings/import#add-{{ row.adds }}"><input type="hidden" name="item_id" value="{{ row.item_id }}"><input type="hidden" name="sku" value="{{ row.adds }}">{% set kept = entered if is_refused else {} %}
 <p class="muted">Enter what you know. A blank field stays unknown, and 0 says that it was free.</p>
 {{ f.money(row.adds, 'acquisition_cost', 'What you paid in total', kept.get('acquisition_cost', '')) }}{{ f.field(row.adds, 'acquired_at', 'Bought on', kept.get('acquired_at', ''), kind='date') }}{{ f.field(row.adds, 'source', 'Bought from', kept.get('source', ''), maxlength=200) }}
 <button type="submit">Add {{ row.adds }}</button></form></details>{% endif %}</td>

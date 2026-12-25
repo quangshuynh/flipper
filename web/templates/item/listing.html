@@ -47,7 +47,7 @@
 </div>
 
 <div class="stack posting-rest">
-{% if in_stock %}<form class="panel form" id="flaws" method="post" action="{{ page }}/listing/flaws">{{ f.opened('flaws') }}<h2>Flaws to disclose</h2>
+{% if in_stock %}<form class="panel form" id="flaws" method="post" action="{{ page }}/listing/flaws#flaws">{{ f.opened('flaws') }}<h2>Flaws to disclose</h2>{{ f.problem('flaws') }}
 <input type="hidden" name="platform" value="{{ platform.key }}">
 {{ f.area('flaws', 'flaws', 'Known flaws', flaws, 'One per line. Enter None if you looked and found none. The text for every marketplace names them.', maxlength=2000, rows=3) }}
 <div class="form-actions"><button class="button secondary" type="submit">Save flaws</button></div>
