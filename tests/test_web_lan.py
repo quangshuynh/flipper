@@ -20,11 +20,12 @@ import web.security as web_security
 from backup.fingerprint import database_state
 from inventory.store import InventoryStore
 from storage_config import INVENTORY_DB_FILENAME
+from tests.web_client import session_secret
 from web.app import app
 from web.passwords import hash_password
 
 PASSWORD = "correct horse battery staple"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+SECRET = session_secret()
 SERVER = "192.168.1.20"
 PHONE = "192.168.1.35"
 LAN_ORIGIN = f"http://{SERVER}:8000"

@@ -20,7 +20,7 @@ from backup.fingerprint import database_state
 from ebay.compliance import ACCOUNT_DELETION_PATH, create_challenge_response
 from inventory.store import InventoryStore
 from research.prospects import Prospects
-from tests.web_client import local_client
+from tests.web_client import local_client, session_secret
 from web.app import app
 from web.passwords import hash_password
 from web.security import (
@@ -36,8 +36,8 @@ from web.security import (
 ORIGIN = "https://flipper.example.test"
 HOST = "flipper.example.test"
 PASSWORD = "correct horse battery staple"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
-OTHER_SECRET = "Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh8Ii9Jj0Kk-Ll_Mm1Nn2Oo3Pp4"
+SECRET = session_secret()
+OTHER_SECRET = session_secret("another start")
 
 # Every registered route, classified. A new route fails this table until it is classified here,
 # and the middleware treats it as private in the meantime.

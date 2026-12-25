@@ -1,8 +1,20 @@
 """Browser-like test clients for Flipper's web security boundary."""
 
+import base64
+import hashlib
+
 from fastapi.testclient import TestClient
 
 LOCAL_ORIGIN = "http://localhost"
+
+
+def session_secret(name: str = "the tests") -> str:
+    """Return a made-up session secret that hosted mode accepts, the same one every time.
+
+    It is worked out instead of spelled out, so that no scanner reports it as a real secret.
+    """
+    digest = hashlib.sha256(f"made up for {name}".encode()).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
 def local_client(app, **kwargs) -> TestClient:

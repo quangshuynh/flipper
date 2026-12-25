@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from tests.web_client import session_secret
 from web import sessions
 from web.sessions import (
     ABSOLUTE_LIFETIME_SECONDS,
@@ -12,7 +13,7 @@ from web.sessions import (
     SessionCodec,
 )
 
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+SECRET = session_secret()
 HASH = "flipper-scrypt:v1:n=16384,r=8,p=1:c2FsdHNhbHRzYWx0c2FsdA:" + "k" * 43
 START = 1_800_000_000
 

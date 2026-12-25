@@ -8,12 +8,12 @@ import pytest
 import web.security as web_security
 from ebay.compliance import ACCOUNT_DELETION_PATH
 from inventory.store import InventoryStore
-from tests.web_client import local_client
+from tests.web_client import local_client, session_secret
 from web.app import app
 from web.passwords import hash_password
 
 ORIGIN = "https://flipper.example.test"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+SECRET = session_secret()
 
 
 @pytest.fixture(scope="module")

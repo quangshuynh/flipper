@@ -34,6 +34,7 @@ from inventory.profile import mark_as_demo
 from inventory.store import CURRENT_SCHEMA_VERSION, InventoryStore
 from tests.crash import crash_while_writing
 from tests.schema_helpers import database_at_version
+from tests.web_client import session_secret
 
 NOW = datetime(2026, 9, 20, 12, 0, tzinfo=timezone.utc)
 JPEG = b"\xff\xd8\xff" + b"synthetic-jpeg-bytes" * 50
@@ -1557,14 +1558,14 @@ def test_web_security_settings_never_enter_a_backup(tmp_path, monkeypatch):
     from web.passwords import hash_password
 
     password_hash = hash_password("correct horse battery staple", n=2**14)
-    session_secret = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+    secret = session_secret()
     public_origin = "https://flipper-private-origin.example.test"
     data_dir = tmp_path / "srv" / "data"
     populate(data_dir)
     settings = {
         "FLIPPER_WEB_SECURITY_MODE": "hosted",
         "FLIPPER_PASSWORD_HASH": password_hash,
-        "FLIPPER_SESSION_SECRET": session_secret,
+        "FLIPPER_SESSION_SECRET": secret,
         "FLIPPER_PUBLIC_ORIGIN": public_origin,
     }
     (data_dir / ".env").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
@@ -1578,7 +1579,7 @@ def test_web_security_settings_never_enter_a_backup(tmp_path, monkeypatch):
     for path in backup.rglob("*"):
         if path.is_file():
             content = path.read_bytes()
-            for value in (password_hash, session_secret, public_origin, *settings):
+            for value in (password_hash, secret, public_origin, *settings):
                 assert value.encode() not in content, (path.name, value[:12])
     assert verify_backup(backup).ok
 

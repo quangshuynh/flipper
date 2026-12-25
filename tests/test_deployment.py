@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 import web.context as web_context
 import web.security as web_security
 from storage_config import FILE_BACKEND, resolve_storage
+from tests.web_client import session_secret
 from web.app import app
 from web.passwords import hash_password
 from web.security import Access, classify, resolve_web_security
@@ -29,7 +30,7 @@ DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
 
 ORIGIN = "https://flipper-app.example.test"
 PASSWORD = "synthetic owner passphrase"
-SECRET = "Zt4vQ9pLr2Xw8Kd3Nf6Hj1Ms5Bc7Ga0Ey-Ui_Oo4Pp2Rr6Tt8"
+SECRET = session_secret()
 SECRET_NAMES = {
     "FLIPPER_PASSWORD_HASH",
     "FLIPPER_SESSION_SECRET",
