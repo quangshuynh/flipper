@@ -358,7 +358,7 @@ def test_every_unknown_part_of_an_estimate_leads_to_the_page_that_asks_for_it(st
     MarketplaceListings(store).start("Q0001", platform="ebay", **listed)
 
     earn = _figure(store, "You would earn")
-    assert earn.note == "Needs shipping the buyer pays, shipping you pay"
+    assert earn.note == "Needs shipping the buyer pays and shipping you pay"
     assert earn.path == "/inventory/Q0001/pricing"
 
 
@@ -543,7 +543,7 @@ def test_selling_costs_that_nobody_recorded_are_unknown_and_not_zero(store):
             {"fees": "40", "shipping_cost": ""},
             "Selling it cost you",
             "USD 40.00",
-            "Without shipping you paid, refunds, other costs and credits, still unknown",
+            "Without shipping you paid, refunds, and other costs and credits, still unknown",
         ),
     ],
 )
@@ -563,7 +563,9 @@ def test_more_credit_than_costs_is_never_a_negative_cost(store):
 
     came = _figure(store, "Selling it brought you")
     assert came.amount == "USD 20.00"
-    assert came.note.startswith("Without marketplace fees, refunds, other costs and credits")
+    assert (
+        came.note == "Without marketplace fees, refunds, and other costs and credits, still unknown"
+    )
 
     for category in RECONCILIATION_CATEGORIES:
         store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=True)

@@ -39,6 +39,7 @@ from marketplace.pricing import ItemPricing, PricingPlan
 from reports.item_sales import ItemSales, load_item_sales, over_all
 from reports.sale_receipt import sale_receipt
 from sales.recording import SALE_NOTE_MAX, ManualSales, parse_sale_facts, parse_selling_costs
+from utils.wording import listed
 from web.context import (
     cents_input,
     local_day,
@@ -700,7 +701,7 @@ async def record_sale(request: Request, inventory_id: str):
         return _refused(request, store, record, "sale", fields, exc)
     message = f"Sale {sale.sale_id} recorded."
     if left := listings.list(record.inventory_id, active_only=True):
-        places = " and ".join(one.label for one in left)
+        places = listed([one.label for one in left])
         message += f" The item is still listed on {places}. End it there before somebody buys it."
     return submitted_forms.remember(
         fields, redirect(f"/sales/{sale.sale_id}{TOP}", message=message)

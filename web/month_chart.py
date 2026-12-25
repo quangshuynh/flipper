@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from reports.portfolio import MonthResult
+from utils.wording import listed
 from web.context import limited, money, plain
 from web.results_summary import MONTH_NAMES, month_name, wrote_off
 
@@ -97,8 +98,8 @@ def month_chart(months: Sequence[MonthResult], *, now: str) -> MonthChart | None
     """
     if not any(_drawn(month) for month in months):
         return None
-    listed = _with_earlier_months(months)
-    drawn = [amount for month in listed for amount in _drawn(month)]
+    months = _with_earlier_months(months)
+    drawn = [amount for month in months for amount in _drawn(month)]
     low, high, size = _scale(min(drawn), max(drawn))
     height = _ABOVE + PLOT + (_BELOW if low < 0 else 0) + _NAMES
 
@@ -106,7 +107,7 @@ def month_chart(months: Sequence[MonthResult], *, now: str) -> MonthChart | None
         # A position may be rounded, because no amount is ever read back from it.
         return round(_ABOVE + float((high - amount) / (high - low)) * PLOT, 1)
 
-    columns = _columns(listed, now, down)
+    columns = _columns(months, now, down)
     places = 0 if size == size.to_integral_value() else 2
     grid = [low + size * index for index in range(int((high - low) / size) + 1)]
     ticks = tuple(Tick(down(amount), f"{amount:,.{places}f}") for amount in grid)
@@ -114,13 +115,13 @@ def month_chart(months: Sequence[MonthResult], *, now: str) -> MonthChart | None
         height=height,
         zero_y=down(Decimal(0)),
         names_y=height - _NAMES + 18,
-        step=round(100 / len(listed), 3),
+        step=round(100 / len(months), 3),
         axis_width=_CHARACTER * max(len(tick.text) for tick in ticks) + 2,
         columns=columns,
         ticks=ticks,
-        amounts=_amounts(listed, columns),
+        amounts=_amounts(months, columns),
         has_provisional=any(column.provisional for column in columns),
-        description=_description(listed),
+        description=_description(months),
     )
 
 
@@ -130,12 +131,12 @@ def _drawn(month: MonthResult) -> list[Decimal]:
 
 
 def _with_earlier_months(months: Sequence[MonthResult]) -> list[MonthResult]:
-    listed = list(months)
-    while len(listed) < _FEWEST:
-        year, month = map(int, listed[0].month.split("-"))
+    months = list(months)
+    while len(months) < _FEWEST:
+        year, month = map(int, months[0].month.split("-"))
         year, month = (year - 1, 12) if month == 1 else (year, month - 1)
-        listed.insert(0, MonthResult(f"{year:04d}-{month:02d}"))
-    return listed
+        months.insert(0, MonthResult(f"{year:04d}-{month:02d}"))
+    return months
 
 
 def _scale(lowest: Decimal, highest: Decimal) -> tuple[Decimal, Decimal, Decimal]:
@@ -256,5 +257,5 @@ def _description(months: Sequence[MonthResult]) -> str:
             parts.append(f"Weakest month: {month_name(weakest.month)}, {plain(weakest.result_usd)}")
     waiting = [month_name(month.month) for month in months if month.has_provisional]
     if waiting:
-        parts.append(f"Provisional results in {', '.join(waiting)}")
+        parts.append(f"Provisional results in {listed(waiting)}")
     return ". ".join(parts) + ". The table below has every month."

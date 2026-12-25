@@ -147,7 +147,7 @@ def _would_earn(
         needs = plan.missing or ("what you paid",)
         if listing is not None and listing.buyer_shipping_cents is None and len(needs) == 1:
             path = f"{page}/listings/{listing.listing_id}"
-        return Figure("You would earn", "", f"Needs {', '.join(needs)}", path, "Not known yet")
+        return Figure("You would earn", "", f"Needs {listed(needs)}", path, "Not known yet")
     loses = outcome.profit_cents < 0
     note = "Estimated, after fees and shipping"
     if plan.unknown_costs:
@@ -276,15 +276,15 @@ def _without_result(what: str, rows: Sequence[SaleReportRow], path: str) -> Figu
 def _selling_cost(row: SaleReportRow, path: str) -> Figure:
     question = "Selling it cost you"
     selling = row.reducing_costs - row.increasing_credits
-    unknown = ", ".join(name for name in row.unknown_costs if name not in row.cost_basis.missing)
+    unknown = [name for name in row.unknown_costs if name not in row.cost_basis.missing]
     if unknown and not selling:
         # Nothing was recorded, which is not the same as a sale without costs.
-        return Figure(question, "", f"Still unknown: {unknown}", path, "Unknown")
+        return Figure(question, "", f"Still unknown: {', '.join(unknown)}", path, "Unknown")
     note = "Fees, shipping, and refunds"
     if selling < 0:
         question, note = "Selling it brought you", "You were credited more than it cost"
     if unknown:
-        note = f"Without {unknown}, still unknown"
+        note = f"Without {listed(unknown)}, still unknown"
     return Figure(question, money(abs(selling), row.sale.currency), note, path)
 
 

@@ -957,6 +957,15 @@ def test_sales_that_do_not_count_stay_visible(browser, store, item):
     assert f'action="/inventory/{item}/sale#record-sale"' in page.text  # it can be sold again
 
 
+def test_every_place_where_a_sold_item_is_still_listed_is_named(browser, store, item):
+    for platform in ("ebay", "hardwareswap", "mercari", "facebook"):
+        _list(store, item, platform=platform)
+    answer = browser.post(f"/inventory/{item}/sale", data=_sale(marketplace="Ebay"))
+    places = "still listed on r/hardwareswap, Mercari, and Facebook Marketplace."
+    assert f"The item is {places}" in _text(_follow(browser, answer))
+    assert f"This item is sold, but {places}" in _text(browser.get(f"/inventory/{item}/selling"))
+
+
 def test_an_archived_item_can_only_be_read(browser, store, item):
     _list(store, item)
     archive_item(store, item, reason="kept", note="")

@@ -118,8 +118,7 @@ def _better(candidate: Candidate, advantages: Sequence[str]) -> str:
     profit = candidate.evaluation.economics.expected_net_profit
     loses = profit is not None and profit.amount < 0
     words = _BETTER | _LOSES_LESS if loses else _BETTER
-    texts = [words[name] for name in advantages if name in words]
-    return listed(texts) if texts else ""
+    return listed([words[name] for name in advantages if name in words])
 
 
 # Where the deals come from
@@ -348,6 +347,6 @@ def _trip(cost: CostComponent, trip: TripEstimate | None) -> Fact:
         return NONE
     text = ", ".join(note)
     if trip is not None and trip.missing_inputs:
-        needs = f"It still needs the {', '.join(trip.missing_inputs)}."
+        needs = f"It still needs the {listed(trip.missing_inputs)}."
         text = f"{text}. {needs}" if text else needs
     return replace(_amount(cost.money), note=text)

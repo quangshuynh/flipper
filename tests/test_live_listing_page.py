@@ -336,3 +336,6 @@ def test_what_ebay_leaves_out_is_unknown(browser, monkeypatch):
     assert "Shipping to you Unknown" in text and "Condition Not stated" in text
     assert "It would cost you Unknown" in text and "Profit Unknown" in text
     assert "Open the listing" not in text
+
+    needs = "a sold price in US dollars, all of your assumptions, and what shipping to you costs"
+    assert f"There is no score yet. It still needs {needs}." in _text(browser.get(PAGE))

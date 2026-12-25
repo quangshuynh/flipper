@@ -73,7 +73,7 @@
 
 <section class="panel" aria-labelledby="score-title"><h2 id="score-title">Deal Score</h2>
 {% if research.score.value is not none %}{{ d.explained(research.score) }}{{ d.purpose() }}
-{% elif needs_for_score %}<p>There is no score yet. It still needs {{ needs_for_score|join(', and ') }}.</p>
+{% elif needs_for_score %}<p>There is no score yet. It still needs {{ needs_for_score|listed }}.</p>
 {% else %}<p>There is no score for this one, because {{ research.score.unavailable_reasons|join(', and ') }}.</p>{% endif %}
 {% if prices and research.limits %}<details><summary>What this research leaves open</summary><ul>{% for text in research.limits %}<li>{{ text }}</li>{% endfor %}</ul></details>{% endif %}</section>
 

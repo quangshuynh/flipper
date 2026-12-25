@@ -1,9 +1,12 @@
 """Several deals side by side, worked out from what is known and assumed about each of them."""
 
 import re
+from datetime import date
 
 import pytest
 
+from deals.comparables import Comparable, ComparableEvidenceSet, ComparableType
+from deals.models import CostComponent, DealCategory, DealOpportunity, Money, SourceIdentity
 from inventory.store import InventoryStore
 from marketplace.fee_profiles import FeeProfiles, preset_facts
 from marketplace.fees import preset
@@ -12,6 +15,7 @@ from tests.test_item_pages import _press, _text
 from tests.test_prospect_pages import PLAN, _price, _watch
 from tests.web_client import local_client
 from web.app import app
+from web.deal_comparison import NONE_FOUND, Fact, from_listing
 
 # Costs 430.00, sells for 540.00 less 60.00 of fees and 10.00 of shipping, and so leaves 40.00.
 CPU = {"title": "Ryzen 9 9950X", "base_price": "430", "condition": "new", "source": "local"}
@@ -142,8 +146,98 @@ def test_the_time_until_it_sells_and_the_trip_are_shown_once_somebody_knows_them
 
     blank = _compare(browser, "P0001", "P0002", d1_additional_travel_cost="", d1_one_way_miles="9")
     assert _row(blank, "The trip")[1] == (
-        "Unknown 18 miles. It still needs the vehicle MPG, gas price, tolls and parking."
+        "Unknown 18 miles. It still needs the vehicle MPG, gas price, and tolls and parking."
     )
+
+
+def test_how_long_a_trip_takes_is_said_even_when_it_costs_nothing(browser, store):
+    _planned(browser, PLAN | {"round_trip_minutes": "50"})
+    _planned(browser, CPU_PLAN | {"round_trip_minutes": "20"}, **CPU)
+    page = _compare(browser, "P0001", "P0002")
+    assert _row(page, "The trip") == ["USD 6.00 50 minutes", "USD 0.00 20 minutes"]
+    assert _row(page, "Still unknown") == ["Nothing", "Nothing"]
+
+
+def test_one_that_earns_exactly_nothing_breaks_even(browser, store):
+    sells_in = {"minimum_sale_days": "7", "maximum_sale_days": "21"}
+    _planned(browser, PLAN | sells_in)
+    _planned(browser, CPU_PLAN | sells_in | {"expected_resale": "500"}, **CPU)
+    page = _compare(browser, "P0001", "P0002")
+    assert _row(page, "Profit") == ["USD 29.56", "Breaks even"]
+    assert _row(page, "Return on its cost") == ["4.7%", "0.0%"]
+    assert _row(page, "Profit a day") == ["USD 1.41 to USD 4.22", "None"]
+
+
+def test_a_target_that_no_price_reaches_is_not_called_unknown(browser, store):
+    _planned(browser)
+    _planned(browser, CPU_PLAN | {"target_profit": "900"}, **CPU)
+    limit = _row(_compare(browser, "P0001", "P0002"), "Pay at most")[1]
+    assert limit.startswith("No price ")
+
+
+def _live(shipping, changes=None, *, condition=None, found=()):
+    """What a comparison says about a live eBay listing for 430.00."""
+    listing = DealOpportunity(
+        source=SourceIdentity.EBAY,
+        source_listing_id="v1|1|0",
+        title="Ryzen 9 9950X",
+        category=DealCategory.ELECTRONICS,
+        base_price=Money.of("430"),
+        condition=condition,
+    )
+    return from_listing(
+        "/deals/ebay/v1|1|0", listing, shipping, ComparableEvidenceSet(tuple(found)), changes
+    )
+
+
+def test_what_ebay_does_not_say_about_a_listing_is_named():
+    """A seller can leave out the condition, and a parcel can cost what only the checkout shows."""
+    known = {name: CPU_PLAN[name] for name in CPU_PLAN if name != "target_profit"}
+    vague = _live(CostComponent.unknown(), known)
+    assert vague.summary == "eBay"
+    assert vague.facts["Still unknown"].text == "Shipping to you"
+    assert vague.facts["Profit"] == Fact()
+    assert vague.facts["Similar ones sold for"] == Fact(note="None found yet")
+    assert vague.facts["Sellers ask for similar ones"] == NONE_FOUND
+
+    clear = _live(CostComponent.actual("12.00"), known, condition="OPEN_BOX")
+    assert clear.summary == "eBay, open box"
+    assert clear.facts["Still unknown"].text == "Nothing"
+    assert clear.facts["Profit"] == Fact("USD 28.00", tone="profit")
+
+
+def test_the_parts_of_a_trip_are_as_good_as_its_cost():
+    trip = {
+        "one_way_miles": "12",
+        "vehicle_mpg": "24",
+        "gas_price": "4",
+        "additional_travel_cost": "2",
+    }
+    whole = _live(CostComponent.actual("0"), trip).facts
+    assert whole["The trip"] == Fact("USD 6.00", "24 miles")
+    assert "trip" not in whole["Still unknown"].text
+
+    in_part = _live(CostComponent.actual("0"), trip | {"gas_price": ""}).facts
+    assert in_part["The trip"] == Fact(note="24 miles. It still needs the gas price.")
+    assert "cost of the trip" in in_part["Still unknown"].text
+
+
+def test_the_prices_saved_beside_a_listing_count_in_its_currency():
+    def price(kind, amount, currency="USD"):
+        return Comparable(kind, "eBay", Money.of(amount, currency), date(2026, 12, 20))
+
+    found = _live(
+        CostComponent.actual("0"),
+        found=[
+            price(ComparableType.SOLD, "500"),
+            price(ComparableType.SOLD, "520"),
+            price(ComparableType.SOLD, "900", "CAD"),
+            price(ComparableType.ACTIVE_ASKING, "560"),
+        ],
+    ).facts
+    sold = Fact("USD 510.00", "2 sold, USD 500.00 to USD 520.00")
+    assert found["Similar ones sold for"] == sold
+    assert found["Sellers ask for similar ones"] == Fact("USD 560.00", "1 found")
 
 
 def test_the_prices_that_were_found_stand_beside_each_other(browser, store):

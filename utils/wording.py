@@ -18,7 +18,7 @@ def capital(text: str) -> str:
 
 def listed(names: Sequence[str]) -> str:
     """Join names the way a sentence does, for example ``fees, shipping, and tax``."""
+    if len(names) < 2:
+        return "".join(names)
     *most, last = names
-    if not most:
-        return last
     return f"{', '.join(most)}{',' if len(most) > 1 else ''} and {last}"

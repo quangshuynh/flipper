@@ -178,6 +178,15 @@ def test_only_the_best_month_and_the_running_one_carry_their_amount():
     assert best.y < march.result.y
     assert (running.text, running.edge, running.makes_way) == ("-57.86", "last", True)
     assert running.y > december.result.y + december.result.height
+    assert best.edge == ""
+
+
+def test_an_amount_in_the_first_month_is_not_cut_off_on_a_phone():
+    chart = month_chart(months("2026-01", 12, m1="1000", m12="999.99"), now="2026-12")
+    assert [(amount.text, amount.edge) for amount in chart.amounts] == [
+        ("1,000", "first"),
+        ("999.99", "last"),
+    ]
 
 
 def test_a_loss_is_never_the_best_month_and_a_provisional_amount_only_stands_in_for_now():
@@ -189,6 +198,7 @@ def test_a_loss_is_never_the_best_month_and_a_provisional_amount_only_stands_in_
 def test_pointing_at_a_month_says_what_it_earned():
     chart = month_chart(
         [
+            MonthResult("2026-04", returned_count=1, unavailable_count=1),
             month("2026-05", "37.23"),
             month("2026-06", "-26.65"),
             month("2026-07", "27.18", written_off_usd=Decimal("38"), written_off_count=1),
@@ -207,6 +217,7 @@ def test_pointing_at_a_month_says_what_it_earned():
     )
 
     assert [column.text for column in chart.columns] == [
+        "April 2026: Nothing final yet",
         "May 2026: Earned USD 37.23",
         "June 2026: Lost USD 26.65",
         "July 2026: Lost USD 10.82, after USD 38.00 written off",
@@ -218,9 +229,9 @@ def test_pointing_at_a_month_says_what_it_earned():
     ]
     assert chart.columns[-1].provisional.loss
     assert chart.description == (
-        "Profit by month from May 2026 to December 2026. Best month: May 2026, USD 37.23. "
+        "Profit by month from April 2026 to December 2026. Best month: May 2026, USD 37.23. "
         "Weakest month: June 2026, a loss of USD 26.65. Provisional results in October 2026, "
-        "November 2026, December 2026. The table below has every month."
+        "November 2026, and December 2026. The table below has every month."
     )
 
 

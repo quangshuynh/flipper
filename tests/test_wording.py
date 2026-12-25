@@ -24,6 +24,7 @@ def test_a_sentence_begins_with_a_capital_and_leaves_names_alone(text, begun):
 @pytest.mark.parametrize(
     ("names", "text"),
     [
+        ([], ""),
         (["fees"], "fees"),
         (["fees", "tax"], "fees and tax"),
         (["fees", "shipping", "tax"], "fees, shipping, and tax"),

@@ -8,7 +8,7 @@
 {% macro shipping(cents) %}{% if cents is none %}shipping not noted{% elif cents == 0 %}free shipping or pickup{% else %}plus {{ cents|cents }} shipping{% endif %}{% endmacro %}
 
 {% block item %}
-{% if not in_stock and listings %}<section class="next-step"><p>This item is {{ record.status }}, but still listed on {{ listings|map(attribute='label')|join(' and ') }}. End what is online there, then note it here.</p></section>{% endif %}
+{% if not in_stock and listings %}<section class="next-step"><p>This item is {{ record.status }}, but still listed on {{ listings|map(attribute='label')|list|listed }}. End what is online there, then note it here.</p></section>{% endif %}
 <div class="{{ 'with-receipt' if row else 'selling' if can_sell else 'narrow' }}">
 {% if row %}<section class="receipt" aria-labelledby="receipt-title">
 <h2 id="receipt-title">What it earned you</h2>

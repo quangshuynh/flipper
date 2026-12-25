@@ -178,7 +178,7 @@ def test_nothing_is_made_up_before_anything_is_known(browser, store):
     assert "Try another price" not in text
     # What helps now comes first: finding out what similar ones sold for.
     assert page.text.index('id="look"') < page.text.index('id="plan"')
-    assert "It still needs a sold price in US dollars, and all of your assumptions." in text
+    assert "It still needs a sold price in US dollars and all of your assumptions." in text
 
 
 def test_saved_assumptions_say_what_to_pay_at_most(browser, store):

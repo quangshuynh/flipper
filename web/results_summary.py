@@ -24,6 +24,7 @@ from reports.portfolio import (
 )
 from reports.service import HistoricalInsightGroup, SaleReportRow
 from sales.bounds import Bound
+from utils.wording import listed
 from web.context import limited, money, percent
 from web.item_summary import Figure
 
@@ -349,11 +350,7 @@ def _leaning(error: Decimal, show: Callable[[Decimal], str]) -> str:
 
 def without_a_loss(items: Sequence[SetAside]) -> str:
     """What such items had cost, for each reason, in the words of a sentence."""
-    named = [f"{_set_aside_cost(found)} for {_set_aside_items(found)}" for found in items]
-    if len(named) < 2:
-        return "".join(named)
-    comma = "," if len(named) > 2 else ""
-    return f"{', '.join(named[:-1])}{comma} and {named[-1]}"
+    return listed([f"{_set_aside_cost(found)} for {_set_aside_items(found)}" for found in items])
 
 
 def _set_aside_cost(found: SetAside) -> str:

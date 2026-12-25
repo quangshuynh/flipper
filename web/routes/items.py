@@ -221,7 +221,7 @@ async def find_serial(request: Request):
         )
     if found:
         return redirect(
-            "/inventory#content", message=f"That serial number is recorded for {', '.join(found)}."
+            "/inventory#content", message=f"That serial number is recorded for {listed(found)}."
         )
     problems = {"serial": "No item has that serial number."}
     return _list_page(request, serial=number, problems=problems)
@@ -242,7 +242,7 @@ def _taken_over(store: InventoryStore, prospect: ProspectRecord | None) -> str:
     names = BuyingPlans(store).get(prospect.prospect_id).taken_over
     if Comparables(store).list(prospect.prospect_id):
         names = ("the prices you found", *names)
-    return listed(names) if names else ""
+    return listed(names)
 
 
 def _render_new_item(request: Request, values: dict[str, str], **context):

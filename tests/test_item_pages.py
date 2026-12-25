@@ -896,7 +896,7 @@ def test_a_returned_unit_is_found_by_its_serial_number(browser, store):
     assert SERIAL.lower() not in found.headers["location"].lower()
     ItemDetailsRepository(store).add_serial("Q0001", SERIAL)
     both = _follow(browser, browser.post("/inventory/find-serial", data={"serial_number": SERIAL}))
-    assert "That serial number is recorded for Q0001, Q0002." in both.text
+    assert "That serial number is recorded for Q0001 and Q0002." in both.text
     for nothing in ("other", ""):
         answer = browser.post("/inventory/find-serial", data={"serial_number": nothing})
         assert "No item has that serial number." in answer.text
