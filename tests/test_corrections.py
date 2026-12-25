@@ -1,5 +1,6 @@
 """An undo puts back exactly what one edit replaced, and never overwrites a newer change."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -11,6 +12,7 @@ from inventory.errors import InventoryNotFoundError, InventoryValidationError
 from inventory.events import ItemEventNotFoundError, ItemHistory
 from inventory.intake import NewItem, add_item
 from inventory.store import InventoryStore
+from marketplace.pricing import ItemPricing, parse_pricing
 from sales.recording import ManualSales, SaleFacts
 
 CPU = ItemDetails(category="cpu", brand="AMD", attributes={"cores": 8}, included=("Box", "Cooler"))
@@ -111,6 +113,17 @@ def test_an_edit_of_the_details_is_undone_and_can_be_done_again(store, correctio
     assert details.get("Q0001").attributes == {"memory_gb": 16}
 
 
+def test_undoing_one_detail_leaves_the_others_alone(store, corrections):
+    details = ItemDetailsRepository(store)
+    details.save("Q0001", CPU)
+    details.save("Q0001", replace(CPU, brand="Intel"))
+    mistake = newest(store).event_id
+    details.save("Q0001", replace(CPU, brand="Intel", model="7700X", included=("Box",)))
+
+    corrections.undo("Q0001", mistake)
+    assert details.get("Q0001") == replace(CPU, model="7700X", included=("Box",))
+
+
 def test_undoing_the_first_details_leaves_nothing_recorded(store, corrections):
     details = ItemDetailsRepository(store)
     details.save("Q0001", CPU)
@@ -201,6 +214,15 @@ def test_only_edits_can_be_undone(store, corrections):
     for event_id in (added, listed):
         with pytest.raises(InventoryValidationError, match="not an edit that can be undone"):
             corrections.undo("Q0001", event_id)
+
+
+def test_a_planned_price_that_was_cleared_is_planned_anew_and_not_undone(store, corrections):
+    """Its entry names what was cleared, but it is no edit of the item, its costs, or details."""
+    pricing = ItemPricing(store)
+    pricing.save("Q0001", parse_pricing({"target_profit": "50"}))
+    pricing.save("Q0001", parse_pricing({}))
+    assert newest(store).kind == "pricing_edited"
+    assert corrections.undoable("Q0001") == frozenset()
 
 
 def test_an_event_of_another_item_is_not_found(store, corrections):

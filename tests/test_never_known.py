@@ -54,7 +54,11 @@ def _row(store, sale_id="S000001"):
 
 
 def _told(store):
-    return [event.summary for event in ItemHistory(store).list("Q0001") if "asked" in event.kind]
+    told = [event for event in ItemHistory(store).list("Q0001") if "asked" in event.kind]
+    for event in told:
+        again = event.summary.lower().removeprefix("s000001: ").startswith("asked for again")
+        assert event.kind == ("costs_asked_again" if again else "costs_not_asked")
+    return [event.summary for event in told]
 
 
 # An item

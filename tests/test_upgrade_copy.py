@@ -124,6 +124,17 @@ def test_an_earlier_copy_is_never_overwritten(database, folder):
     assert contents(folder / "inventory.before-upgrade-v15-3.db") == before
 
 
+def test_the_rest_of_an_interrupted_copy_does_not_stand_in_the_way(database, folder):
+    rest = folder / "inventory.before-upgrade-v15.partial.db"
+    rest.write_bytes(b"SQLite format 3\x00 and nothing that makes sense")
+    before = contents(database)
+
+    InventoryStore(database).initialize()
+
+    assert contents(folder / COPY) == before
+    assert not rest.exists()
+
+
 # When there is nothing to keep
 
 

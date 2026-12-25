@@ -189,6 +189,26 @@ def test_typed_text_is_tidied_and_accessories_collapse_ignoring_case():
     )
 
 
+def test_a_tick_belongs_to_the_accessories_only():
+    """Some box of another form may be ticked as well, and somebody may type the word."""
+    assert parse_details({"model": "on", "all_in": "on"}) == ItemDetails(model="on")
+
+
+def test_the_longest_answers_are_accepted():
+    forty = tuple(f"Part {number}" for number in range(40))
+    longest = {
+        "brand": "x" * 60,
+        "model": "x" * 120,
+        "part_number": "x" * 60,
+        "condition_notes": "x" * 2000,
+        "warranty_note": "x" * 500,
+    }
+    listed = {"included_other": "\n".join(forty), "missing": "x" * 120}
+    assert parse_details(longest | listed) == ItemDetails(
+        **longest, included=forty, missing=("x" * 120,)
+    )
+
+
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
@@ -196,6 +216,9 @@ def test_typed_text_is_tidied_and_accessories_collapse_ignoring_case():
         ({"category": "gpu", "attr:cores": "8"}, "Cores is not a detail of"),
         ({"category": "cpu", "attr:cores": "eight"}, "Cores must be a whole number"),
         ({"brand": "x" * 61}, "brand must be at most 60"),
+        ({"model": "x" * 121}, "model must be at most 120"),
+        ({"part_number": "x" * 61}, "part number must be at most 60"),
+        ({"warranty_note": "x" * 501}, "warranty note must be at most 500"),
         ({"condition_notes": "x" * 2001}, "condition notes must be at most 2000"),
         ({"condition": "mint"}, "condition must be one of: new"),
         ({"cosmetic_grade": "9/10"}, "cosmetic grade must be one of: like_new"),
@@ -584,6 +607,7 @@ def test_no_error_repeats_the_serial_number(store, repository):
         (lambda: repository.add_serial("Q0002", SERIAL * 9), "at most 100 characters"),
         (lambda: repository.add_serial("Q0002", f"{SERIAL}\x00"), "cannot be stored"),
         (lambda: repository.add_serial("Q0002", f"{SERIAL}\ud800"), "cannot be stored"),
+        (lambda: repository.add_serial("Q0002", f"{SERIAL}\x7f"), "cannot be stored"),
         (lambda: repository.add_serial("Q0002", SERIAL, label="x" * 61), "at most 60 characters"),
         (lambda: repository.add_serial("Q0002", SERIAL, label="SN PF4X7Q19ZT55"), "label must not"),
         (lambda: repository.add_serial("Q0002", " - "), "serial number is required"),

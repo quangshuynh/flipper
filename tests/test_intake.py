@@ -9,7 +9,13 @@ from inventory.costs import CostLedger, PurchaseCosts
 from inventory.details import ItemDetails, ItemDetailsRepository
 from inventory.errors import InventoryValidationError
 from inventory.events import ItemHistory
-from inventory.intake import NewItem, add_item, parse_new_item
+from inventory.intake import (
+    NewItem,
+    add_item,
+    parse_item_changes,
+    parse_new_item,
+    parse_quantity,
+)
 from inventory.store import InventoryStore
 from research.evidence import Comparables, parse_comparable
 from research.prospects import ProspectNotFoundError, Prospects
@@ -78,6 +84,24 @@ def test_a_price_that_is_everything_paid_leaves_nothing_unknown(store):
     record = add_item(store, parse_new_item(fields, now=NOW))
     assert record.cost_basis.recorded == Decimal("1050.00")
     assert record.cost_basis.complete
+
+
+def test_the_highest_quantity_is_accepted():
+    assert [parse_quantity(text) for text in ("9999", " 1 ", "", None)] == [9999, 1, 1, 1]
+
+
+def test_an_edit_reads_the_longest_names_and_takes_a_blank_as_nothing(store):
+    item = add_item(store, NewItem(title="Fan"))
+    names = {"marketplace": 100, "marketplace_item_id": 200, "marketplace_sku": 200}
+    longest = {name: "x" * length for name, length in names.items()}
+    assert parse_item_changes(longest, item) == longest
+    for name, length in names.items():
+        with pytest.raises(InventoryValidationError, match=f"at most {length} characters"):
+            parse_item_changes({name: "x" * (length + 1)}, item)
+
+    store.update(item.inventory_id, **longest)
+    cleared = parse_item_changes(dict.fromkeys(names, " "), store.get(item.inventory_id))
+    assert cleared == dict.fromkeys(names)
 
 
 @pytest.mark.parametrize(

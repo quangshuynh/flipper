@@ -54,6 +54,21 @@ def test_without_a_day_it_left_today(store):
     assert archive_item(store, _buy(store), reason="lost").left_on == "2027-01-01"
 
 
+def test_it_can_leave_on_the_day_it_was_bought(store):
+    """The purchase can carry a day that has not begun in UTC, where today comes from."""
+    item = _buy(store)
+    assert archive_item(store, item, reason="other", left_on="2026-12-01").left_on == "2026-12-01"
+    ahead = _buy(store, "Bought this evening", day="2027-01-02")
+    assert archive_item(store, ahead, reason="split").left_on == "2027-01-02"
+
+
+def test_the_note_has_a_longest_length(store):
+    item = _buy(store)
+    assert archive_item(store, item, reason="other", note="x" * 500).archive_note == "x" * 500
+    with pytest.raises(InventoryValidationError, match="note must be at most 500 characters"):
+        archive_item(store, item, reason="other", note="x" * 501)
+
+
 def test_a_correction_keeps_what_it_does_not_name(store):
     item = _buy(store)
     archive_item(store, item, reason="lost", note="In the post", left_on="2026-12-20")
