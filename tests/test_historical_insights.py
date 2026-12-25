@@ -152,6 +152,25 @@ def test_fully_reconciled_non_usd_is_currency_unavailable_not_incomplete(tmp_pat
     assert result.unavailable_profit_count == 1
 
 
+def test_costs_that_are_still_to_enter_come_before_a_currency_without_a_result(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    _sell(store, 1, gross="40", currency="EUR")
+    result = historical_insights(store).overall
+    assert (result.incomplete_accounting_count, result.unavailable_profit_count) == (1, 0)
+
+
+def test_where_most_was_sold_comes_first(tmp_path):
+    store = InventoryStore(tmp_path / "inventory.db")
+    for number, source in enumerate(("auction", "gift", "yard sale", "gift"), 1):
+        _sell(store, number, source=source)
+    groups = historical_insights(store).by_source
+    assert [(group.name, group.completed_count) for group in groups] == [
+        ("gift", 2),
+        ("auction", 1),
+        ("yard sale", 1),
+    ]
+
+
 def test_sale_date_filter_is_inclusive_and_grouping_uses_facts_only(tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
     first_item, first = _sell(store, 1, source="auction", sold_at="2026-09-01T00:00:00Z")

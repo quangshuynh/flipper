@@ -519,8 +519,8 @@ def _recalculate(connection: sqlite3.Connection, store: InventoryStore) -> list[
                 Finding(
                     Severity.PROBLEM,
                     row.sale.sale_id,
-                    f"is reported with a {_state(row.profit_state, profit)}, but its records add "
-                    f"up to a {_state(ours.state, ours.profit) if ours else 'different sale'}.",
+                    f"is reported with {_result(row.profit_state, profit)}, but its records add "
+                    f"up to {_result(ours.state, ours.profit) if ours else 'a different sale'}.",
                 )
             )
     found += [
@@ -660,5 +660,5 @@ def _money(amount: Fraction | Decimal | None, currency: str = "USD") -> str:
     return f"{currency} {value:,.2f}" if value == round(value, 2) else f"{currency} {value:,f}"
 
 
-def _state(state: ProfitState, profit: Fraction | Decimal | None) -> str:
-    return f"{state} profit" + ("" if profit is None else f" of {_money(profit)}")
+def _result(state: ProfitState, profit: Fraction | Decimal | None) -> str:
+    return "no result" if profit is None else f"a {state} profit of {_money(profit)}"

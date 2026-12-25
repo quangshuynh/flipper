@@ -3,6 +3,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 
@@ -256,6 +257,75 @@ def test_a_sale_missing_from_the_report_is_caught(store, monkeypatch):
     assert ("S000001", "is missing from the sales report.") in {
         (item.subject, item.text) for item in problems
     }
+
+
+@pytest.mark.parametrize(
+    ("sale", "wrong", "text"),
+    [
+        (
+            "S000001",
+            {"economics": None},
+            "is reported with no result, but its records add up to a realized profit of USD 63.24.",
+        ),
+        (
+            "S000002",
+            {"missing_categories": (), "cost_basis": service.CostBasis(Decimal("20.02"))},
+            "is reported with a realized profit of USD 24.98, but its records add up to a "
+            "provisional profit of USD 24.98.",
+        ),
+    ],
+)
+def test_a_wrong_result_is_named_beside_the_right_one(store, monkeypatch, sale, wrong, text):
+    _change_the_report(monkeypatch, sale, wrong)
+    assert text in [item.text for item in check_records(store).problems if item.subject == sale]
+
+
+def test_a_sale_that_nobody_recorded_is_caught(store, monkeypatch):
+    invented = replace(store.get_sale("S000001"), sale_id="S000099")
+    _change_the_report(monkeypatch, "S000001", {"sale": invented})
+    problems = {item.subject: item.text for item in check_records(store).problems}
+    assert problems["S000099"].endswith("but its records add up to a different sale.")
+    assert problems["S000001"] == "is missing from the sales report."
+
+
+def _change_the_report(monkeypatch, sale, wrong):
+    """Let every page show something else for one sale than what its records say."""
+    real = records_check.load_sales_report
+
+    def changed(store):
+        report = real(store)
+        rows = (replace(row, **wrong) if row.sale.sale_id == sale else row for row in report.rows)
+        return replace(report, rows=tuple(rows))
+
+    monkeypatch.setattr(records_check, "load_sales_report", changed)
+
+
+@pytest.mark.parametrize(
+    ("shown", "text"),
+    [
+        (None, "in all realized sales is reported as unknown, but the records add up to USD 64.81"),
+        # Nobody knows what Q0003 cost.
+        (
+            Decimal(0),
+            "in all sales without a result is reported as USD 0.00, but the records add up to "
+            "unknown",
+        ),
+    ],
+)
+def test_a_total_is_unknown_exactly_when_a_part_of_it_is(store, monkeypatch, shown, text):
+    real = service._totals
+    monkeypatch.setattr(
+        service, "_totals", lambda *line: replace(real(*line), item_costs_usd=shown)
+    )
+    texts = [item.text for item in check_records(store).problems if item.subject == "Totals"]
+    assert f"The cost of the items {text}." in texts
+
+
+@pytest.mark.parametrize(
+    ("amount", "text"), [("90.1", "USD 90.10"), ("90.125", "USD 90.125"), ("1234", "USD 1,234.00")]
+)
+def test_a_difference_below_a_cent_can_be_seen(amount, text):
+    assert records_check._money(Fraction(amount)) == text
 
 
 @pytest.mark.parametrize(

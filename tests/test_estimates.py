@@ -269,6 +269,7 @@ def test_the_last_value_for_the_condition_it_was_sold_in_counts(store):
         ("unknown", "used_untested", True),
         ("unknown", "for_parts", False),
         ("used_tested", "", True),
+        ("new", "", True),
     ],
 )
 def test_a_plan_counts_unless_the_item_got_worse(store, bought_as, sold_as, counts):

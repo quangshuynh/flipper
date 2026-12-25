@@ -22,6 +22,7 @@ from reports.service import (
     load_sales_report,
     sales_totals,
 )
+from sales.bounds import Bound
 from sales.corrections import (
     ReturnFacts,
     ReturnNotFoundError,
@@ -527,6 +528,30 @@ def test_a_refund_of_the_whole_payment_settles_a_return_without_a_review(store, 
     row = load_sale_row(store, store.get_sale(sale.sale_id))
     assert (row.profit_state, row.awaits_refund) == (ProfitState(state), state == "unavailable")
     assert check_records(store).problems == ()
+
+
+def test_a_refund_that_was_taken_back_is_no_refund(store):
+    """Nobody has reviewed these entries, so what they come to decides."""
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(0, 1485))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", None, 0, 0))
+
+    def add(amount, effect):
+        store.add_sale_cost(
+            sale.sale_id, category="refund", amount=Decimal(amount), effect=effect, confirm=False
+        )
+        assert check_records(store).findings == ()
+        return load_sale_row(store, store.get_sale(sale.sale_id)).awaits_refund
+
+    assert add("435", "reduce") is False
+    assert add("20", "increase") is True
+    assert add("20", "reduce") is False
+
+
+def test_a_fee_of_a_few_cents_can_come_back_too(store):
+    sale = ManualSales(store).record("Q0001", SHIPPED, SellingCosts(40, 1485, True))
+    SaleCorrections(store).record_return(sale.sale_id, ReturnFacts("2026-11-28", 43500, None, 0))
+    row = load_sale_row(store, store.get_sale(sale.sale_id))
+    assert (row.missing_categories, row.awaits_fees, row.bound) == (("fees",), True, Bound.OPEN)
 
 
 def test_a_return_does_not_ask_for_a_refund_that_was_paid_in_full_before(store):
