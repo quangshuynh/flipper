@@ -444,9 +444,9 @@ def test_a_final_sale_says_so_and_an_open_one_names_what_is_missing(browser, sto
     )
     assert "Shipping you paid Unknown Refunds Unknown" in unfinished
     assert "Left after known selling costs USD 174.70" in unfinished
-    assert "Recorded profit (provisional) at most USD 42.70" in unfinished
-    assert "Recorded margin (provisional) at most 20.8%" in unfinished
-    assert "Return on its cost (provisional) at most 32.3%" in unfinished
+    assert "Provisional profit at most USD 42.70" in unfinished
+    assert "Provisional margin at most 20.8%" in unfinished
+    assert "Provisional return on its cost at most 32.3%" in unfinished
     assert "USD 0.00" not in unfinished
 
 
@@ -1056,10 +1056,10 @@ def test_after_a_return_no_limit_is_claimed_while_fees_can_come_back(browser, st
     _press(browser, "/sales/S000001/return", **fields)
     page = _text(browser.get("/sales/S000001"))
     # 30.30 of fees, and 5.47 + 9.00 of shipping.
-    assert "Recorded loss (provisional) USD 44.77 so far" in page
+    assert "Provisional loss USD 44.77 so far" in page
     assert "Some of them may still come back." in page
     assert "There may be more." not in page
-    assert "Recorded margin (provisional) -21.8% so far" in page
+    assert "Provisional margin -21.8% so far" in page
     listed = _text(browser.get("/sales"))
     assert "USD 249.77 so far Not counted the item came back" in listed
     assert "a loss of USD 44.77 so far -21.8% margin so far" in listed
@@ -1077,9 +1077,9 @@ def test_a_return_on_a_cost_that_is_partly_unknown_can_also_rise(browser, store)
         sale.inventory_id, PurchaseCosts(13200, itemized=True, shipping_cents=0)
     )
     page = _text(browser.get("/sales/S000001"))
-    assert "Recorded loss (provisional) at least USD 157.00" in page
-    assert "Recorded margin (provisional) -157.0% or lower" in page
-    assert "Return on its cost (provisional) -118.9% so far" in page
+    assert "Provisional loss at least USD 157.00" in page
+    assert "Provisional margin -157.0% or lower" in page
+    assert "Provisional return on its cost -118.9% so far" in page
 
 
 def _quick_form(browser):
@@ -1232,7 +1232,7 @@ def test_a_return_without_its_refund_asks_for_it_and_shows_no_profit(browser, st
     _press(browser, "/sales/S000001/accounting", category="refunds", amount="205", action="record")
     # The fees are open, because some of them can come back. Without a return they could not.
     text = _text(browser.get("/sales/S000001"))
-    assert "Recorded loss (provisional) USD 35.77 so far" in text
+    assert "Provisional loss USD 35.77 so far" in text
 
 
 def test_a_mistake_in_a_return_keeps_what_was_typed(browser, store):

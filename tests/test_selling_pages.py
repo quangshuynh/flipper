@@ -942,7 +942,7 @@ def test_a_sold_item_shows_its_result_and_no_forms(browser, store, item):
     text = _text(page)
 
     assert "What it earned you Price USD 500.00 Marketplace fees Unknown" in text
-    assert "Recorded profit (provisional) at most USD 100.00" in text
+    assert "Provisional profit at most USD 100.00" in text
     assert 'href="/sales/S000001">Open sale S000001</a>' in page.text
     assert "1 ended eBay USD 520.00 Sold on 2026-06-20" in text
     assert "1 earlier USD 450.00 on eBay Not answered, received 2026-06-05" in text

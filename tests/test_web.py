@@ -99,7 +99,7 @@ def test_each_missing_cost_keeps_web_and_csv_profit_provisional(
     assert pending["reconciliation_state"] == "partially_reconciled"
     detail = client.get(f"/sales/{sale.sale_id}")
     assert detail.status_code == 200
-    assert "Recorded profit (provisional)" in detail.text
+    assert "Provisional profit" in detail.text
     assert detail.text.count("recon-card is-unknown") == 1
 
     confirmed = client.post(
@@ -117,7 +117,7 @@ def test_each_missing_cost_keeps_web_and_csv_profit_provisional(
     assert complete["profit_status"] == "realized"
     assert complete["unconfirmed_categories"] == ""
     assert complete["reconciliation_state"] == "fully_reconciled"
-    assert "Recorded profit (provisional)" not in client.get(f"/sales/{sale.sale_id}").text
+    assert "Provisional profit" not in client.get(f"/sales/{sale.sale_id}").text
 
     reset = client.post(
         f"/sales/{sale.sale_id}/accounting",
@@ -126,7 +126,7 @@ def test_each_missing_cost_keeps_web_and_csv_profit_provisional(
     )
     assert reset.status_code == 303
     assert exported_sale() == pending
-    assert "Recorded profit (provisional)" in client.get(f"/sales/{sale.sale_id}").text
+    assert "Provisional profit" in client.get(f"/sales/{sale.sale_id}").text
 
 
 def _ebay_order(*lines, order_id="order-1"):
@@ -517,12 +517,12 @@ def test_sales_states_components_missing_categories_and_months(monkeypatch, tmp_
     assert "marketplace fees, shipping you paid, refunds, other costs and credits" in detail.text
     assert "C000001, recorded by you" in detail.text
     assert "<span>label</span>" in detail.text
-    assert "Recorded profit (provisional)" in detail.text
-    assert "Recorded margin (provisional)" in detail.text
+    assert "Provisional profit" in detail.text
+    assert "Provisional margin" in detail.text
     assert "This result is not final." in detail.text
     assert "Realized profit" in complete_detail.text
     assert "Realized margin" in complete_detail.text
-    assert "Recorded profit (provisional)" not in complete_detail.text
+    assert "Provisional profit" not in complete_detail.text
     assert "September 2026" in insights.text
     assert "USD 150.00" in insights.text
 
@@ -597,7 +597,7 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
         ("adjustments",),
     )
     partial = client.get(f"/sales/{sale.sale_id}")
-    assert "Recorded profit (provisional)" in partial.text
+    assert "Provisional profit" in partial.text
     assert "This result is not final." in partial.text
     assert "USD 40.83" in partial.text
 
@@ -618,7 +618,7 @@ def test_sale_detail_accounting_editor_preserves_component_semantics(monkeypatch
     assert store.reconciliation_status(sale.sale_id) == ("fully_reconciled", ())
     complete = client.get(adjustments.headers["location"])
     assert "Realized profit" in complete.text
-    assert "Recorded profit (provisional)" not in complete.text
+    assert "Provisional profit" not in complete.text
     assert "This result is not final." not in complete.text
     assert "USD 40.83" in complete.text
 
@@ -663,8 +663,8 @@ def test_zero_cost_incomplete_sale_is_visibly_provisional_without_changing_math(
     # The purchase price is a known zero. The selling costs are unknown.
     assert detail.text.count("USD 0.00") == 1
     assert detail.text.count("recon-card is-unknown") == 4
-    assert "Recorded profit (provisional)" in detail.text
-    assert "Recorded margin (provisional)" in detail.text
+    assert "Provisional profit" in detail.text
+    assert "Provisional margin" in detail.text
     assert "Until then it is unknown" in detail.text
     assert "This result is not final." in detail.text
     assert "provisional" in listing.text and "100.0% margin" in listing.text
