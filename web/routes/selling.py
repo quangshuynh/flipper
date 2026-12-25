@@ -505,10 +505,12 @@ async def add_offer(request: Request, inventory_id: str):
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
+    offers = Offers(store)
     try:
+        offers.require_in_stock(record.inventory_id)
         active = MarketplaceListings(store).list(record.inventory_id, active_only=True)
         listing = _chosen(active, fields)
-        offer = Offers(store).receive(
+        offer = offers.receive(
             record.inventory_id,
             amount=fields.get("amount", ""),
             received_on=fields.get("received_on", ""),
@@ -687,11 +689,12 @@ async def record_sale(request: Request, inventory_id: str):
         return earlier
     store = open_store()
     record = find_item(store, inventory_id)
-    listings = MarketplaceListings(store)
+    listings, sales = MarketplaceListings(store), ManualSales(store)
     try:
+        sales.require_sellable(record.inventory_id)
         listing = _chosen(listings.list(record.inventory_id, active_only=True), fields)
         named = fields if listing is None else {**fields, "marketplace": listing.platform}
-        sale = ManualSales(store).record(
+        sale = sales.record(
             record.inventory_id,
             parse_sale_facts(named, now=store.now()),
             parse_selling_costs(fields),

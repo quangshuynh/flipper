@@ -656,6 +656,22 @@ def test_an_offer_needs_a_place(browser, store, item):
     assert Offers(store).list(item) == []
 
 
+def test_a_form_from_before_the_sale_is_told_about_the_sale(browser, store, item):
+    """Its listing ended with the sale, which is not the reason that helps."""
+    chosen = {"listing": _list(store, item).listing_id}
+    offer = {"amount": "470", "received_on": "2026-06-21", **chosen}
+    assert _press(browser, f"/inventory/{item}/sale", **_sale(), **chosen).status_code == 303
+
+    late = _press(browser, f"/inventory/{item}/offers", **offer)
+    again = _press(browser, f"/inventory/{item}/sale", **_sale(price="490"), **chosen)
+    assert (
+        "Q0001 is sold; void its sale or record a return before recording an offer. "
+        "Nothing was saved."
+    ) in _text(late)
+    assert "Q0001 already has sale S000001; void that sale if" in _text(again)
+    assert (late.status_code, again.status_code) == (400, 400)
+
+
 @pytest.mark.parametrize("name", ["eBay", "EBAY", " ebay "])
 def test_an_offer_on_a_named_marketplace_belongs_to_the_listing_there(browser, store, item, name):
     _list(store, item)
