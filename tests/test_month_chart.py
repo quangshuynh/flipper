@@ -190,9 +190,17 @@ def test_an_amount_in_the_first_month_is_not_cut_off_on_a_phone():
 
 
 def test_a_loss_is_never_the_best_month_and_a_provisional_amount_only_stands_in_for_now():
-    chart = month_chart(months("2026-01", 6, m1="-20", p3="70", p6="60.68"), now="2026-06")
+    chart = month_chart(months("2026-01", 6, m1="-20", m2="0", p3="70", p6="60.68"), now="2026-06")
 
     assert [amount.text for amount in chart.amounts] == ["60.68"]
+
+
+def test_a_few_cents_are_earned_like_any_other_amount():
+    lost = {"written_off_usd": Decimal("0.25"), "written_off_count": 1}
+    chart = month_chart([month("2026-05", "0.75", **lost), month("2026-06")], now="2026-06")
+
+    assert chart.columns[-2].text == "May 2026: Earned USD 0.50, after USD 0.25 written off"
+    assert [amount.text for amount in chart.amounts] == ["0.50"]
 
 
 def test_pointing_at_a_month_says_what_it_earned():
