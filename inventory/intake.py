@@ -25,6 +25,8 @@ NOTES_MAX = 5_000
 QUANTITY_MAX = 9_999
 MARKETPLACE_MAX = 100
 LISTING_ID_MAX = 200
+# Whose a listing ID or a SKU is when nobody says so.
+LINKED_MARKETPLACE = "eBay"
 
 
 @dataclass(frozen=True)
@@ -92,7 +94,25 @@ def parse_item_changes(
         # A browser sends the line breaks of a text in the form that Windows uses.
         if entered.replace("\r\n", "\n").strip() != str(getattr(item, name) or ""):
             changes[name] = read(entered)
+    _name_the_marketplace(changes, item)
     return changes
+
+
+def _name_the_marketplace(changes: dict[str, object], item: InventoryRecord) -> None:
+    """Let a listing ID or a SKU that is entered without a marketplace be one on eBay.
+
+    Flipper reads no other marketplace, and a number of none ties the item to nothing. A record can
+    have such a number already. That does not stop the correction of anything else.
+    """
+    numbers = ("marketplace_item_id", "marketplace_sku")
+    if changes.get("marketplace", item.marketplace):
+        return
+    if "marketplace" in changes and any(changes.get(one, getattr(item, one)) for one in numbers):
+        raise InventoryValidationError(
+            "clear the listing ID and the SKU too, or name their marketplace"
+        )
+    if any(changes.get(one) for one in numbers):
+        changes["marketplace"] = LINKED_MARKETPLACE
 
 
 def _title(value: str | None) -> str:
@@ -147,7 +167,8 @@ def add_item(
             acquisition_cost=None if cents is None else Decimal(cents).scaleb(-2),
             quantity=item.quantity,
             notes=item.notes,
-            marketplace=item.marketplace,
+            marketplace=item.marketplace
+            or (LINKED_MARKETPLACE if item.marketplace_item_id or item.marketplace_sku else None),
             marketplace_item_id=item.marketplace_item_id,
             marketplace_sku=item.marketplace_sku,
             summary=f"Added to inventory{f' from {prospect}' if prospect else ''}",

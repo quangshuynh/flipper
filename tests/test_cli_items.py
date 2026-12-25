@@ -374,9 +374,25 @@ def test_a_number_of_another_item_is_refused_by_name(flipper):
     flipper("inventory add --title Second")
     flipper("inventory update Q0001 --marketplace eBay --marketplace-sku SKU-1")
 
-    refusal = flipper.refused("inventory update Q0002 --marketplace ebay --marketplace-sku SKU-1")
-
+    # Without a marketplace, a SKU or the number of a listing is one on eBay.
+    for marketplace in ("--marketplace ebay ", ""):
+        refusal = flipper.refused(f"inventory update Q0002 {marketplace}--marketplace-sku SKU-1")
+        assert refusal == "the SKU SKU-1 already belongs to Q0001"
+    refusal = flipper.refused("inventory add --title Third --marketplace-sku SKU-1")
     assert refusal == "the SKU SKU-1 already belongs to Q0001"
+
+
+def test_a_link_without_a_marketplace_is_one_to_ebay(flipper):
+    flipper("inventory add --title First --marketplace-item-id 123456789012")
+    assert flipper.store.get("Q0001").marketplace == "eBay"
+    flipper("inventory add --title Second")
+    flipper("inventory update Q0002 --marketplace-sku Q0002")
+    assert flipper.store.get("Q0002").marketplace == "eBay"
+
+    refusal = flipper.refused("inventory update Q0002 --marketplace=")
+    assert refusal == "clear the listing ID and the SKU too, or name their marketplace"
+    flipper("inventory update Q0002 --marketplace= --marketplace-sku=")
+    assert flipper.store.get("Q0002").marketplace is None
 
 
 # History

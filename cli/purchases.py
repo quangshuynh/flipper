@@ -44,7 +44,7 @@ def add_new_item_command(inventory) -> None:
 
 def add_listing_link_options(parser: argparse.ArgumentParser) -> None:
     """Add what ties an item to a listing on eBay. ``inventory update`` takes the same."""
-    parser.add_argument("--marketplace", help="ebay, for an item with a listing there")
+    parser.add_argument("--marketplace", help="where the listing below is (default ebay)")
     parser.add_argument("--marketplace-item-id", help="number of that listing")
     parser.add_argument(
         "--marketplace-sku", help="its SKU, which ties an order on eBay to this item"

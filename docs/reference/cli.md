@@ -149,9 +149,10 @@ is recorded about one, with every sale and what it earned.
 of them. `inventory add` takes a `--category` and a `--condition` too. `--quantity` is for several
 units that you keep as one item.
 
-`--marketplace ebay`, `--marketplace-item-id`, and `--marketplace-sku` tie an item to its listing on
-eBay. The [commands for eBay](#ebay) fill them in by themselves. In `inventory update`, an option
-with nothing after its `=`, such as `--notes=`, clears the notes or one of these three.
+`--marketplace-item-id` and `--marketplace-sku` tie an item to its listing on eBay, or on the
+`--marketplace` that you name. The [commands for eBay](#ebay) fill them in by themselves. In
+`inventory update`, an option with nothing after its `=`, such as `--notes=`, clears the notes or one
+of these. The marketplace can only be cleared together with the two numbers.
 
 Flipper asks for a serial number instead of taking it as part of the command, because your shell
 keeps a history of commands. It also reads one from standard input. Every command masks serial

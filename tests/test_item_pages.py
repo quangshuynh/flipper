@@ -571,6 +571,41 @@ def test_a_refused_archive_form_keeps_the_note(browser, store):
     assert store.get("Q0001").status == "acquired"
 
 
+def test_a_listing_id_or_a_sku_without_a_marketplace_is_one_on_ebay(browser, store):
+    for title in ("RTX 4070", "RTX 4080"):
+        _add(store, title)
+    page = "/inventory/Q0001/edit"
+    empty = {"marketplace": "", "marketplace_item_id": "", "marketplace_sku": ""}
+    _press(browser, page, title="RTX 4070", **{**empty, "marketplace_sku": "Q0001"})
+    record = store.get("Q0001")
+    assert (record.marketplace, record.marketplace_sku) == ("eBay", "Q0001")
+
+    # So it is found to belong to somebody else, too.
+    taken = {**empty, "marketplace_sku": "Q0001"}
+    refused = _press(browser, "/inventory/Q0002/edit", title="RTX 4080", **taken)
+    assert refused.status_code == 400
+    assert "The SKU Q0001 already belongs to Q0001." in _text(refused)
+
+    # Whoever wants the link gone has to clear all of it.
+    cleared = _press(browser, page, title="RTX 4070", **taken)
+    assert cleared.status_code == 400
+    assert "Clear the listing ID and the SKU too, or name their marketplace." in _text(cleared)
+    assert store.get("Q0001") == record
+    _press(browser, page, title="RTX 4070", **empty)
+    record = store.get("Q0001")
+    assert (record.marketplace, record.marketplace_sku) == (None, None)
+
+
+def test_an_old_link_without_a_marketplace_does_not_stop_another_correction(browser, store):
+    _add(store, "RTX 4070")
+    store.update("Q0001", marketplace_sku="OLD-1")
+    form = read_form(browser.get("/inventory/Q0001/edit"), "/inventory/Q0001/edit")
+    _press(browser, "/inventory/Q0001/edit", **{**form, "title": "RTX 4070 Super"})
+    record = store.get("Q0001")
+    assert (record.title, record.marketplace) == ("RTX 4070 Super", None)
+    assert record.marketplace_sku == "OLD-1"
+
+
 def test_an_item_that_was_sold_meanwhile_is_not_archived(browser, store):
     _add(store, "Dead drive")
     sold = {"marketplace": "eBay", "price": "20", "buyer_shipping": "0", "sold_on": "2026-06-20"}

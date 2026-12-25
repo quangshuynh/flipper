@@ -69,8 +69,8 @@ years back.
 An order can be imported when all of this is true:
 
 - Its custom label is exactly the Q-number of one item, which is in stock and linked to eBay. If you
-  did not link it while the listing was active, open **Edit** on the page of the item and enter
-  `eBay` and the Q-number as the SKU under **Link to an eBay listing**.
+  did not link it while the listing was active, open **Edit item** on the page of the item and enter
+  the Q-number as the SKU under **Link to an eBay listing**.
 - One unit was sold, and the item has the quantity 1.
 - eBay names the price, and the shipping the buyer paid clearly belongs to this one item. When
   several items were bought together and shipping was charged, Flipper does not split it.

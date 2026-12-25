@@ -32,7 +32,8 @@ The top of the page says what to do next and what is known about the money. The 
 
 **Edit item** changes the title, where and when you bought it, the notes, and the link to your eBay
 listing. A purchase cannot be dated after the sale of the item. On eBay, a SKU and a listing ID
-belong to one item each. If another item has one already, Flipper names it.
+belong to one item each. If another item has one already, Flipper names it. A number without a
+marketplace counts as one on eBay.
 
 **Notes** are for you alone. They never appear in a listing text.
 
