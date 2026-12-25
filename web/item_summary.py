@@ -171,7 +171,7 @@ def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
     )
     cost = _selling_cost(row, path)
     if row.economics is None:
-        missing, why = "Not known yet", "Needs what you paid"
+        missing, why = _without_the_price(row.cost_basis)
         if sale.currency != "USD":
             missing, why = "No result", f"Flipper does not convert {sale.currency}"
         return sold, cost, Figure("You earned", "", why, path, missing)
@@ -182,6 +182,13 @@ def _sold(row: SaleReportRow) -> tuple[Figure, ...]:
         f"You {_verb(result)}", money(abs(result.profit)), note, path, tone=_tone(result)
     )
     return sold, cost, earned
+
+
+def _without_the_price(basis: CostBasis) -> tuple[str, str]:
+    """What stands in the place of a result that needs the purchase price, and why."""
+    if basis.price_given_up:
+        return "No result", "You will never know what you paid"
+    return "Not known yet", "Needs what you paid"
 
 
 def _verb(result: Result) -> str:
@@ -247,7 +254,11 @@ def _with_returned(
     else:
         what = f"The returned sale{plural}"
     if back is None or whole is None:
-        return _without_result(what, [*returned, *(() if sale is None else (sale,))], path)
+        if without := [row for row in (*returned, sale) if row and row.economics is None]:
+            return _without_result(what, without, path)
+        # Every sale has its result. It is the loss of the item itself that is unknown.
+        missing, why = _without_the_price(record.cost_basis)
+        return Figure(what, "", why, f"/inventory/{record.inventory_id}/costs", missing)
     if whole is back:
         question = f"{what} {_verb(back)} you"
         note = f"{names}. The other figures leave {'them' if plural else 'it'} out"
@@ -264,9 +275,8 @@ def _with_returned(
     )
 
 
-def _without_result(what: str, rows: Sequence[SaleReportRow], path: str) -> Figure:
+def _without_result(what: str, without: Sequence[SaleReportRow], path: str) -> Figure:
     """Name the sales that keep a sum from being known, and say whether that can still change."""
-    without = [row for row in rows if row.economics is None]
     never = any(row.sale.currency != "USD" or row.cost_basis.price_given_up for row in without)
     names = listed([row.sale.sale_id for row in without])
     note = f"{names} {'have' if len(without) > 1 else 'has'} no result{'' if never else ' yet'}"
@@ -316,7 +326,7 @@ def _archived(record: InventoryRecord, page: str) -> tuple[Figure, ...]:
 
 def _written_off(basis: CostBasis, note: str, path: str) -> Figure:
     if basis.recorded is None:
-        return Figure("You lost", "", "Needs what you paid", path, "Unknown")
+        return Figure("You lost", "", _without_the_price(basis)[1], path, "Unknown")
     unknown = f" Still unknown: {', '.join(basis.missing)}" if basis.missing else ""
     if basis.recorded < 0:
         note = f"At most.{unknown}" if unknown else "More came back than it had cost"

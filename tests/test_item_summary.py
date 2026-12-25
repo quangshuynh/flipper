@@ -611,17 +611,22 @@ def test_a_price_that_was_given_up_is_not_asked_for(store):
     assert _figure(store, "You paid").note == "You will never know the price"
 
     _sell(store, "2026-12-05", "700", ALL_KNOWN)
-    assert _figure(store, "You earned").note == "Needs what you paid"
+    earned = _figure(store, "You earned")
+    assert (earned.missing, earned.note) == ("No result", "You will never know what you paid")
     row = load_item_sales(store, store.get("Q0001")).current
     never = "No result, because you will never know what you paid for the item."
     assert result_in_words(row) == never
     ask_again(store, "Q0001")
+    earned = _figure(store, "You earned")
+    assert (earned.missing, earned.note) == ("Not known yet", "Needs what you paid")
     row = load_item_sales(store, store.get("Q0001")).current
     assert result_in_words(row) == "No result until you enter what you paid for the item."
 
     lost = archive_item(store, _add(store, price=""), reason="lost")
     assert cost_when_it_left(lost) == "How much you lost is unknown until you enter what you paid."
+    assert _figure(store, "You lost", "Q0002").note == "Needs what you paid"
     stop_asking(store, lost.inventory_id)
+    assert _figure(store, "You lost", "Q0002").note == "You will never know what you paid"
     assert cost_when_it_left(store.get(lost.inventory_id)) == (
         "How much you lost stays unknown, because you will never know what you paid."
     )
@@ -776,6 +781,25 @@ def test_an_item_that_was_lost_after_it_came_back_adds_both_losses(store):
     _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN, "Q0002"), REFUNDED)
     archive_item(store, "Q0002", reason="kept")
     assert _figure(store, "The returned sale lost you", "Q0002").amount == "USD 13.70"
+
+
+@pytest.mark.parametrize(
+    ("given_up", "missing", "note"),
+    [
+        (False, "Not known yet", "Needs what you paid"),
+        (True, "No result", "You will never know what you paid"),
+    ],
+)
+def test_a_loss_after_a_return_needs_what_was_paid(store, given_up, missing, note):
+    """The refund is settled, so the sale has a result. Only the price of the item is missing."""
+    _add(store, price="", all_in="", acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN), REFUNDED)
+    archive_item(store, "Q0001", reason="lost")
+    if given_up:
+        stop_asking(store, "Q0001")
+    in_all = _figure(store, "With its returned sale")
+    assert (in_all.amount, in_all.missing, in_all.note) == ("", missing, note)
+    assert in_all.path == "/inventory/Q0001/costs"
 
 
 def test_two_sales_that_both_count_are_never_added_up(store):
