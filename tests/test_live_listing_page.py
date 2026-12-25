@@ -72,7 +72,8 @@ def test_what_ebay_shows_stands_apart_from_what_nobody_knows_yet(browser):
     assert "Condition Used" in text
     assert "If you pay what the seller asks" in text
     assert "It would cost you Unknown" in text and "Profit Unknown" in text
-    assert "It still needs the expected selling price" in text
+    assert "It still needs the expected selling price, the selling fees" in text
+    assert "and the other buying costs. You can enter these under Your assumptions" in text
     for word in ("comps", "Derived economics", "User assumptions", "Source fact", " · "):
         assert word not in _main(page)
 
@@ -86,6 +87,12 @@ def test_the_assumptions_add_up_like_those_of_a_possible_purchase(browser):
     assert "Profit USD 20.00" in text
     assert "A return of 32.3% on what it would cost you." in text
     assert "That is USD 2.86 to USD 5.00 a day if it sells within 4 to 7 days." in text
+
+
+def test_a_single_missing_assumption_is_asked_for_alone(browser):
+    text = _text(browser.get(PAGE, params=ASSUMED | {"tax": ""}))
+    needs = "It still needs the tax on the purchase. You can enter that under Your assumptions"
+    assert needs in text
 
 
 def test_a_loss_is_called_one(browser):

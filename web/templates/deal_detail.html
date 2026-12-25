@@ -35,7 +35,7 @@
 
 <div class="with-receipt">
 <section class="receipt" aria-labelledby="result-title"><h2 id="result-title">If you pay what the seller asks</h2>
-{% if missing %}<p>It still needs {{ missing }}. You can enter that <a href="#assumptions">below</a>.</p>{% endif %}
+{% if missing %}<p>It still needs {{ missing|listed }}. You can enter {{ 'that' if missing|length == 1 else 'these' }} under <a href="#assumptions">Your assumptions</a>.</p>{% endif %}
 {% if not knows_shipping %}<p>eBay does not say what shipping to you costs, so there is no result yet. You can enter it once this is one of your possible purchases.</p>{% endif %}
 <dl>{% for line in research.lines %}<div{% if line.kind %} class="{{ line.kind }}"{% endif %}><dt>{{ line.label }}</dt><dd>{% if line.text is none %}{{ v.unknown() }}{% else %}{{ line.text }}{% endif %}</dd></div>{% endfor %}</dl>
 {% if research.expected_return %}<p>A return of {{ research.expected_return }} on what it would cost you.{% if research.per_day %} {{ research.per_day }}{% endif %}</p>{% endif %}

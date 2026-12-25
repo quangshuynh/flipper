@@ -24,7 +24,6 @@ from inventory.errors import InventoryValidationError
 from research.buying_plan import parse_buying
 from research.evidence import NO_MARKETPLACE, parse_comparable
 from research.snapshots import research_payload
-from utils.wording import listed
 from web.context import money_to_cents
 from web.deal_comparison import missing_amounts
 from web.ebay_account import Obstacle
@@ -120,7 +119,7 @@ def view(
         "typed": typed,
         "kept": f"?{urlencode(typed)}" if typed else "",
         "assumption_problem": problem,
-        "missing": "" if problem or not missing else _named(missing),
+        "missing": [] if problem else [f"the {name}" for name in missing],
         "knows_shipping": shipping.money is not None,
         "prices": [
             NotedPrice(row.comparable_id, shown, price_fields(row.comparable))
@@ -130,10 +129,6 @@ def view(
         "needs_for_score": _needs_for_score(evidence, currency, missing, shipping),
         "possible_purchase": possible_purchase_address(opportunity),
     }
-
-
-def _named(names: Sequence[str]) -> str:
-    return listed([f"the {name}" for name in names])
 
 
 def _needs_for_score(
