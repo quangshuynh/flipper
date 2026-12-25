@@ -34,8 +34,9 @@ needs enough of them, and a fair way to say how similar two things are.
 - **Read marketplaces automatically.** Their terms do not allow it. Flipper uses official APIs and
   what you enter.
 - **Publish listings, write to buyers, bid, or buy.** You do that on the marketplace.
-- **Make up a price.** Without sold prices there is no estimate. An asking price is always labeled
-  as one.
+- **Make up a price.** Without sold prices there is no estimate of what something is worth. An
+  asking price is always labeled as one. Only the older [analysis of exported
+  listings](../guides/analysis.md#part-prices) still works with a list of rough part prices.
 - **Fill in a missing cost.** Unknown stays unknown, and a result with an unknown cost stays
   provisional.
 - **Convert currencies**, or replace accounting and tax software.

@@ -4,9 +4,13 @@ What is it worth? Flipper answers that from prices that you looked up yourself. 
 something you own, on the **Research** tab of the item, and for a [possible
 purchase](possible-purchases.md), on its page.
 
-Flipper has no list of prices and does not guess. As we read it, the license of eBay's API does not
-allow its data to be used for suggesting prices, and marketplaces do not allow programs to collect
-their pages. So a person reads them, and Flipper does the arithmetic and keeps the evidence.
+Flipper looks up no prices for this and does not guess. As we read it, the license of eBay's API
+does not allow its data to be used for suggesting prices, and marketplaces do not allow programs to
+collect their pages. So a person reads them, and Flipper does the arithmetic and keeps the evidence.
+
+Only the older [analysis of exported listings](analysis.md#part-prices) estimates with a list of
+part prices of its own. An item that you record from it shows that estimate under **Before you
+bought it**. It never counts as what the item is worth.
 
 ## Two kinds of prices
 
