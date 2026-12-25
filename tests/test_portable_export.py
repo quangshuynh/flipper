@@ -62,7 +62,7 @@ def _populate(data_dir):
         acquisition_cost="249.99",
         notes="+1 fan was replaced\nsecond line",
         marketplace="ebay",
-        marketplace_item_id="137744631273",
+        marketplace_item_id="110000000001",
         marketplace_sku="Q0001",
     )
     store.add(title=FORMULA, source="Gift", acquired_at="2026-08-02", acquisition_cost="0")

@@ -21,21 +21,22 @@ The receipt on the page of the sale follows the money. For example:
 
 | Line | Amount |
 | --- | ---: |
-| Price | USD 75.00 |
-| Shipping the buyer paid | USD 8.07 |
-| Marketplace fees | USD -12.24 |
-| Shipping you paid | USD -7.90 |
+| Price | USD 90.00 |
+| Shipping the buyer paid | USD 9.50 |
+| Marketplace fees | USD -15.01 |
+| Shipping you paid | USD -8.40 |
 | Refunds | USD 0.00 |
 | Other costs and credits | USD 0.00 |
-| **Left after selling costs** | **USD 62.93** |
-| Purchase price | USD -40.00 |
-| Purchase tax | USD -3.20 |
-| **Realized profit** | **USD 19.73** |
-| Realized margin | 23.8% |
-| Return on its cost | 45.7% |
+| **Left after selling costs** | **USD 76.09** |
+| Purchase price | USD -50.00 |
+| Purchase tax | USD -4.00 |
+| Shipping to you | USD -6.00 |
+| **Realized profit** | **USD 16.09** |
+| Realized margin | 16.2% |
+| Return on its cost | 26.8% |
 
-- **What the buyer paid** is the price and the shipping they paid you, here USD 83.07. The
-  marketplace may collect sales tax on top, say USD 3.98, so the buyer sees USD 87.05 at the
+- **What the buyer paid** is the price and the shipping they paid you, here USD 99.50. The
+  marketplace may collect sales tax on top, say USD 7.96, so the buyer sees USD 107.46 at the
   checkout. That tax was never yours. It counts neither as income nor as a cost.
 - **Shipping the buyer paid** and **Shipping you paid** are two amounts. The first is income, the
   second a cost.
