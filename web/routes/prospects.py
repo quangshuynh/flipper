@@ -198,6 +198,8 @@ def _show(
         can_expect=estimate is not None and estimate != plan.expected_cents,
         score=plan.deal_score(records, as_of=today()),
         needs_for_score=_needs_for_score(plan, records),
+        has_moved_prices=prospect.inventory_id is not None
+        and bool(Comparables(store).list(prospect.inventory_id)),
         source=PROSPECT_SOURCES[prospect.fields["source"]],
         condition=_CONDITIONS[prospect.fields["condition"]],
         in_dollars=plan.currency == USD,  # as are fee profiles and pasted spreadsheets

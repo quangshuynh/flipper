@@ -656,8 +656,18 @@ def test_one_that_was_bought_without_a_plan_shows_no_empty_result(browser, store
     _press(browser, f"{planned}/plan", **PLAN)
     _press(browser, "/inventory/new", prospect="P0002", title="SSD", price="560")
     text = _text(browser.get(unplanned))
-    assert "The prices you found moved to its Research page. Open Q0001" in text
+    assert "You bought it, and it is now Q0001. Open Q0001" in text
     assert "No limit was worked out" not in text and "Profit" not in text
+
+
+def test_what_was_bought_says_where_the_prices_went_that_were_found(browser, store):
+    page = _watch(browser)
+    _price(browser, page)
+    _press(browser, "/inventory/new", prospect="P0001", title="SSD", price="560")
+    assert (
+        "You bought it, and it is now Q0001. The prices you found are on its Research page. "
+        "Open Q0001"
+    ) in _text(browser.get(page))
 
 
 def test_what_was_bought_cannot_be_changed_or_bought_again(browser, store):
