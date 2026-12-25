@@ -824,6 +824,11 @@ def test_a_loss_after_a_return_needs_what_was_paid(store, given_up, missing, not
     assert in_all.path == "/inventory/Q0001/costs"
 
 
+def test_something_that_was_never_sold_has_no_result(store):
+    _add(store)
+    assert load_item_sales(store, store.get("Q0001")).result is None
+
+
 def test_two_sales_that_both_count_are_never_added_up(store):
     """The cost of the item would count twice. The page asks to put the sales right instead."""
     _add(store, acquired_on="2026-11-02")

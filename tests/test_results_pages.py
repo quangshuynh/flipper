@@ -681,6 +681,11 @@ def test_the_time_a_sale_took_says_what_it_rests_on(browser, store):
     assert figures["Median time to sell"] == ("10 days", "From the day you bought it, 1 sale")
     assert figures["Average time to sell"] == ("10 days", "The same sale")
 
+    sell(store, add(store, "B", "100", acquired="2026-11-11"), "2026-12-01", 15000)
+    figures = _figures(browser.get("/insights"))
+    assert figures["Median time to sell"] == ("15 days", "From the day you bought it, 2 sales")
+    assert figures["Average time to sell"] == ("15 days", "One slow sale can pull it up")
+
 
 def test_something_that_cost_nothing_has_a_profit_but_no_return(browser, store):
     sell(store, add(store, "Gift", "0"), "2026-12-01", 5000)

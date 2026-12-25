@@ -625,9 +625,9 @@ def test_many_numbers_are_cut_short(browser, store):
     # "And 1 more" would take as much room as the number itself.
     assert _tasks(browser)[waiting][:2] == (5, "Q0001, Q0002, Q0003, Q0004, and Q0005")
 
-    items += [_ready(store, files=0) for _ in range(2)]
+    items.append(_ready(store, files=0))
     count, detail, link = _tasks(browser)[waiting]
-    assert (count, detail) == (7, "Q0001, Q0002, Q0003, Q0004, and 3 more")
+    assert (count, detail) == (6, "Q0001, Q0002, Q0003, Q0004, and 2 more")
     assert sorted(_rows(browser, link)) == items
 
 
