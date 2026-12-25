@@ -1,7 +1,7 @@
 """Where an item is offered, what buyers offer, and recording its sale in the browser."""
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -245,11 +245,13 @@ def test_a_new_price_keeps_the_ones_before_it(browser, store, item):
 
 def test_a_price_that_stood_still_can_be_kept(browser, store, item):
     _list(store, item, listed_on=_ago(47))
+    # How long something lasted is counted in UTC, where it can be tomorrow already.
+    days = (datetime.now(timezone.utc).date() - date.fromisoformat(_ago(47))).days
     path = f"/inventory/{item}/listings/L000001"
     page = browser.get(path)
     assert (
-        "The price has been the same for 47 days. A lower one may bring a buyer. If you want to "
-        "wait, keep it, and Flipper reminds you again after 30 days." in _text(page)
+        f"The price has been the same for {days} days. A lower one may bring a buyer. If you want "
+        "to wait, keep it, and Flipper reminds you again after 30 days." in _text(page)
     )
     assert "Keep this price" in _buttons(page)
 

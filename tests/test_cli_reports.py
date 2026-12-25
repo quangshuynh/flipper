@@ -363,6 +363,7 @@ def test_an_unknown_cost_makes_the_unrealized_result_a_limit(fan):
 
 
 def test_every_estimate_says_where_it_came_from_and_how_close_it_was(fan):
+    fan.set_clock(f"{TODAY}T11:00:00Z")  # the day of a sale ends at midnight wherever this runs
     assert "\nNo sold item had an estimate from before its sale yet" in fan("reports valuation")
     fan("inventory value Q0001 --set 30")
     fan("sales record Q0001 --marketplace local --price 28 --buyer-shipping 0")
