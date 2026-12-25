@@ -265,11 +265,35 @@ def test_a_refused_fact_is_explained_beside_its_form_and_keeps_what_was_typed(
     assert 'action="/ebay/listings/import#add-Q0007"' in refused.text
     before, _, form = refused.text.partition('<details id="add-Q0007" open>')
     reason, _, fields = form.partition("<label")
-    assert "Acquisition cost must be a valid USD amount." in reason
+    assert "What you paid in total must be a dollar amount such as 249.99." in reason
     assert 'role="alert"' not in before and "<details open" not in before
     for value in typed.values():
         assert f'value="{value}"' in fields
     assert store.list() == []
+
+
+@pytest.mark.parametrize(
+    ("field", "typed", "reason"),
+    [
+        # Where a point separates thousands, 1.250 is not one dollar and 25 cents.
+        ("acquisition_cost", "1.250", "What you paid in total must have at most two decimal"),
+        ("acquisition_cost", "1e2", "What you paid in total must be a dollar amount such as"),
+        ("acquired_at", "09/01/2026", "Purchase date must be a date such as 2026-09-01."),
+        ("source", "a" * 201, "Where you bought it must be at most 200 characters."),
+        ("source", "Micro\x07Center", "Where you bought it contains characters that"),
+    ],
+)
+def test_the_purchase_of_a_listed_item_is_read_like_any_other(
+    browser, store, monkeypatch, field, typed, reason
+):
+    _mock_live_listings(monkeypatch, [_listing("Q0007", "140", "Samsung 9100 PRO 2TB", "210.00")])
+    page, item = "/ebay/listings/import", {"item_id": "140", "sku": "Q0007"}
+    refused = _press(browser, page, **item, **{field: typed})
+    assert refused.status_code == 400 and reason in _text(refused)
+    assert store.list() == []
+
+    _press(browser, page, **item, acquisition_cost="$1,250")
+    assert store.get("Q0007").acquisition_cost == Decimal("1250.00")
 
 
 def test_a_listing_that_is_gone_is_explained_at_the_top(browser, store, monkeypatch):

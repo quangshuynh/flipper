@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from inventory.intake import parse_purchase
 from inventory.store import InventoryRecord, InventoryStore
 from deals.models import DealOpportunity
 from marketplace.channels import channel_label
@@ -85,12 +86,19 @@ def acquire_from_analysis(
     deal = analysis.deal
     listing = deal.listing
     roi = Decimal(str(deal.estimated_roi)) if deal.estimated_roi is not None else None
+    bought = parse_purchase(
+        source=acquisition_source or listing.source,
+        acquired_on=acquired_at,
+        cost=acquisition_cost,
+        notes=notes,
+        now=store.now(),
+    )
     return store.acquire_with_valuation(
         title=listing.title,
-        source=acquisition_source or listing.source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
-        notes=notes,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
+        notes=bought.notes,
         summary=(
             f"Added to inventory from the analyzed {listing.source} listing {listing.listing_id}"
         ),
@@ -119,12 +127,19 @@ def acquire_opportunity(
     """Cross the explicit boundary from an ephemeral opportunity into inventory."""
     if not acquisition_source.strip():
         raise ValueError("actual acquisition source is required")
+    bought = parse_purchase(
+        source=acquisition_source,
+        acquired_on=acquired_at,
+        cost=acquisition_cost,
+        notes=notes,
+        now=store.now(),
+    )
     return store.add(
         title=opportunity.title,
-        source=acquisition_source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
-        notes=notes,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
+        notes=bought.notes,
         summary=(
             f"Added to inventory from the {channel_label(opportunity.source.value)} listing "
             f"{opportunity.source_listing_id}"

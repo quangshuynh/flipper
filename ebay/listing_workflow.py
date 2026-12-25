@@ -11,6 +11,7 @@ from ebay.listing_reconciliation import (
     reconcile_active_listings,
 )
 from ebay.listings import EbayActiveListing
+from inventory.intake import parse_purchase
 from inventory.profile import require_own_records
 from inventory.store import InventoryRecord, InventoryStore
 
@@ -83,12 +84,15 @@ def import_listing(
             "this listing cannot be added any more, because it changed; look at your listings again"
         )
     listing = matches[0].listing
+    bought = parse_purchase(
+        source=source, acquired_on=acquired_at, cost=acquisition_cost, now=store.now()
+    )
     return store.adopt_ebay_listing(
         sku,
         title=listing.title,
-        source=source,
-        acquired_at=acquired_at,
-        acquisition_cost=acquisition_cost,
+        source=bought.source,
+        acquired_at=bought.acquired_on,
+        acquisition_cost=bought.cost,
         marketplace_item_id=listing.item_id,
         marketplace_sku=sku,
         quantity=1,

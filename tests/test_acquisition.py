@@ -99,6 +99,24 @@ def test_invalid_inventory_input_creates_neither_record(tmp_path):
     assert store.list_valuation_snapshots() == []
 
 
+@pytest.mark.parametrize(
+    ("typed", "reason"),
+    [
+        ({"acquisition_source": "a" * 201}, "where you bought it must be at most 200 characters"),
+        ({"notes": "Smells\x07"}, "notes contains characters that cannot be stored"),
+        ({"acquisition_cost": "1.250"}, "what you paid in total must have at most two decimal"),
+        ({"acquired_at": "09/16/2026"}, "purchase date must be a date such as 2026-09-01"),
+    ],
+    ids=["source", "notes", "cost", "date"],
+)
+def test_what_is_typed_about_a_purchase_is_read_like_everywhere_else(tmp_path, typed, reason):
+    store = InventoryStore(tmp_path / "inventory.db")
+    bought = {"acquisition_cost": "241.37", "acquired_at": "2026-09-16"} | typed
+    with pytest.raises(InventoryValidationError, match=reason):
+        acquire_from_analysis(store, _analysis(), **bought)
+    assert store.list() == []
+
+
 def test_valuation_insert_failure_rolls_back_item_and_q_sequence(monkeypatch, tmp_path):
     store = InventoryStore(tmp_path / "inventory.db")
 

@@ -220,11 +220,22 @@ def test_a_refused_purchase_keeps_what_was_typed(browser, store):
     refused = _press(browser, f"{PAGE}/acquire", **bought, acquisition_source="eBay")
 
     assert refused.status_code == 400
-    assert "must be a valid USD amount" in refused.text
+    amount = "What you paid in total must be a dollar amount such as 249.99."
+    assert amount in _text(refused)
     for typed in (*bought.values(), "eBay"):
         assert f'value="{typed}"' in refused.text
     assert re.search(r'<details[^>]*id="bought"[^>]* open', refused.text)
     assert store.list() == []
+
+    for name, typed, reason in (
+        ("acquisition_cost", "1.250", "What you paid in total must have at most two decimal"),
+        ("acquired_at", "09/17/2026", "Purchase date must be a date such as 2026-09-01."),
+        ("acquisition_source", "a" * 201, "Where you bought it must be at most 200 characters."),
+    ):
+        bought = {"acquisition_cost": "47", "acquired_at": "2026-09-17", "acquisition_source": "x"}
+        refused = _press(browser, f"{PAGE}/acquire", **bought | {name: typed})
+        assert refused.status_code == 400 and reason in _text(refused)
+        assert store.list() == []
 
     in_the_future = {"acquisition_cost": "47.20", "acquired_at": "2999-09-17"}
     refused = _press(browser, f"{PAGE}/acquire", **in_the_future, acquisition_source="eBay")

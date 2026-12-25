@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from inventory.amounts import clean_text, parse_day
+from inventory.amounts import clean_text, parse_day, parse_usd
 from inventory.costs import PurchaseCosts, parse_purchase_costs, write_purchase_costs
 from inventory.details import ItemDetails, parse_details, write_details
 from inventory.errors import InventoryValidationError
@@ -64,6 +64,34 @@ def parse_new_item(fields: Mapping[str, str], *, now: str | None = None) -> NewI
         quantity=parse_quantity(fields.get("quantity")),
         notes=_notes(fields.get("notes")),
         details=parse_details(fields),
+    )
+
+
+@dataclass(frozen=True)
+class Purchase:
+    """What somebody knows about buying an item that a listing describes. ``None`` is unknown."""
+
+    source: str | None
+    acquired_on: str | None
+    cost: Decimal | None
+    notes: str
+
+
+def parse_purchase(
+    *,
+    source: str | None,
+    acquired_on: str | None,
+    cost: str | Decimal | None,
+    notes: str = "",
+    now: str | None = None,
+) -> Purchase:
+    """Read a purchase with the rules of :func:`parse_new_item`. ``cost`` is the whole of it."""
+    cents = parse_usd(cost, "what you paid in total")
+    return Purchase(
+        source=_source(source) or None,
+        acquired_on=_purchase_date(acquired_on, now),
+        cost=None if cents is None else Decimal(cents).scaleb(-2),
+        notes=_notes(notes),
     )
 
 
