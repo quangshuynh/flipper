@@ -1,6 +1,8 @@
 """What the web app answers when a request cannot be carried out."""
 
 import re
+import sqlite3
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
@@ -142,6 +144,23 @@ def test_a_form_that_cannot_be_stored_says_that_the_database_is_write_protected(
         f"Nothing was saved The file with your records is write-protected: {database}. "
         "Allow changes to it, then go back and send the form again."
     ) in _main(page)
+    assert InventoryStore(database).get("Q0001").notes == ""
+
+
+def test_a_database_that_another_program_holds_is_not_called_missing(
+    browser, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("inventory.store.BUSY_SECONDS", 0)
+    database = tmp_path / "inventory.db"
+    with closing(sqlite3.connect(database, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        refused = browser.post("/inventory/Q0001/notes", data={"notes": "new"})
+        page = browser.get("/inventory/Q0001")
+
+    assert (refused.status_code, page.status_code) == (503, 503)
+    in_use = f"Another program is using the file with your records: {database}."
+    assert f"Nothing was saved {in_use} Go back and send the form again." in _main(refused)
+    assert f"Your records are in use {in_use} Open the page again in a moment." in _main(page)
     assert InventoryStore(database).get("Q0001").notes == ""
 
 

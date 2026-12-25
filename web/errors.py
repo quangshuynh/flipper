@@ -89,21 +89,28 @@ async def _unreadable_address(request: Request, exc: RequestValidationError) -> 
     return _page(request, 422, _WORDS[422])
 
 
-def _database_words(error: Exception) -> tuple[str, str]:
-    if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_READONLY:
+def _database_words(error: Exception, *, is_form: bool) -> tuple[str, str]:
+    # The lowest byte is the kind of an error. The others say more about it.
+    kind = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    if kind not in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_BUSY):
         return _NO_DATABASE
     database = os.path.abspath(storage().inventory_database)
-    return (
-        "Nothing was saved",
-        f"The file with your records is write-protected: {database}. Allow changes to it, then go "
-        "back and send the form again.",
-    )
+    if kind == sqlite3.SQLITE_READONLY:
+        return (
+            "Nothing was saved",
+            f"The file with your records is write-protected: {database}. Allow changes to it, then "
+            "go back and send the form again.",
+        )
+    in_use = f"Another program is using the file with your records: {database}."
+    if is_form:
+        return "Nothing was saved", f"{in_use} Go back and send the form again."
+    return "Your records are in use", f"{in_use} Open the page again in a moment."
 
 
 async def _database_error(request: Request, exc: Exception) -> Response:
     if not _gets_a_page(request):
         return JSONResponse({"detail": "Database unavailable"}, status_code=503)
-    return _page(request, 503, _database_words(exc))
+    return _page(request, 503, _database_words(exc, is_form=request.method == "POST"))
 
 
 async def _unexpected_error(request: Request, _exc: Exception) -> Response:

@@ -23,6 +23,7 @@ from marketplace.channels import own_ebay_listing
 
 logger = logging.getLogger(__name__)
 
+BUSY_SECONDS = 30  # how long to wait for another program that is writing
 VALID_STATUSES = ("acquired", "listed", "sold", "archived")
 SALE_COST_TYPES = ("marketplace_fee", "shipping_cost", "refund", "other_adjustment")
 SALE_COST_SOURCES = ("manual", "ebay_finances")
@@ -631,7 +632,7 @@ class InventoryStore:
 
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path, timeout=30)
+        connection = sqlite3.connect(self.path, timeout=BUSY_SECONDS)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         # What is removed, such as a serial number, is overwritten too. It would otherwise stay
