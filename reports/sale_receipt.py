@@ -14,6 +14,7 @@ from decimal import Decimal
 from inventory.costs import CostBasis
 from inventory.store import CATEGORY_OF_COST, SaleCostRecord, SaleRecord
 from reports.service import SELLING_COST_NAMES, SaleReportRow
+from utils.wording import capital
 
 
 @dataclass(frozen=True)
@@ -80,13 +81,12 @@ def _paid(sale: SaleRecord) -> tuple[Line, ...]:
 
 
 def _cost_line(category: str, entries: list[SaleCostRecord], *, confirmed: bool) -> CostLine:
-    name = SELLING_COST_NAMES[category]
     amount = sum(
         (cost.amount if cost.effect == "increase" else -cost.amount for cost in entries),
         Decimal(0),
     )
     return CostLine(
-        name[0].upper() + name[1:],
+        capital(SELLING_COST_NAMES[category]),
         amount if entries or confirmed else None,
         category,
         confirmed,
@@ -109,5 +109,5 @@ def _item(basis: CostBasis) -> tuple[Line, ...]:
         lines.append(Line(label, less(basis.expenses)))
     if basis.travel:
         lines.append(Line("Trip to fetch it", less(basis.travel)))
-    lines += [Line(name[0].upper() + name[1:], None) for name in basis.unknown_travel]
+    lines += [Line(capital(name), None) for name in basis.unknown_travel]
     return tuple(lines)

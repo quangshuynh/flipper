@@ -27,7 +27,7 @@
 <td><a href="/inventory/{{ record.inventory_id }}"><strong class="q-chip">{{ record.inventory_id }}</strong><small>{{ record.title }}</small></a>{% if detail %}<small>{{ kinds[detail.category].short_label if detail.category in kinds else detail.category }}{% if detail.condition %}, {{ conditions[detail.condition]|lower }}{% endif %}</small>{% endif %}</td>
 <td data-label="Status"><span class="badge {{ record.status }}">{{ record.status }}</span></td>
 <td class="nowrap" data-label="Bought">{{ record.acquired_at or 'Unknown' }}</td>
-<td data-label="Cost so far"><span class="nowrap">{{ v.usd(record.cost_basis.recorded) }}</span>{% if record.cost_basis.recorded is not none and record.cost_basis.missing %}<small>{{ record.cost_basis.missing|join(', ')|capitalize }} unknown</small>{% endif %}</td>
+<td data-label="Cost so far"><span class="nowrap">{{ v.usd(record.cost_basis.recorded) }}</span>{% if record.cost_basis.recorded is not none and record.cost_basis.missing %}<small>{{ record.cost_basis.missing|join(', ')|capital }} unknown</small>{% endif %}</td>
 <td data-label="Asking">{% for listing in active %}<span class="nowrap">{{ listing.asking_price_cents|cents }}</span><small>{{ listing.label }}</small>{% else %}—{% if record.marketplace %}<small>{{ record.marketplace }}</small>{% endif %}{% endfor %}{% if record.marketplace_sku %}<small>SKU {{ record.marketplace_sku }}</small>{% endif %}</td>
 <td data-label="Worth">{% if worth %}<span class="nowrap">{{ worth.value_cents|cents }}</span><small>{{ worth.valued_on }}</small>{% else %}—{% endif %}</td>
 <td class="nowrap" data-label="Held">{% if row.listed_age_days is not none %}{{ row.listed_age_days }}d listed{% elif row.days_held is not none %}{{ row.days_held }}d held{% else %}—{% endif %}</td>

@@ -16,6 +16,7 @@ from itertools import chain, pairwise
 from hardware.attributes import Value, format_value
 from hardware.catalog import CATEGORIES, CategorySpec, category, describe, title_details
 from marketplace.platforms import Platform
+from utils.wording import capital
 
 _HARDWARESWAP = "hardwareswap"
 _PLAIN = "plain"
@@ -398,7 +399,7 @@ def _opening(
     else:
         title = _name(facts)  # the user's own words, which may say some of it already
         state = ", ".join(text for text in (before, after) if text and not _says(title, text))
-        sentences = [title, state[:1].upper() + state[1:]]
+        sentences = [title, capital(state)]
     sentences.append(untested)
     if facts.cosmetic_grade and not (is_new and facts.cosmetic_grade == "like_new"):
         sentences.append(_GRADES[facts.cosmetic_grade])
@@ -688,7 +689,7 @@ def _condition_choice(facts: ListingFacts, platform: Platform) -> tuple[str, str
     condition, grade = facts.condition, facts.cosmetic_grade
     if platform.key == _PLAIN:
         words = ", ".join(filter(None, _CONDITIONS.get(condition or "", ())))
-        return words[:1].upper() + words[1:], ""
+        return capital(words), ""
     if not platform.conditions:
         return "", f"{platform.label} has no condition field, so the text has to say it."
     choices = f"{platform.label} offers: {', '.join(platform.conditions)}."

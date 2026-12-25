@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 from inventory.amounts import format_money, format_percent
 from research.buying_plan import BuyingPlan
 from research.prospects import BOUGHT
+from utils.wording import listed
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,3 @@ def _compared(plan: BuyingPlan, limit_cents: int, is_over: bool) -> str:
         return f"That {'was' if is_over else 'is'} what the seller {asks}."
     amount = format_money(abs(difference), plan.currency)
     return f"The seller {asks} {amount} {'more' if difference > 0 else 'less'}."
-
-
-def listed(names: Sequence[str]) -> str:
-    """Join names the way a sentence does, for example ``fees, shipping, and tax``."""
-    *most, last = names
-    if not most:
-        return last
-    return f"{', '.join(most)}{',' if len(most) > 1 else ''} and {last}"

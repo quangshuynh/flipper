@@ -24,7 +24,7 @@ from inventory.errors import InventoryValidationError
 from research.buying_plan import parse_buying
 from research.evidence import NO_MARKETPLACE, parse_comparable
 from research.snapshots import research_payload
-from web.buying_advice import listed
+from utils.wording import listed
 from web.context import money_to_cents
 from web.deal_comparison import missing_amounts
 from web.ebay_account import Obstacle

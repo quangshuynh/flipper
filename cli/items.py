@@ -10,7 +10,6 @@ from cli.common import (
     UNKNOWN,
     add_command,
     add_group,
-    capital,
     dollars,
     gain,
     heading,
@@ -68,6 +67,7 @@ from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
 from research.prospects import Prospects
 from research.values import ItemValues
 from sales.bounds import Bound
+from utils.wording import capital
 
 _LISTS = ("included", "missing")
 _CHOICES = {

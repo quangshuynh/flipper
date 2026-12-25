@@ -34,6 +34,7 @@ from inventory.store import InventoryStore
 from sales.bounds import Bound, share_with_limit, with_limit
 from storage_config import StorageConfig, resolve_storage
 from utils.request_body import read_body
+from utils.wording import capital, listed
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "web" / "static"
@@ -180,6 +181,8 @@ templates.env.filters["money2"] = money_to_cents
 templates.env.filters["percent"] = percent
 templates.env.filters["limited"] = limited
 templates.env.filters["limited_amount"] = limited_amount
+templates.env.filters["capital"] = capital
+templates.env.filters["listed"] = listed
 templates.env.filters["sentence"] = sentence
 templates.env.filters["limited_share"] = share_with_limit
 templates.env.filters["snapshot_money"] = _snapshot_money

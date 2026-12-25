@@ -51,8 +51,8 @@ from research.evidence import Comparables
 from research.links import search_links
 from research.prospects import PROSPECT_SOURCES
 from research.snapshots import save_snapshot
+from utils.wording import listed
 from web import ebay_account, errors, evidence, live_listing, security as web_security
-from web.buying_advice import listed
 from web.context import (
     ROOT,
     STATIC,

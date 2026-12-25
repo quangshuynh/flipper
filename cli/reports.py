@@ -18,7 +18,6 @@ from pathlib import Path
 from cli.common import (
     UNKNOWN,
     add_command,
-    capital,
     counted,
     dollars,
     gain,
@@ -62,6 +61,7 @@ from reports.service import (
 )
 from sales.bounds import Bound, share_with_limit
 from research.values import ItemValues
+from utils.wording import capital
 
 
 def add_report_commands(reports) -> None:

@@ -53,7 +53,7 @@ from research.prospects import (
     Prospects,
 )
 from research.values import ItemValues
-from web.buying_advice import listed
+from utils.wording import capital, listed
 from web.context import (
     local_today,
     open_attachments,
@@ -427,7 +427,7 @@ def _entered_before(expenses: list[ExpenseRecord]) -> str:
     if sending:
         parts.append(f"{format_money(sending)} for sending it back")
     words = " and ".join(parts)
-    return f"{words[:1].upper()}{words[1:]} {'is' if len(parts) == 1 else 'are'}" if parts else ""
+    return f"{capital(words)} {'is' if len(parts) == 1 else 'are'}" if parts else ""
 
 
 def _overview(

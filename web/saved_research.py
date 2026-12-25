@@ -22,7 +22,7 @@ from reports.service import SELLING_COST_NAMES, SaleReportRow
 from research.evidence import NO_MARKETPLACE
 from research.prospects import PROSPECT_SOURCES
 from sales.bounds import Bound, bound_of_return, share_with_limit, with_limit
-from web.buying_advice import listed
+from utils.wording import listed
 from web.context import money_to_cents, percent
 from web.evidence import CONDITION_CHOICES
 from web.item_summary import cost_you_in_words

@@ -39,6 +39,7 @@ from inventory.store import (
 from marketplace.channels import CHANNELS
 from research.comparable_import import ComparableImportError
 from sales.bounds import Bound, with_limit
+from utils.wording import capital
 
 UNKNOWN = "unknown"
 WIDTH = 80
@@ -330,11 +331,6 @@ def print_priced(record: InventoryRecord) -> None:
     print(heading(record))
     if record.quantity != 1:
         print(f"Every amount is for all {record.quantity} units together, as its cost is")
-
-
-def capital(text: str) -> str:
-    """Begin a line with text that also stands in the middle of one."""
-    return f"{text[:1].upper()}{text[1:]}"
 
 
 def counted(count: int, noun: str) -> str:

@@ -28,7 +28,8 @@ from research.buying_plan import (
 )
 from research.estimate import PriceSummary
 from research.evidence import ComparableRecord, estimate_from
-from web.buying_advice import buying_advice, listed
+from utils.wording import capital, listed
+from web.buying_advice import buying_advice
 from web.context import cents_input, money, money_to_cents, percent
 from web.possible_purchases import where_and_condition
 from web.results_summary import counted
@@ -282,8 +283,7 @@ def _facts(
 
 
 def _sentence(names: Sequence[str]) -> str:
-    text = ", ".join(names)
-    return text[:1].upper() + text[1:]
+    return capital(", ".join(names))
 
 
 def _from_cents(cents: int) -> Decimal:

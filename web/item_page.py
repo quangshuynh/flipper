@@ -10,7 +10,7 @@ from fastapi import HTTPException, Path, Request
 
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.store import InventoryNotFoundError, InventoryRecord, InventoryStore
-from web.buying_advice import listed
+from utils.wording import capital, listed
 from web.context import render, sentence
 
 IN_STOCK = ("acquired", "listed")
@@ -93,4 +93,4 @@ def explain(error: Exception) -> str:
     text = str(error).strip()
     if not text:
         return "That did not work. Nothing was changed."
-    return sentence(text[0].upper() + text[1:])
+    return sentence(capital(text))

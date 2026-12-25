@@ -46,7 +46,7 @@ from sales.recording import (
     parse_sale_facts,
     parse_selling_costs,
 )
-from web.buying_advice import listed
+from utils.wording import listed
 from web.context import (
     amount_input,
     cents_input,

@@ -460,6 +460,12 @@ def test_an_item_can_be_linked_by_hand_after_it_sold(browser, store, monkeypatch
     assert store.get(item).status == "sold"
 
 
+def test_the_reason_of_a_failed_sign_in_keeps_the_name_of_ebay(browser, monkeypatch):
+    _fail(monkeypatch, SellerOAuthError("eBay token refresh failed (HTTP 401); check the keys"))
+    text = _text(browser.get("/ebay/listings"))
+    assert "Flipper cannot sign in to eBay eBay token refresh failed (HTTP 401); check" in text
+
+
 def test_no_order_is_told_from_no_connection(browser, monkeypatch):
     _mock_live_orders(monkeypatch, [])
 

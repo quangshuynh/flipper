@@ -17,7 +17,6 @@ from cli.common import (
     add_command,
     amount_text,
     asks_again,
-    capital,
     day_or_today,
     dollars,
     edited,
@@ -61,6 +60,7 @@ from sales.recording import (
     parse_sale_facts,
     parse_selling_costs,
 )
+from utils.wording import capital
 
 _COST_OPTIONS = ("fees", "fee_credit", "shipping_cost", "refund", "other_costs")
 _NOTE_ON_A_SALE = "about the sale, without names, contact details, or addresses"

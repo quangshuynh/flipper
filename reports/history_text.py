@@ -15,6 +15,7 @@ from inventory.events import ItemEvent
 from inventory.store import ITEM_FIELD_LABELS
 from marketplace.listings import END_REASONS
 from research.evidence import EVIDENCE_LABELS
+from utils.wording import capital
 
 _PRICE_EDITED = "comparable_edited"
 # The summary of any other event already says everything that changed.
@@ -157,7 +158,7 @@ def _label(name: str, specs: _Specs, labels: Mapping[str, str] = _LABELS) -> str
         known = specs.get(key)
         return key.replace("_", " ").capitalize() if known is None else known.label
     label = labels.get(name, name.removesuffix("_cents").replace("_", " "))
-    return label[:1].upper() + label[1:]
+    return capital(label)
 
 
 def _text(name: str, value: object, specs: _Specs) -> str:

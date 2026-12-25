@@ -21,7 +21,7 @@ from marketplace.offers import OfferRecord, Offers
 from reports.portfolio import STALE_VALUE_DAYS, is_stale
 from reports.service import ACTIVE_INVENTORY_STATUSES, SaleReportRow
 from research.values import ItemValues, ValueRecord
-from web.buying_advice import listed
+from utils.wording import listed
 from web.next_step import prices_of
 
 _NAMED = 4  # so many numbers are named before "and 7 more" says it better

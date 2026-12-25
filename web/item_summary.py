@@ -23,7 +23,7 @@ from reports.portfolio import STALE_VALUE_DAYS
 from reports.service import SaleReportRow
 from research.values import ValueRecord
 from sales.bounds import Bound
-from web.buying_advice import listed
+from utils.wording import listed
 from web.context import limited_amount, money
 
 

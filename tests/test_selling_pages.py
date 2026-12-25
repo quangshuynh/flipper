@@ -144,6 +144,14 @@ def test_noting_a_listing_marks_the_item_as_listed(browser, store, item):
     assert (listing.buyer_shipping_cents, listing.note) == (0, "Box shown in the photos")
 
 
+def test_a_listing_says_what_the_buyer_pays_for_shipping(browser, store, item):
+    MarketplaceListings(store).start(
+        item, platform="ebay", asking_price="529.99", listed_on="2026-06-01", buyer_shipping="12.5"
+    )
+    page = _text(browser.get(f"/inventory/{item}/selling"))
+    assert "eBay USD 529.99 Plus USD 12.50 shipping. Listed 2026-06-01" in page
+
+
 def test_shipping_that_was_not_noted_stays_unknown(browser, store, item):
     _press(
         browser,

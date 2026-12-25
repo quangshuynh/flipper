@@ -114,7 +114,10 @@ def test_unknown_assumptions_are_named_and_never_treated_as_zero(browser, store)
     page = _follow(browser, _press(browser, PRICING, asking_price="150", buyer_shipping="0"))
 
     text = _text(page)
-    assert "It still needs selling fees, shipping you pay, other selling costs" in text
+    assert (
+        "It still needs selling fees, shipping you pay, and other selling costs, "
+        "which you can enter below." in text
+    )
     assert _ladder(page) == {"Your asking price": ["USD 150.00", "Unknown", "Unknown", "Unknown"]}
     assert "Marketplace fee Unknown Shipping you pay Unknown" in _receipt(page)
     assert "Profit Unknown" in _receipt(page)

@@ -20,7 +20,7 @@ from marketplace.pricing import PricingPlan
 from reports.service import ProfitState, SaleReportRow
 from research.prospects import ProspectRecord
 from research.values import ValueRecord
-from web.buying_advice import listed
+from utils.wording import listed
 
 
 @dataclass(frozen=True)
