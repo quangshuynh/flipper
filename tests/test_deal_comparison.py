@@ -168,9 +168,23 @@ def test_one_that_earns_exactly_nothing_breaks_even(browser, store):
     assert _row(page, "Profit a day") == ["USD 1.41 to USD 4.22", "None"]
 
 
-def test_a_target_that_no_price_reaches_is_not_called_unknown(browser, store):
+def test_one_that_earns_a_few_cents_still_earns(browser, store):
+    sells_in = {"minimum_sale_days": "10", "maximum_sale_days": "25"}
     _planned(browser)
-    _planned(browser, CPU_PLAN | {"target_profit": "900"}, **CPU)
+    _planned(browser, CPU_PLAN | sells_in | {"expected_resale": "500.50"}, **CPU)
+    page = _compare(browser, "P0001", "P0002")
+    assert _row(page, "Profit") == ["USD 29.56", "USD 0.50"]
+    assert _row(page, "Profit a day") == ["Unknown", "USD 0.02 to USD 0.05"]
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [{"target_profit": "900"}, {"target_profit": "", "expected_resale": "50"}],
+    ids=["target", "loss"],
+)
+def test_a_limit_that_no_price_reaches_is_not_called_unknown(browser, store, plan):
+    _planned(browser)
+    _planned(browser, CPU_PLAN | plan, **CPU)
     limit = _row(_compare(browser, "P0001", "P0002"), "Pay at most")[1]
     assert limit.startswith("No price ")
 

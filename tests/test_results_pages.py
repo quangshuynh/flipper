@@ -62,6 +62,12 @@ def _figures(page):
     return {question: (_plain(answer), _plain(note)) for question, answer, note in cells}
 
 
+def _tone(page, question):
+    """How one figure is marked: as a profit, a loss, provisional, or not at all."""
+    found = re.search(rf'<\w+(?: href="[^"]*")?([^>]*)><span>{question}</span><strong>', page.text)
+    return found[1].strip().removeprefix('class="is-').removesuffix('"')
+
+
 def _plain(markup):
     return " ".join(re.sub(r"<[^>]+>", "", markup).split())
 
@@ -681,6 +687,28 @@ def test_something_that_cost_nothing_has_a_profit_but_no_return(browser, store):
     figures = _figures(browser.get("/insights"))
     assert figures["Median profit"][0] == "USD 50.00"
     assert figures["Median return"] == ("None", "An item that cost nothing has no return")
+
+
+def test_a_month_without_a_sale_says_so(browser, store):
+    sell(store, add(store, "A", "100"), "2026-11-10", 15000)
+    page = browser.get("/")
+    assert _figures(page)["Realized in December"] == ("Nothing yet", "No sale so far")
+    assert _figures(page)["Realized in total"][0] == "USD 50.00"
+
+
+@pytest.mark.parametrize(
+    ("price", "amount", "tone"),
+    [
+        (10050, "USD 0.50", "profit"),
+        (10000, "USD 0.00", ""),
+        (9950, "USD 0.50 loss", "loss"),
+    ],
+)
+def test_only_a_profit_looks_like_one(browser, store, price, amount, tone):
+    sell(store, add(store, "A", "100"), "2026-12-01", price)
+    page = browser.get("/")
+    for question in ("Realized in December", "Realized in total"):
+        assert (_figures(page)[question][0], _tone(page, question)) == (amount, tone)
 
 
 def test_selling_at_cost_is_a_known_zero(browser, store):
