@@ -16,6 +16,7 @@ from marketplace.pricing import ItemPricing, parse_pricing
 from reports.service import load_sale_row
 from sales.corrections import SaleCorrections, parse_return_facts
 from sales.recording import ManualSales, parse_sale_facts
+from tests.page_forms import read_form
 from tests.test_item_pages import _add, _buttons, _follow, _press, _text, _token
 from tests.web_client import local_client
 from web.app import app
@@ -417,6 +418,63 @@ def test_the_button_for_an_item_that_is_not_listed_changes_nothing_else(browser,
         _follow(browser, refused)
     )
     assert store.get(item) == before
+
+
+def test_an_item_marked_as_sold_without_a_sale(browser, store, item):
+    """Until sales could be recorded by hand, this was all that could be said about most of them."""
+    store.transition_status(item, "listed")
+    marked = datetime(2026, 6, 20, 12, tzinfo=timezone.utc)
+    InventoryStore(store.path, clock=lambda: marked).transition_status(item, "sold")
+    page = browser.get(f"/inventory/{item}/selling")
+    assert "No sale is recorded" in _text(page)
+    # The day somebody marked it is a better start than today, but it can still be changed.
+    sale = read_form(page, f"/inventory/{item}/sale")
+    assert sale["sold_on"] == marked.astimezone().date().isoformat()
+    # There is no sale that this page could open.
+    pricing = browser.get(f"/inventory/{item}/pricing")
+    assert "Open the sale" not in _text(pricing)
+    assert f'href="/inventory/{item}/selling#record-sale">Record the sale</a>' in pricing.text
+
+    for _ in range(2):  # a double click
+        answer = _press(browser, f"/inventory/{item}/not-sold")
+        assert f"{item} is in stock again." in _text(_follow(browser, answer))
+    # Nothing says where it was listed, so it gets back what somebody marked before.
+    assert store.get(item).status == "listed"
+    assert [event.kind for event in ItemHistory(store).list(item)] == ["status"] * 3 + ["added"]
+
+
+@pytest.mark.parametrize("ended, status", [(False, "listed"), (True, "acquired")])
+def test_an_item_that_was_not_sold_is_listed_only_while_a_listing_is(
+    browser, store, item, ended, status
+):
+    listing = _list(store, item)
+    store.transition_status(item, "sold")
+    if ended:
+        MarketplaceListings(store).end(listing.listing_id, reason="ended", ended_on=TODAY)
+    _press(browser, f"/inventory/{item}/not-sold")
+
+    record = store.get(item)
+    assert (record.status, record.sold_at) == (status, None)
+    [change, *_] = ItemHistory(store).list(item)
+    assert change.changes == {"status": ("sold", status)}
+
+
+def test_the_button_for_an_item_that_was_not_sold_changes_nothing_else(browser, store, item):
+    """The page can be older than what happened to the item since."""
+    page = f"/inventory/{item}/not-sold"
+    _press(browser, f"/inventory/{item}/sale", **_sale())
+    assert page not in browser.get(f"/inventory/{item}/selling").text
+    sold = store.get(item)
+    refused = _follow(browser, _press(browser, page))
+    assert f"{item} was sold as S000001; void that sale" in _text(refused)
+    assert store.get(item) == sold
+
+    SaleCorrections(store).void("S000001")
+    archive_item(store, item, reason="lost")
+    gone = store.get(item)
+    refused = _follow(browser, _press(browser, page))
+    assert f"{item} is not marked as sold, so nothing was changed." in _text(refused)
+    assert store.get(item) == gone
 
 
 # Offers

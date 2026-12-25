@@ -6,7 +6,7 @@ the checks in this module, so a number always leads to exactly the things it cou
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -38,6 +38,7 @@ class Shelf:
     listings: Mapping[int, Sequence[ListingRecord]]  # active ones, also of items that are gone
     offers: Mapping[int, Sequence[OfferRecord]]  # those that the owner has not answered
     agreed: Mapping[int, Sequence[OfferRecord]]  # accepted, but without a sale so far
+    sold: Collection[int]  # items with a sale that counts
     reads_ebay: bool  # whether the owner has connected an eBay account
     today: date
 
@@ -53,6 +54,7 @@ def load_shelf(store: InventoryStore, *, today: date) -> Shelf:
         listings=_by_item(MarketplaceListings(store).list(active_only=True)),
         offers=_by_item(offer for offer in waiting if offer.needs_answer),
         agreed=_by_item(offer for offer in waiting if offer.awaits_sale),
+        sold={sale.inventory_internal_id for sale in store.list_sales() if sale.is_open},
         reads_ebay=bool(SellerOAuthConfig.connection_status_from_environment().connected),
         today=today,
     )
@@ -157,6 +159,11 @@ def _has_no_condition(item: InventoryRecord, shelf: Shelf) -> bool:
     return _in_stock(item) and not known
 
 
+def _has_no_sale(item: InventoryRecord, shelf: Shelf) -> bool:
+    """Somebody only marked it as sold, so what it brought in is missing from every total."""
+    return item.status == "sold" and item.internal_id not in shelf.sold
+
+
 NEEDS = {
     need.key: need
     for need in (
@@ -178,6 +185,7 @@ GAPS = {
         Need("costs", "Open its costs", "/costs", _has_unknown_costs, "Cost incomplete"),
         Need("date", "Enter the date", "/edit", _has_no_date, "No purchase date"),
         Need("condition", "Describe it", "/details", _has_no_condition, "No condition"),
+        Need("unsold", "Record the sale", "/selling#record-sale", _has_no_sale, "No sale recorded"),
     )
 }
 

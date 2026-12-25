@@ -507,7 +507,8 @@ def test_nobody_is_asked_for_a_cost_that_they_will_never_know(browser, store):
 
 def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, store):
     known, *_ = items = [_ready(store) for _ in range(5)]
-    for item in items[:-1]:
+    store.transition_status(unsold := _ready(store), "sold")
+    for item in (*items[:-1], unsold):
         details = parse_details({"category": "gpu", "condition": "used_tested"})
         ItemDetailsRepository(store).save(item, details)
     store.update(known, acquired_at=_ago(5))
@@ -522,6 +523,7 @@ def test_what_is_not_known_can_be_found_although_nothing_waits_for_it(browser, s
         ("costs", "Cost incomplete", [without_tax, without_fuel], "/costs", "Open its costs"),
         ("date", "No purchase date", [undated], "/edit", "Enter the date"),
         ("condition", "No condition", [undescribed], "/details", "Describe it"),
+        ("unsold", "No sale recorded", [unsold], "/selling#record-sale", "Record the sale"),
     ):
         assert sorted(_rows(browser, f"/inventory?needs={gap}")) == found
         page = browser.get(f"/inventory?needs={gap}").text

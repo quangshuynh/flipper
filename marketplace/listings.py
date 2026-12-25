@@ -178,18 +178,6 @@ def platform_key(text: str | None) -> str:
         raise InventoryValidationError(str(exc)) from exc
 
 
-def require_in_stock(item: sqlite3.Row, action: str) -> None:
-    """Refuse to offer an item that has left stock, and say how it can come back."""
-    if item["status"] == "sold":
-        raise InventoryValidationError(
-            f"{item['inventory_id']} is sold; void its sale or record a return before {action}"
-        )
-    if item["status"] == "archived":
-        raise InventoryValidationError(
-            f"{item['inventory_id']} is archived; bring it back to inventory before {action}"
-        )
-
-
 def _noon(day: str) -> str:
     # Noon UTC keeps the entered calendar day in reports, which all use the UTC date.
     return f"{day}T12:00:00Z"
@@ -367,7 +355,7 @@ class MarketplaceListings:
         text = clean_text(note, "listing note", LISTING_NOTE_MAX)
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            require_in_stock(item, "listing it")
+            self._store.require_in_stock(connection, item, "listing it")
             _require_free_marketplace(connection, item["internal_id"], key)
             at = self._store.now()
             listing_id = self._store.next_identifier(connection, "listing_id_sequence", "L")
@@ -553,7 +541,9 @@ class MarketplaceListings:
             if listing.active:
                 raise InventoryValidationError(f"listing {listing.listing_id} is still active")
             item = self._store.item_row(connection, listing.inventory_id)
-            require_in_stock(item, f"reopening listing {listing.listing_id}")
+            self._store.require_in_stock(
+                connection, item, f"reopening listing {listing.listing_id}"
+            )
             _require_free_marketplace(connection, item["internal_id"], listing.platform)
             at = self._store.now()
             changes = _write_end(connection, listing, reason=None, on=None, at=at)

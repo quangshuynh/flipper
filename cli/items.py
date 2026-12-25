@@ -25,7 +25,7 @@ from cli.common import (
 from cli.costs import expense_line
 from cli.research import value_line
 from cli.sales import profit_text, result_text
-from cli.selling import listing_line, offer_line, print_still_online
+from cli.selling import listing_line, offer_line, print_still_online, print_without_a_sale
 from hardware.attributes import (
     AttributeKind,
     AttributeSpec,
@@ -171,8 +171,9 @@ def print_known(store: InventoryStore, record: InventoryRecord) -> None:
             print(f"  {offer_line(offer)}")
 
     sales = load_item_sales(store, record)
-    if sales.rows:
+    if sales.rows or record.status == "sold":
         print("Sales")
+        print_without_a_sale(record, sales, indent="  ")
         for row in sales.rows:
             print(f"  {_sale_with_result(row)}")
         if len(sales.rows) > 1 and sales.result is not None:

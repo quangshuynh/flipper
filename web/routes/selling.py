@@ -41,6 +41,7 @@ from reports.sale_receipt import sale_receipt
 from sales.recording import SALE_NOTE_MAX, ManualSales, parse_sale_facts, parse_selling_costs
 from web.context import (
     cents_input,
+    local_day,
     local_today,
     open_store,
     post_fields,
@@ -86,7 +87,7 @@ def _show(
     sale = None if row is None else row.sale
     in_stock = record.status in IN_STOCK
     can_sell = sale is None and record.status != "archived"
-    selling = entered.get("sale") or _sale_fields(active, offers)
+    selling = entered.get("sale") or _sale_fields(record, active, offers)
     # The one that both sides agreed on comes first, then the newest.
     pending = [offer for offer in reversed(offers) if in_stock and offer.is_pending]
     pending.sort(key=lambda offer: not offer.awaits_sale)
@@ -205,10 +206,13 @@ def _offer_fields(active: Sequence[ListingRecord]) -> dict[str, str]:
     }
 
 
-def _sale_fields(active: Sequence[ListingRecord], offers: Sequence[OfferRecord]) -> dict[str, str]:
+def _sale_fields(
+    record: InventoryRecord, active: Sequence[ListingRecord], offers: Sequence[OfferRecord]
+) -> dict[str, str]:
     """Only an accepted offer says what the item sold for. An asking price does not.
 
-    Of two accepted offers, nobody knows yet which one it will be.
+    Of two accepted offers, nobody knows yet which one it will be. The day starts with today, or
+    with the one on which somebody only marked the item as sold.
     """
     agreed = [offer for offer in offers if offer.awaits_sale]
     accepted = agreed[0] if len(agreed) == 1 else None
@@ -222,7 +226,7 @@ def _sale_fields(active: Sequence[ListingRecord], offers: Sequence[OfferRecord])
         "marketplace": accepted.label if elsewhere else "",
         "price": "" if accepted is None else cents_input(accepted.agreed_cents),
         "buyer_shipping": "" if listing is None else cents_input(listing.buyer_shipping_cents),
-        "sold_on": local_today().isoformat(),
+        "sold_on": (local_day(record.sold_at) if record.sold_at else local_today()).isoformat(),
     }
 
 
@@ -290,6 +294,21 @@ async def not_listed(request: Request, inventory_id: str):
     except CORRECTABLE as exc:
         return redirect(page, error_message=explain(exc))
     return redirect(page, message=f"{record.inventory_id} is in stock and not listed.")
+
+
+@router.post("/inventory/{inventory_id}/not-sold")
+async def not_sold(request: Request, inventory_id: str):
+    """Take back a "sold" that no sale stands for."""
+    await post_fields(request)
+    store = open_store()
+    record = find_item(store, inventory_id)
+    page = f"/inventory/{record.inventory_id}/selling{TOP}"
+    try:
+        if record.status not in IN_STOCK:
+            store.take_back_sold(record.inventory_id)
+    except CORRECTABLE as exc:
+        return redirect(page, error_message=explain(exc))
+    return redirect(page, message=f"{record.inventory_id} is in stock again.")
 
 
 # Listings

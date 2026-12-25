@@ -289,6 +289,21 @@ def _require_bought_first(
         )
 
 
+def _only_marked_as_sold(item: sqlite3.Row) -> InventoryValidationError:
+    """Somebody set the status by hand. There is no sale that could be voided or come back."""
+    return InventoryValidationError(
+        f"{item['inventory_id']} is marked as sold, but no sale is recorded; record the sale, or "
+        "mark it as listed again if it was not sold"
+    )
+
+
+def _sold_as(item: sqlite3.Row, sale: SaleRecord) -> InventoryValidationError:
+    return InventoryValidationError(
+        f"{item['inventory_id']} was sold as {sale.sale_id}; void that sale if it was recorded by "
+        "mistake, or record a return if the item came back"
+    )
+
+
 def _sale_cost_in_words(category: str, effect: str, amount: Decimal, currency: str) -> str:
     """Name one component of a sale for the history, such as "refund cost USD 12.00"."""
     direction = _DIRECTIONS[effect]
@@ -1823,10 +1838,9 @@ class InventoryStore:
         if current == "sold":
             sale = self.open_sale_in(connection, row["internal_id"])
             if sale is not None:
-                raise InventoryValidationError(
-                    f"{row['inventory_id']} was sold as {sale.sale_id}; void that sale if it was "
-                    "recorded by mistake, or record a return if the item came back"
-                )
+                raise _sold_as(row, sale)
+            if status != "listed":
+                raise _only_marked_as_sold(row)
         if status not in STATUS_TRANSITIONS[current]:
             allowed = ", ".join(sorted(STATUS_TRANSITIONS[current]))
             raise InventoryValidationError(
@@ -1901,6 +1915,28 @@ class InventoryStore:
             (status, listed_at, item["internal_id"]),
         )
         return status
+
+    def take_back_sold(self, inventory_id: str) -> InventoryRecord:
+        """Put an item back in stock that somebody only marked as sold."""
+        with self.transaction() as connection:
+            item = self.item_row(connection, inventory_id)
+            if item["status"] != "sold":
+                raise InventoryValidationError(
+                    f"{item['inventory_id']} is not marked as sold, so nothing was changed"
+                )
+            sale = self.open_sale_in(connection, item["internal_id"])
+            if sale is not None:
+                raise _sold_as(item, sale)
+            status = self.return_to_stock(connection, item, never_sold=True)
+            record_event(
+                connection,
+                item["internal_id"],
+                at=self._utc_now(),
+                kind="status",
+                summary=f"Status changed from sold to {status}",
+                changes={"status": ("sold", status)},
+            )
+        return self.get(inventory_id)
 
     def mark_sold(
         self, connection: sqlite3.Connection, item: sqlite3.Row, sold_timestamp: str
@@ -2228,6 +2264,21 @@ class InventoryStore:
             (internal_id,),
         ).fetchone()
         return self._sale_record(row) if row is not None else None
+
+    def require_in_stock(
+        self, connection: sqlite3.Connection, item: sqlite3.Row, action: str
+    ) -> None:
+        """Refuse to offer an item that has left stock, and say how it can come back."""
+        if item["status"] == "sold":
+            if self.open_sale_in(connection, item["internal_id"]) is None:
+                raise _only_marked_as_sold(item)
+            raise InventoryValidationError(
+                f"{item['inventory_id']} is sold; void its sale or record a return before {action}"
+            )
+        if item["status"] == "archived":
+            raise InventoryValidationError(
+                f"{item['inventory_id']} is archived; bring it back to inventory before {action}"
+            )
 
     @staticmethod
     def came_back_after(

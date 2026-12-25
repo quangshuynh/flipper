@@ -77,6 +77,14 @@ price, offer, and value. The pages say so.
 
 A sale that eBay already knows can be [imported](ebay.md) instead, together with its fees.
 
+### Marked as sold, but no sale is recorded
+
+Earlier versions could only mark an item as sold, and the command `inventory status` still can. What
+such an item brought in is missing from every total. Its **Selling** page says so: record the sale
+there, even if you do not know all of its costs any more, or press **It was not sold** to put the
+item back in stock. The filter **No sale recorded** under **To do** in the inventory finds all of
+these items.
+
 ## Edit it later
 
 Everything here is recorded in the [history](inventory-attachments.md#history-and-mistakes) of the

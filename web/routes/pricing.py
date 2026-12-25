@@ -12,6 +12,7 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, PricingPlan, parse_pricing, pricing_fields
+from reports.item_sales import load_item_sales
 from research.values import ItemValues
 from web.context import open_store, post_fields, redirect
 from web.edits import EditForm
@@ -66,6 +67,7 @@ def _show(
         fields=form.values,
         edits={form.scope: form},
         tried=tried,
+        has_sale=load_item_sales(store, record).current is not None,
         **context,
     )
 

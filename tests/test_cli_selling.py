@@ -387,6 +387,32 @@ def test_an_item_that_was_only_marked_as_listed_asks_where(item):
     assert "not recorded where" not in item("listings list Q0001")
 
 
+def test_an_item_that_was_only_marked_as_sold_names_the_ways_on(item):
+    item("inventory status Q0001 listed")
+    missing = "Marked as sold, but no sale is recorded: Q0001 (sales record)\n"
+    assert item("inventory status Q0001 sold") == f"Inventory item Q0001: sold\n{missing}"
+    assert item("inventory show Q0001").endswith(f"Sales\n  {missing}")
+
+    for command in (
+        "listings add Q0001 --marketplace ebay --asking-price 249",
+        "offers add Q0001 --marketplace ebay --amount 200",
+        "inventory archive Q0001 --reason lost",
+        "inventory status Q0001 acquired",
+    ):
+        assert item.refused(command) == (
+            "Q0001 is marked as sold, but no sale is recorded; record the sale, or mark it as "
+            "listed again if it was not sold"
+        )
+
+    item("inventory status Q0001 listed")
+    item("inventory status Q0001 sold")
+    item("sales record Q0001 --marketplace ebay --price 230 --buyer-shipping 0")
+    assert "no sale is recorded" not in item("inventory show Q0001")
+    # From here on the sale itself has to be taken back.
+    refused = item.refused("listings add Q0001 --marketplace ebay --asking-price 249")
+    assert refused == "Q0001 is sold; void its sale or record a return before listing it"
+
+
 def test_a_listing_that_outlives_its_item_is_pointed_out(listed):
     output = listed("sales record Q0001 --marketplace ebay --price 230 --buyer-shipping 12")
     facebook = "L000002 | Q0001 | Facebook Marketplace | USD 240.00 | since 2026-12-10 (5 days)"

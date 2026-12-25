@@ -194,6 +194,9 @@ python main.py inventory status Q0002 listed
 python main.py inventory status Q0002 acquired
 ```
 
+An item that is only marked as sold is missing from every total, because no sale says what it brought
+in. Record it with `sales record`, or mark the item as `listed` again if it was not sold.
+
 `--date` is the day it left, if that was not today. For an item that you sent back to the seller,
 use `--reason sent_back` with `--refund`, which is what came back or 0 for nothing.
 `--return-shipping` is what sending it back cost you. The same command also corrects the reason, the

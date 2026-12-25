@@ -92,6 +92,11 @@ def local_today() -> date:
     return date.today()
 
 
+def local_day(moment: str) -> date:
+    """The day of a stored moment on the owner's calendar."""
+    return datetime.fromisoformat(moment).astimezone().date()
+
+
 # How values look
 
 

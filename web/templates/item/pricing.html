@@ -49,7 +49,8 @@
 <div class="form-actions"><button type="submit">Save pricing</button><a class="button secondary" href="/settings/fees">Manage fees</a></div>
 </form>
 {% if plan.profile and plan.profile.facts.note %}<section class="panel" aria-labelledby="fees-title"><h2 id="fees-title">About these fees</h2><p class="preserve">{{ plan.profile.facts.note|unbroken }}</p><p class="muted">{% if plan.profile.facts.checked_on %}Checked {{ plan.profile.facts.checked_on }}. {% endif %}{% if plan.profile.facts.source_url %}<a href="{{ plan.profile.facts.source_url }}" target="_blank" rel="noopener noreferrer nofollow">Open the source</a>{% endif %}</p></section>{% endif %}
-{% elif record.status == 'sold' %}<section class="panel"><h2>It is sold</h2><p>What it really brought in is recorded with the sale.</p><p><a class="button secondary" href="{{ page }}/selling">Open the sale</a></p></section>
+{% elif record.status == 'sold' and has_sale %}<section class="panel"><h2>It is sold</h2><p>What it really brought in is recorded with the sale.</p><p><a class="button secondary" href="{{ page }}/selling">Open the sale</a></p></section>
+{% elif record.status == 'sold' %}<section class="panel"><h2>It is marked as sold</h2><p>No sale is recorded, so nobody can say what it really brought in.</p><p><a class="button secondary" href="{{ page }}/selling#record-sale">Record the sale</a></p></section>
 {% else %}<section class="panel"><p class="muted">This item is out of stock, so its prices stay as they were.</p></section>{% endif %}
 </div>
 </div>

@@ -22,7 +22,7 @@ from inventory.amounts import clean_text, format_money, parse_day, required_usd
 from inventory.errors import InventoryValidationError, RecordNotFoundError
 from inventory.events import changed_fields, record_event
 from marketplace.channels import channel_label
-from marketplace.listings import listing_in, platform_key, require_in_stock
+from marketplace.listings import listing_in, platform_key
 
 if TYPE_CHECKING:
     from inventory.store import InventoryStore
@@ -239,7 +239,7 @@ class Offers:
         key = "" if listed_as else platform_key(platform)
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            require_in_stock(item, "recording an offer")
+            self._store.require_in_stock(connection, item, "recording an offer")
             listing = listing_in(connection, listed_as) if listed_as else None
             if listing is not None:
                 if listing.inventory_internal_id != item["internal_id"]:
@@ -290,7 +290,7 @@ class Offers:
             offer = _offer_in(connection, offer_id)
             _require_undecided(offer)
             item = self._store.item_row(connection, offer.inventory_id)
-            require_in_stock(item, f"countering offer {offer.offer_id}")
+            self._store.require_in_stock(connection, item, f"countering offer {offer.offer_id}")
             _require_not_before_receipt(day, offer, "counter-offer date")
             return self._change(
                 connection,

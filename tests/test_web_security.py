@@ -108,6 +108,7 @@ EXPECTED_ROUTES = {
     ("POST", "/inventory/{inventory_id}/listing/flaws"): MUTATION,
     ("GET", "/inventory/{inventory_id}/selling"): READ,
     ("POST", "/inventory/{inventory_id}/not-listed"): MUTATION,
+    ("POST", "/inventory/{inventory_id}/not-sold"): MUTATION,
     ("POST", "/inventory/{inventory_id}/listings"): MUTATION,
     ("GET", "/inventory/{inventory_id}/listings/{listing_id}"): READ,
     ("POST", "/inventory/{inventory_id}/listings/{listing_id}"): MUTATION,

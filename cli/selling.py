@@ -48,6 +48,7 @@ from marketplace.offer_check import check_offer
 from marketplace.offers import OfferRecord, Offers, why_over
 from marketplace.price_ladder import price_ladder
 from marketplace.pricing import ItemPricing, Outcome, PricingPlan, parse_pricing, pricing_fields
+from reports.item_sales import ItemSales
 from reports.service import ACTIVE_INVENTORY_STATUSES
 from research.values import ItemValues
 from sales.bounds import share_with_limit
@@ -225,6 +226,14 @@ def print_listed_nowhere(store: InventoryStore, inventory_id: str | None = None)
     if names := _listed_nowhere(store, inventory_id):
         print_wrapped(
             f"Marked as listed, but it is not recorded where: {', '.join(names)} (listings add)"
+        )
+
+
+def print_without_a_sale(record: InventoryRecord, sales: ItemSales, *, indent: str = "") -> None:
+    """Point out a sale that is missing behind a status that was set by hand."""
+    if record.status == "sold" and sales.current is None:
+        print(
+            f"{indent}Marked as sold, but no sale is recorded: {record.inventory_id} (sales record)"
         )
 
 
