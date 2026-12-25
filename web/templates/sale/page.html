@@ -48,7 +48,7 @@
 {{ f.choice(scope, 'effect', 'Effect', effects, form.values.effect) }}
 {{ f.field(scope, 'note', 'Note', form.values.note, maxlength=500, optional=true) }}
 <div class="form-actions"><button class="button secondary small" type="submit" aria-label="Save changes to {{ cost.cost_id }}">Save changes</button><button class="button secondary small" type="submit" formaction="{{ page }}/costs/{{ cost.cost_id }}/remove" aria-label="Remove {{ cost.cost_id }}, {{ line.label }}">Remove</button></div></form></details>{% endif %}</li>{% endfor %}</ul>{% endif %}
-{% if line.entries and not line.confirmed %}<small>There may be more.</small>{% elif line.confirmed and not line.entries %}<small>There was none.</small>{% endif %}
+{% if line.entries and not line.confirmed %}<small>{{ 'Some of them may still come back.' if row.awaits_fees and line.category == 'fees' else 'There may be more.' }}</small>{% elif line.confirmed and not line.entries %}<small>There was none.</small>{% endif %}
 {% if editing %}<details{% if entered.get('category') == line.category %} open{% endif %}><summary>{{ 'Add another amount' if line.entries else 'Enter this cost' }}</summary>
 <form class="stacked-form" method="post" action="{{ page }}/accounting">{{ f.token() }}<input type="hidden" name="category" value="{{ line.category }}">
 {% set typed = entered if entered.get('category') == line.category else {} %}

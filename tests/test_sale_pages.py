@@ -991,6 +991,8 @@ def test_after_a_return_no_limit_is_claimed_while_fees_can_come_back(browser, st
     page = _text(browser.get("/sales/S000001"))
     # 30.30 of fees, and 5.47 + 9.00 of shipping.
     assert "Recorded loss (provisional) USD 44.77 so far" in page
+    assert "Some of them may still come back." in page
+    assert "There may be more." not in page
     assert "Recorded margin (provisional) -21.8% so far" in page
     listed = _text(browser.get("/sales"))
     assert "USD 249.77 so far Not counted the item came back" in listed
