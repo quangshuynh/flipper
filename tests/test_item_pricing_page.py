@@ -176,6 +176,17 @@ def test_offers_listings_and_the_value_stand_between_the_targets(browser, store)
     assert _receipt(page).startswith(" 140.00 You ask on eBay.")
 
 
+def test_a_target_stands_before_other_prices_that_are_the_same(browser, store):
+    _add(store, paid="80")
+    _plan(store, asking_price="100", minimum_offer="100")
+    MarketplaceListings(store).start(
+        "Q0001", platform="ebay", asking_price="100", buyer_shipping="0", listed_on=TODAY
+    )
+    # 100.00 - 10.00 of fees - 10.00 of shipping is what the item cost.
+    rows = ["Break even", "You ask on eBay", "Your lowest offer"]
+    assert list(_ladder(browser.get(PRICING))) == rows
+
+
 def test_a_value_stands_for_the_price_that_is_left_after_the_shipping(browser, store):
     _add(store, paid="80")
     _plan(store, asking_price="185", buyer_shipping="15")

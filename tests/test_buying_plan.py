@@ -508,6 +508,7 @@ def test_a_plan_needs_its_prospect(store, plans):
         ({"travel_cost": "", "one_way_miles": "9" * 70}, "one-way distance must be"),
         ({"round_trip_minutes": "4.5"}, "travel time must be a whole number"),
         ({"round_trip_minutes": "4²"}, "travel time must be a whole number"),
+        ({"round_trip_minutes": "٤"}, "travel time must be a whole number"),
         ({"maximum_sale_days": "9" * 10}, "most days until it sells must be a whole number"),
         ({"minimum_sale_days": "5"}, "both"),
         ({"minimum_sale_days": "9", "maximum_sale_days": "5"}, "at most the maximum"),

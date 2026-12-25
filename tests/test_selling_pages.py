@@ -544,6 +544,13 @@ def test_only_the_asking_price_itself_is_all_of_it(browser, store, item, amount,
     assert f"{said}. Received" in _text(browser.get(f"/inventory/{item}/selling"))
 
 
+def test_an_offer_for_something_that_is_given_away_is_no_share_of_nothing(browser, store, item):
+    listing = _list(store, item, price="0")
+    _offer(store, item, amount="20", listing_id=listing.listing_id)
+    page = browser.get(f"/inventory/{item}/offers/O000001")
+    assert page.status_code == 200 and "% of the" not in _text(page)
+
+
 @pytest.mark.parametrize(
     ("answer", "said"),
     [
