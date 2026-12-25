@@ -129,6 +129,19 @@ def test_what_the_plan_expected_is_named_beside_a_cost_that_is_unknown(item):
     assert item("sales costs S000001").endswith(planned)
 
 
+def test_what_the_plan_expected_is_for_all_of_a_cost_that_is_recorded_in_part(item):
+    """As it is after an import from eBay. Nobody should enter the whole amount once more."""
+    item('fees add --name "My eBay" --marketplace ebay --percent 13 --fixed 0.40')
+    item("inventory price Q0001 --fee-profile 1 --shipping-cost 14")
+    item(f"sales record Q0001 {SOLD}")
+    item("sales add-cost S000001 --type marketplace_fee --amount 20")
+    item("sales add-cost S000001 --type shipping_cost --amount 9")
+    assert item("sales costs S000001").endswith(
+        "Your \u201cMy eBay\u201d fees would come to about USD 26.40 in all.\n"
+        "You planned USD 14.00 in all for the label, box, and packing.\n"
+    )
+
+
 # What selling it cost
 
 

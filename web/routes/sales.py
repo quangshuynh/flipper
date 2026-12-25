@@ -160,6 +160,7 @@ def _show(
 ) -> Response:
     row = load_sale_row(store, sale)
     costs = store.list_sale_costs(sale.sale_id)
+    receipt = sale_receipt(row, costs)
     item = store.get(sale.inventory_id)
     editing = editing and not sale.voided
     edits = _cost_forms(costs, sent) if editing else {}
@@ -170,13 +171,16 @@ def _show(
         sale,
         "page",
         row=row,
-        receipt=sale_receipt(row, costs),
+        receipt=receipt,
         editing=editing,
         edits=edits,
         entered=entered or {},
         hints=(
             expected_costs(
-                ItemPricing(store).plan(item.inventory_id), sale, FeeProfiles(store).list()
+                ItemPricing(store).plan(item.inventory_id),
+                sale,
+                FeeProfiles(store).list(),
+                {line.category for line in receipt.selling if line.entries},
             )
             if editing
             else {}

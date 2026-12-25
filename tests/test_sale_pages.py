@@ -577,6 +577,56 @@ def test_the_form_says_what_the_fees_should_come_to(browser, store):
     assert store.list_sale_costs(sale.sale_id) == []
 
 
+def test_the_form_for_more_costs_says_what_is_recorded_already(browser, store):
+    """Somebody who reads what the fees should come to must not enter all of it once more."""
+    FeeProfiles(store).from_preset("ebay_no_store")
+    item = _add(store, "Ryzen 7 7800X3D", paid="240", acquired_on="2026-04-25")
+    ItemPricing(store).save(item, parse_pricing({"shipping_cost": "9.50"}))
+    facts = {"marketplace": "ebay", "sold_on": "2026-05-20", "price": "340", "buyer_shipping": "15"}
+    ManualSales(store).record(item, parse_sale_facts(facts))
+    store.add_sale_cost("S000001", category="marketplace_fee", amount=Decimal("48.68"))
+    store.add_sale_cost("S000001", category="shipping_cost", amount=Decimal("11.20"))
+
+    page = _text(browser.get("/sales/S000001?edit_accounting=true"))
+
+    assert (
+        "More marketplace fees (USD) USD 48.68 is recorded already. Your “eBay, no Store” fees "
+        "would come to about USD 52.54 in all."
+    ) in page
+    assert (
+        "More shipping you paid (USD) USD 11.20 is recorded already. You planned USD 9.50 in all "
+        "for the label, box, and packing."
+    ) in page
+    assert "Enter what was really charged" not in page
+
+
+@pytest.mark.parametrize(
+    ("recorded", "confirm", "label"),
+    [
+        ("", False, "No refund and no other costs"),
+        ("refund", False, "No more refunds and no other costs"),
+        ("refund", True, "No other costs"),
+        ("other_adjustment", False, "No refund and no further costs"),
+        ("other_adjustment", True, "No refund"),
+    ],
+)
+def test_what_says_that_there_is_nothing_more_fits_what_there_was(
+    browser, store, recorded, confirm, label
+):
+    _sell(store)
+    if recorded:
+        amount = Decimal("20")
+        store.add_sale_cost("S000001", category=recorded, amount=amount, confirm=confirm)
+    page = browser.get("/sales/S000001?edit_accounting=true")
+    assert f"{label} Leave this open if there was one, and add it below." in _text(page)
+
+    _press(browser, "/sales/S000001/costs", nothing_else="yes")
+
+    receipt = _receipt(store, "S000001")[1]
+    assert [line.confirmed for line in receipt.selling] == [False, False, True, True]
+    assert sum(line.amount for line in receipt.selling[2:]) == (Decimal("-20") if recorded else 0)
+
+
 def test_one_cost_can_be_added_confirmed_and_opened_again(browser, store):
     _sell(store, costs=ALL_KNOWN)
 

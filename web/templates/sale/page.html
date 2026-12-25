@@ -5,6 +5,8 @@
 {% import "partials/sale_receipt.html" as r %}
 {% set page = '/sales/' ~ sale.sale_id %}
 {% set effects = (('reduce', 'It cost me this'), ('increase', 'I got this back')) %}
+{# A field for more of a cost says what it is on top of, so that nobody enters all of it again. #}
+{% macro recorded(line) %}{% if line.entries %}{{ (0 - line.amount)|money(sale.currency) }} is recorded already. {% endif %}{% endmacro %}
 {% block state %}{{ r.kind_of_result(row) }}{% endblock %}
 {% block actions %}<a class="button secondary" href="/inventory/{{ sale.inventory_id }}">Open {{ sale.inventory_id }}</a>{% endblock %}
 {# Messages about the costs stand with the costs, because that is where the page opens. #}
@@ -31,12 +33,14 @@
 {# After a return, what is open is what came back: the refund, a part of the fees, and the item. #}
 {% set open = receipt.selling|rejectattr('confirmed')|map(attribute='category')|list %}
 <div class="field-row">{% for category in (('refunds', 'fees', 'shipping') if sale.returned else ('fees', 'shipping')) if category in open %}{% set line = receipt.selling|selectattr('category', 'equalto', category)|first %}
-{% if category == 'fees' %}{% if not (sale.returned and line.entries) %}{{ f.money('costs', 'fees', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees', ''), hint=hints.get('fees', '')) }}{% endif %}
+{% if category == 'fees' %}{% if not (sale.returned and line.entries) %}{{ f.money('costs', 'fees', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('fees', ''), hint=recorded(line) ~ hints.get('fees', '')) }}{% endif %}
 {% if sale.returned %}{{ c.fee_credit('costs', sale, line, entered.get('fee_credit', '')) }}{% endif %}
-{% elif category == 'shipping' %}{{ f.money('costs', 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('shipping_cost', ''), hint='With what you paid to get it back.' ~ c.from_ebay(sale, line) if sale.returned else hints.get('shipping', '')) }}
+{% elif category == 'shipping' %}{{ f.money('costs', 'shipping_cost', ('More ' ~ line.label|lower) if line.entries else line.label, entered.get('shipping_cost', ''), hint='With what you paid to get it back.' ~ c.from_ebay(sale, line) if sale.returned else recorded(line) ~ hints.get('shipping', '')) }}
 {% else %}{{ c.refund('costs', sale, line, entered.get('refund', '')) }}{% endif %}{% endfor %}</div>
-{% if sale.returned %}{% if 'adjustments' in open %}{{ f.check('costs', 'no_other_costs', 'No other costs', entered.get('no_other_costs') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
-{% elif 'refunds' in open or 'adjustments' in open %}{{ f.check('costs', 'nothing_else', 'No refund and no other costs', entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
+{% set some = receipt.selling|selectattr('entries')|map(attribute='category')|list %}
+{% set no_costs = ('no further costs' if 'adjustments' in some else 'no other costs') if 'adjustments' in open else '' %}
+{% if sale.returned %}{% if no_costs %}{{ f.check('costs', 'no_other_costs', no_costs|capital, entered.get('no_other_costs') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
+{% elif 'refunds' in open or no_costs %}{% set no_refund = ('no more refunds' if 'refunds' in some else 'no refund') if 'refunds' in open else '' %}{{ f.check('costs', 'nothing_else', (no_refund, no_costs)|select|join(' and ')|capital, entered.get('nothing_else') == 'yes', hint='Leave this open if there was one, and add it below.') }}{% endif %}
 <div class="form-actions"><button type="submit">Save selling costs</button></div></form>{% endif %}{% endif %}
 <div class="recon-grid">{% for line in receipt.selling %}<article class="recon-card {{ 'is-confirmed' if line.confirmed else 'is-unknown' }}">
 <header><h3>{{ line.label }}</h3><span class="badge {{ 'fully_reconciled' if line.confirmed else 'unknown' }}">{{ 'Confirmed' if line.confirmed else 'Not confirmed' }}</span></header>

@@ -291,7 +291,8 @@ def _print_expected(store: InventoryStore, row: SaleReportRow) -> None:
     """Print what the plan of the item expected for the costs that are still to be entered."""
     sale = row.sale
     plan = ItemPricing(store).plan(sale.inventory_id)
-    expected = expected_costs(plan, sale, FeeProfiles(store).list())
+    recorded = {CATEGORY_OF_COST[cost.category] for cost in store.list_sale_costs(sale.sale_id)}
+    expected = expected_costs(plan, sale, FeeProfiles(store).list(), recorded)
     for category in row.missing_categories:
         if SELLING_COST_NAMES[category] in row.to_enter and category in expected:
             print_wrapped(expected[category])
