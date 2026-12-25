@@ -348,7 +348,7 @@ def _show_sale(store: InventoryStore, args: argparse.Namespace) -> None:
 
 def _record_sale(store: InventoryStore, args: argparse.Namespace) -> None:
     sales = ManualSales(store)
-    sales.require_in_stock(args.inventory_id)
+    sales.require_sellable(args.inventory_id)
     listing = listing_behind(store, args, asks="say where it was sold")
     sale = sales.record(
         args.inventory_id,
@@ -477,9 +477,8 @@ def _change_cost(store: InventoryStore, args: argparse.Namespace) -> None:
     if all(value is None for value in given):
         raise InventoryValidationError(NOTHING_TO_CHANGE)
     _require_no_minus(args.amount)
-    cost = store.change_sale_cost(
-        args.cost_id, amount=args.amount, effect=args.effect, note=args.note
-    )
+    note = None if args.note is None else typed(args.note)
+    cost = store.change_sale_cost(args.cost_id, amount=args.amount, effect=args.effect, note=note)
     print(f"Changed on {cost.sale_id}: {_cost_line(cost)}")
     _print_result(load_sale_row(store, store.get_sale(cost.sale_id)))
 

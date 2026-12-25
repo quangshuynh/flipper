@@ -232,7 +232,7 @@ names as unknown.
 
 `inventory travel`, `inventory value`, and `inventory price` show what is recorded when you give no
 options. The word `unknown` clears an amount again in `inventory travel`, `inventory set-costs`, and
-`inventory price`, and the source or the purchase date in `inventory update`.
+`inventory price`. In `inventory update` it clears everything but the title and the quantity.
 
 What a price leaves you depends on the fees, so choose or enter those first:
 

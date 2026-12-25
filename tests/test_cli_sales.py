@@ -262,6 +262,8 @@ def test_an_amount_can_be_corrected(sold):
     )
     changed = sold("sales change-cost C000002 --effect increase --amount 0 --note refunded")
     assert "C000002 | shipping you paid | USD 0.00 | recorded by you | refunded\n" in changed
+    cleared = sold("sales change-cost C000002 --note unknown")
+    assert "C000002 | shipping you paid | USD 0.00 | recorded by you\n" in cleared
     assert sold.refused("sales change-cost C000001") == (
         "nothing to change; name what to change with an option"
     )
@@ -514,6 +516,7 @@ def test_a_canceled_return_names_the_costs_that_are_open_again(item):
             "Q0001 already has sale S000001; void that sale",
         ),
         ("record Q0003 --price 5 --buyer-shipping 0", "Q0003 is archived; bring it back"),
+        ("record Q0004 --price 5 --buyer-shipping 0", "Q0004 stands for 3 units; split it"),
         ("record Q0009 --price 5 --buyer-shipping 0", "inventory item Q0009 was not found"),
         ("edit S000001", "nothing to change"),
         ("edit S000001 --price free", "sale price must be a dollar amount"),
@@ -541,6 +544,7 @@ def test_a_wrong_answer_changes_no_sale(sold, command, message):
     sold('inventory add --title "Case fan"')
     sold('inventory add --title "Old case"')
     sold("inventory archive Q0003 --reason disposed")
+    sold('inventory add --title "Fans" --quantity 3')
     assert sold.refused(f"sales {command}").startswith(message)
 
 

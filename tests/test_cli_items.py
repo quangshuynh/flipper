@@ -126,6 +126,18 @@ def test_answers_that_are_not_named_stay_as_they_are(cpu):
     assert "stress_tested" not in unanswered
 
 
+def test_unknown_clears_what_was_said_about_an_item(cpu):
+    cpu("inventory update Q0001 --notes boxed --marketplace-item-id 1234 --marketplace-sku S-1")
+    cpu(
+        "inventory update Q0001 --notes unknown --marketplace unknown "
+        "--marketplace-item-id Unknown --marketplace-sku unknown"
+    )
+    record = cpu.store.get("Q0001")
+    assert record.notes == ""
+    assert (record.marketplace, record.marketplace_item_id) == (None, None)
+    assert record.marketplace_sku is None
+
+
 def test_a_blank_or_unknown_answer_clears_it(cpu):
     cpu("inventory describe Q0001 --set brand=Intel cores=6")
     cpu("inventory describe Q0001 --set brand= cores=unknown")

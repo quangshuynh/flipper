@@ -585,6 +585,17 @@ def test_every_other_decision_can_be_taken_back(item, decision, status):
     assert " | USD 210.00 | " in item("offers edit O000001 --amount 210")
 
 
+def test_where_an_offer_came_from_is_no_question_for_an_item_that_is_gone(item):
+    item("sales record Q0001 --marketplace ebay --price 230 --buyer-shipping 0")
+    refused = item.refused("offers add Q0001 --amount 200")
+    assert refused == "Q0001 is sold; void its sale or record a return before recording an offer"
+
+    item('inventory add --title "Old case"')
+    item("inventory archive Q0002 --reason disposed")
+    refused = item.refused("offers add Q0002 --amount 5")
+    assert refused == "Q0002 is archived; bring it back to inventory before recording an offer"
+
+
 def test_an_offer_on_an_item_with_two_listings_needs_a_marketplace(listed):
     message = "say where the offer came from with --marketplace or --listing"
     assert listed.refused("offers add Q0001 --amount 200") == message

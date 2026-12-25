@@ -467,8 +467,10 @@ def listing_behind(
 
 
 def _add_offer(store: InventoryStore, args: argparse.Namespace) -> None:
+    offers = Offers(store)
+    offers.require_in_stock(args.inventory_id)
     listing = listing_behind(store, args, asks="say where the offer came from")
-    offer = Offers(store).receive(
+    offer = offers.receive(
         args.inventory_id,
         amount=args.amount,
         received_on=day_or_today(args.date),

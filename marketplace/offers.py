@@ -217,6 +217,14 @@ class Offers:
     def __init__(self, store: InventoryStore) -> None:
         self._store = store
 
+    def require_in_stock(self, inventory_id: str) -> None:
+        """Refuse an item that is gone, before anything about a new offer is asked."""
+        with self._store.reading() as connection:
+            self._require_in_stock(connection, self._store.item_row(connection, inventory_id))
+
+    def _require_in_stock(self, connection: sqlite3.Connection, item: sqlite3.Row) -> None:
+        self._store.require_in_stock(connection, item, "recording an offer")
+
     def receive(
         self,
         inventory_id: str,
@@ -239,7 +247,7 @@ class Offers:
         key = "" if listed_as else platform_key(platform)
         with self._store.transaction() as connection:
             item = self._store.item_row(connection, inventory_id)
-            self._store.require_in_stock(connection, item, "recording an offer")
+            self._require_in_stock(connection, item)
             listing = listing_in(connection, listed_as) if listed_as else None
             if listing is not None:
                 if listing.inventory_internal_id != item["internal_id"]:

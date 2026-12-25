@@ -987,14 +987,18 @@ def run_inventory_command(args: argparse.Namespace) -> int:
         if args.inventory_command == "update":
             fields = {
                 "title": args.title,
-                "source": None if args.source is None else typed(args.source),
-                "acquired_at": None if args.acquired_at is None else typed(args.acquired_at),
                 "quantity": None if args.quantity is None else str(args.quantity),
-                "notes": args.notes,
-                "marketplace": args.marketplace,
-                "marketplace_item_id": args.marketplace_item_id,
-                "marketplace_sku": args.marketplace_sku,
             }
+            for name in (
+                "source",
+                "acquired_at",
+                "notes",
+                "marketplace",
+                "marketplace_item_id",
+                "marketplace_sku",
+            ):
+                entered = getattr(args, name)
+                fields[name] = None if entered is None else typed(entered)
             if args.acquisition_cost is None and set(fields.values()) == {None}:
                 raise InventoryValidationError(NOTHING_TO_CHANGE)
             item = store.get(args.inventory_id)

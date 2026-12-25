@@ -312,12 +312,7 @@ class ManualSales:
         store = self._store
         with store.transaction() as connection:
             item = store.item_row(connection, inventory_id)
-            self._require_in_stock(connection, item)
-            if item["quantity"] != 1:
-                raise InventoryValidationError(
-                    f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
-                    "single items before recording a sale"
-                )
+            self._require_sellable(connection, item)
             check_order(store, connection, item, facts.sold_on)
             at = store.now()
             sale_id = store.next_identifier(connection, "sale_id_sequence", "S")
@@ -360,12 +355,12 @@ class ManualSales:
                 )
         return store.get_sale(sale_id)
 
-    def require_in_stock(self, inventory_id: str) -> None:
-        """Refuse an item that is sold or archived, before anything about a new sale is asked."""
+    def require_sellable(self, inventory_id: str) -> None:
+        """Refuse an item that is gone or stands for several, before a new sale is asked about."""
         with self._store.reading() as connection:
-            self._require_in_stock(connection, self._store.item_row(connection, inventory_id))
+            self._require_sellable(connection, self._store.item_row(connection, inventory_id))
 
-    def _require_in_stock(self, connection: sqlite3.Connection, item: sqlite3.Row) -> None:
+    def _require_sellable(self, connection: sqlite3.Connection, item: sqlite3.Row) -> None:
         existing = self._store.open_sale_in(connection, item["internal_id"])
         if existing is not None:
             raise InventoryValidationError(
@@ -376,6 +371,11 @@ class ManualSales:
             raise InventoryValidationError(
                 f"{item['inventory_id']} is archived; bring it back to inventory before "
                 "recording a sale"
+            )
+        if item["quantity"] != 1:
+            raise InventoryValidationError(
+                f"{item['inventory_id']} stands for {item['quantity']} units; split it into "
+                "single items before recording a sale"
             )
 
     def _insert(
