@@ -13,6 +13,7 @@ from deals.scoring import (
     deal_score_to_payload,
     present_deal_score,
     present_frozen_deal_score,
+    score_label,
 )
 from main import main
 
@@ -63,6 +64,84 @@ def test_calibration_ordering_and_bounds_are_not_reverse_engineered_exact_values
     c = score("300", "225", [215, 220, 225, 230, 235], fees="20")
     assert Decimal(1) <= c.value < b.value < a.value <= Decimal(10)
     assert a.label == "Exceptional potential"
+
+
+def test_a_score_can_be_worked_out_by_hand():
+    """This one costs 100 and would sell for 160, and the median of similar ones is 150."""
+    result = score("100", "160", [140, 150, 160])
+    prices, earnings = result.components
+
+    def rounded(value):
+        return value.quantize(Decimal("0.0001"))
+
+    # It asks a third less than the median. 25% more is a 1, and 75% less is a 10.
+    assert rounded(prices.score) == Decimal("6.2500")
+    # The profit is 60% of the cost, from -25% to 300% a 3.3538, and 37.5% of the proceeds, from
+    # -25% to 75% a 6.6250. The first counts 60% and the second 40%.
+    assert rounded(earnings.score) == Decimal("4.6623")
+    assert (prices.weight, earnings.weight) == (Decimal("0.45"), Decimal("0.55"))
+    assert rounded(prices.contribution) == Decimal("2.8125")
+    assert rounded(earnings.contribution) == Decimal("2.5643")
+    assert result.value == Decimal("5.4")
+
+
+@pytest.mark.parametrize(
+    ("asking", "resale", "median", "expected"), [("1", "250", 250, 10), ("1000", "1", 1, 1)]
+)
+def test_no_deal_is_better_than_ten_or_worse_than_one(asking, resale, median, expected):
+    result = score(asking, resale, [median])
+    assert [part.score for part in result.components] == [expected] * 2
+    assert result.value == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "label"),
+    [
+        ("1.0", "Very unfavorable"),
+        ("2.9", "Very unfavorable"),
+        ("3.0", "Weak"),
+        ("4.9", "Weak"),
+        ("5.0", "Marginal / needs investigation"),
+        ("6.9", "Marginal / needs investigation"),
+        ("7.0", "Promising"),
+        ("8.9", "Promising"),
+        ("9.0", "Exceptional potential"),
+        ("10.0", "Exceptional potential"),
+    ],
+)
+def test_every_score_has_one_verdict(value, label):
+    assert score_label(Decimal(value)) == label
+
+
+@pytest.mark.parametrize(
+    ("prices", "confidence", "count", "spread"),
+    [
+        ([100], "LOW", "only one sold price", "one price does not show how far prices differ"),
+        ([100, 100], "MEDIUM", "only 2 sold prices", "the sold prices are close together"),
+        ([100] * 4, "MEDIUM", "only 4 sold prices", "the sold prices are close together"),
+        ([100] * 5, "HIGH", "5 sold prices", "the sold prices are close together"),
+        # How far apart they are is measured by the median.
+        ([100] * 4 + [125], "HIGH", "5 sold prices", "the sold prices are close together"),
+        ([100] * 4 + [126], "MEDIUM", "5 sold prices", "the sold prices differ somewhat"),
+        ([100] * 4 + [175], "MEDIUM", "5 sold prices", "the sold prices differ somewhat"),
+        ([100] * 4 + [176], "MEDIUM", "5 sold prices", "the sold prices differ a lot"),
+        ([100, 100, 176], "LOW", "only 3 sold prices", "the sold prices differ a lot"),
+    ],
+)
+def test_the_confidence_comes_from_the_number_of_prices_and_their_spread(
+    prices, confidence, count, spread
+):
+    result = score("50", "250", prices)
+    assert result.confidence is DealScoreConfidence[confidence]
+    assert result.confidence_reasons == (count, spread, "the condition is known")
+
+
+def test_an_unknown_condition_takes_some_of_the_confidence():
+    result = calculate_deal_score(
+        asking_price=Money.of("50"), economics=economics("50", "250"), evidence=evidence(*[100] * 5)
+    )
+    assert result.confidence is DealScoreConfidence.MEDIUM
+    assert result.confidence_reasons[-1] == "the condition is unknown"
 
 
 def test_price_above_and_far_below_comps_are_explainable_but_cheap_is_not_a_scam_claim():
@@ -176,6 +255,9 @@ def test_a_missing_score_says_what_is_missing():
     assert reasons(costs=unknown) == ("what you would earn is unknown",)
     assert reasons(costs=economics("0", "250")) == ("it would cost you nothing",)
     assert reasons(costs=economics("50", "20", fees="20")) == ("the sale would leave you nothing",)
+    assert reasons(prices=(0, 0, 250)) == ("the median sold price is zero",)
+    # A single dollar is enough for each of them.
+    assert reasons(costs=economics("1", "20", fees="19"), prices=(1,)) == ()
 
 
 @pytest.mark.parametrize(
@@ -262,8 +344,27 @@ def test_card_presentations_project_authoritative_results_without_rescoring():
         }
     )
     assert frozen.available and frozen.frozen
+    assert frozen.value == str(available.value)
     assert frozen.label == "Exceptional potential"
     assert frozen.confidence == "High"
+
+
+def test_a_saved_score_that_was_missing_still_says_what_it_needed():
+    missing = calculate_deal_score(
+        asking_price=Money.of("50"), economics=economics("50", "250"), evidence=evidence()
+    )
+    saved = {"derived": {"deal_score": deal_score_to_payload(missing)}}
+    shown = present_frozen_deal_score(saved)
+    assert (shown.available, shown.value, shown.label, shown.confidence) == (False, *[None] * 3)
+    assert (shown.unavailable_reason, shown.frozen) == ("Needs sold prices", True)
+    assert present_deal_score(missing).frozen is False
+
+
+@pytest.mark.parametrize(
+    "stored", ["7.0", {"value": "7.0"}, {"version": "deal-score-v0", "value": "7.0"}]
+)
+def test_a_score_that_this_version_does_not_know_is_not_shown(stored):
+    assert present_frozen_deal_score({"derived": {"deal_score": stored}}) is None
 
 
 @pytest.mark.parametrize(
