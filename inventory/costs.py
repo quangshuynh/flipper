@@ -74,7 +74,8 @@ class CostBasis:
     itemized: bool = False
     purchase_tax: Decimal | None = None
     inbound_shipping: Decimal | None = None
-    expenses: Decimal = Decimal(0)
+    expenses: Decimal = Decimal(0)  # repairs and other costs, less the refunds
+    refunds: Decimal = Decimal(0)  # what came back from the seller, already in the expenses
     travel: Decimal = Decimal(0)  # what is known about the trip to fetch it
     unknown_travel: tuple[str, ...] = ()  # expenses of that trip without an amount
     never_known: tuple[str, ...] = ()  # parts that the owner has given up

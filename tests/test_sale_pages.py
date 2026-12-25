@@ -130,6 +130,22 @@ def test_the_receipt_says_whether_money_went_out_or_came_back(store, category, l
     assert _amounts(receipt.item)[label] == Decimal(amount)
 
 
+def test_the_receipt_keeps_what_came_back_apart_from_what_was_added(store):
+    sale = _sell(store, costs=ALL_KNOWN)
+    ledger = CostLedger(store)
+    for category, amount in (("repair", "40"), ("rebate", "25"), ("seller_refund", "10.50")):
+        ledger.add_expense(
+            sale.inventory_id, category=category, amount=amount, incurred_on="2026-04-28"
+        )
+    row, receipt = _receipt(store, sale.sale_id)
+    assert _amounts(receipt.item) == {
+        "Purchase price": Decimal("-132"),
+        "Repairs and other costs": Decimal("-40"),
+        "Money you got back": Decimal("35.50"),
+    }
+    assert row.realized_profit == receipt.received - Decimal("136.50")
+
+
 def test_unknown_missing_and_zero_are_three_different_things(store):
     sale = _sell(store, costs={"fees": "0"})
     store.add_sale_cost(sale.sale_id, category="shipping_cost", amount=Decimal("5.47"))

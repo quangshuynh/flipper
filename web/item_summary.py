@@ -91,12 +91,13 @@ def _paid(record: InventoryRecord, sale: SaleReportRow | None, page: str) -> Fig
             note = f"Still unknown: {', '.join(basis.missing)}"
         return Figure("You paid", "", note, path, "Unknown")
     paid = basis.recorded
+    before_refunds = paid + basis.refunds
     if paid < 0:
-        paid, note = paid - basis.expenses, "More than that came back"
+        paid, note = before_refunds, "More than that came back"
+    elif basis.refunds:
+        note = f"{money(before_refunds)} less what you got back"
     elif paid > basis.purchase_price:
         note = f"{money(basis.purchase_price)} plus what was added to it"
-    elif paid < basis.purchase_price:
-        note = f"{money(basis.purchase_price)} less what you got back"
     else:
         note = "Everything recorded so far"
     if basis.missing:

@@ -207,6 +207,7 @@ def test_expenses_are_voided_and_restored_instead_of_deleted(store):
     assert refund.signed_cents == -2500
     assert ledger.seller_refunds("Q0001") == [refund]
     assert store.get("Q0001").cost_basis.recorded == Decimal("184.99")
+    assert store.get("Q0001").cost_basis.refunds == Decimal("25")
 
     voided = ledger.void_expense("e000001", reason="Entered twice")
     assert voided.voided_at is not None

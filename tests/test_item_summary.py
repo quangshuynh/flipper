@@ -328,7 +328,18 @@ def test_what_was_paid_says_which_way_later_costs_and_refunds_moved_it(store):
 
     ledger.add_expense("Q0001", category="repair", amount="40", incurred_on="2026-12-21")
     paid = _figure(store, "You paid")
-    assert (paid.amount, paid.note) == ("USD 575.00", "USD 560.00 plus what was added to it")
+    assert (paid.amount, paid.note) == ("USD 575.00", "USD 600.00 less what you got back")
+
+    ledger.void_expense("E000001")
+    paid = _figure(store, "You paid")
+    assert (paid.amount, paid.note) == ("USD 600.00", "USD 560.00 plus what was added to it")
+
+
+def test_sending_it_back_belongs_to_what_was_paid(store):
+    _add(store)
+    archive_item(store, "Q0001", reason="sent_back", refund="600", return_shipping="14.30")
+    paid = _figure(store, "You paid")
+    assert (paid.amount, paid.note) == ("USD 574.30", "More than that came back")
 
 
 def test_a_price_below_cost_is_worded_as_a_loss(store):

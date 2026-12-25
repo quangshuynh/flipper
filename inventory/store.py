@@ -84,6 +84,10 @@ _ITEM_SELECT = """SELECT inventory_items.*,
            FROM item_expenses
           WHERE item_expenses.inventory_internal_id = inventory_items.internal_id
             AND item_expenses.voided_at IS NULL) AS expenses_cents,
+        (SELECT SUM(amount_cents)
+           FROM item_expenses
+          WHERE item_expenses.inventory_internal_id = inventory_items.internal_id
+            AND item_expenses.voided_at IS NULL AND effect <> 'cost') AS refunds_cents,
         (SELECT group_concat(part) FROM costs_never_known AS given_up
           WHERE given_up.inventory_internal_id = inventory_items.internal_id) AS never_known,
         item_archives.archived_at, item_archives.reason AS archive_reason,
@@ -198,6 +202,7 @@ class InventoryRecord:
     purchase_tax_cents: int | None = None
     inbound_shipping_cents: int | None = None
     expenses_cents: int = 0
+    refunds_cents: int = 0
     travel_expense: Decimal = Decimal(0)
     unknown_travel: tuple[str, ...] = ()
     never_known: tuple[str, ...] = ()  # parts of the cost that the owner has given up
@@ -228,6 +233,7 @@ class InventoryRecord:
             purchase_tax=_usd(self.purchase_tax_cents),
             inbound_shipping=_usd(self.inbound_shipping_cents),
             expenses=Decimal(self.expenses_cents) / 100,
+            refunds=Decimal(self.refunds_cents) / 100,
             travel=self.travel_expense,
             unknown_travel=self.unknown_travel,
             never_known=self.never_known,
@@ -3783,6 +3789,7 @@ class InventoryStore:
             purchase_tax_cents=row["purchase_tax_cents"],
             inbound_shipping_cents=row["inbound_shipping_cents"],
             expenses_cents=row["expenses_cents"] or 0,
+            refunds_cents=row["refunds_cents"] or 0,
             travel_expense=sum(
                 (_trip_cost(row, name) or Decimal(0) for name in _TRAVEL_EXPENSES), Decimal(0)
             ),

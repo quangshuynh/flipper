@@ -104,9 +104,11 @@ def _item(basis: CostBasis) -> tuple[Line, ...]:
             Line("Purchase tax", less(basis.purchase_tax)),
             Line("Shipping to you", less(basis.inbound_shipping)),
         ]
-    if basis.expenses:
-        label = "Repairs and other costs" if basis.expenses > 0 else "Money you got back"
-        lines.append(Line(label, less(basis.expenses)))
+    added = basis.expenses + basis.refunds
+    if added:
+        lines.append(Line("Repairs and other costs", less(added)))
+    if basis.refunds:
+        lines.append(Line("Money you got back", basis.refunds))
     if basis.travel:
         lines.append(Line("Trip to fetch it", less(basis.travel)))
     lines += [Line(capital(name), None) for name in basis.unknown_travel]
