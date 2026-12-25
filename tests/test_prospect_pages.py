@@ -244,6 +244,28 @@ def test_a_loss_is_called_a_loss(browser, store):
     assert "Say what you want to earn , and Flipper tells you what to pay at most." in text
 
 
+@pytest.mark.parametrize(
+    ("shipping", "plan", "said"),
+    [
+        ("0", {"tax": ""}, "the tax on the purchase. You can enter that under Your assumptions ."),
+        ("", {}, "the shipping to you. You can enter that with the asking price ."),
+        (
+            "",
+            {"tax": ""},
+            "the tax on the purchase and the shipping to you. You can enter the shipping to you "
+            "with the asking price , and the rest under Your assumptions .",
+        ),
+    ],
+    ids=["assumption", "shipping", "both"],
+)
+def test_the_page_says_where_each_missing_amount_belongs(browser, shipping, plan, said):
+    page = _watch(browser, inbound_shipping=shipping)
+    answer = _follow(browser, _press(browser, f"{page}/plan", **PLAN | plan))
+    assert f"It still needs {said}" in _text(answer)
+    assert ('/edit">with the asking price</a>' in answer.text) is (shipping == "")
+    assert ('<a href="#plan">Your assumptions</a>' in answer.text) is bool(plan)
+
+
 def test_a_refused_plan_comes_back_as_it_was_typed(browser, store):
     page = _watch(browser)
     form = PLAN | {"tax": "eight percent", "fee_profile": "published:ebay_no_store"}
