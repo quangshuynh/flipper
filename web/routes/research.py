@@ -14,7 +14,7 @@ from inventory.errors import InventoryValidationError
 from inventory.store import InventoryRecord, InventoryStore
 from marketplace.listings import MarketplaceListings
 from marketplace.pricing import ItemPricing
-from reports.portfolio import STALE_VALUE_DAYS
+from reports.portfolio import is_stale
 from research.comparable_import import template_csv
 from research.evidence import Comparables
 from research.links import search_name
@@ -83,7 +83,7 @@ def _show(
         value=value,
         why_no_value=ItemValues(store).why_none(record.inventory_id),
         earlier_values=[old for old in values if old != value],
-        value_is_stale=(value is not None and (today() - value.valued_on).days > STALE_VALUE_DAYS),
+        value_is_stale=value is not None and is_stale(value, today()),
         # Adopting the same estimate again on the same day would only repeat it.
         is_current=(
             value is not None

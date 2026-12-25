@@ -19,7 +19,7 @@ from marketplace.listings import ListingRecord
 from marketplace.price_ladder import plan_there
 from marketplace.pricing import PricingPlan
 from reports.item_sales import Result, is_written_off, over_all, write_off
-from reports.portfolio import STALE_VALUE_DAYS
+from reports.portfolio import is_stale
 from reports.service import SaleReportRow
 from research.values import ValueRecord
 from sales.bounds import Bound
@@ -115,14 +115,13 @@ def _worth(value: ValueRecord | None, why_none: str, page: str, today: date) -> 
         if why_none:
             return Figure("It is worth", "", why_none, path, "Not known yet")
         return Figure("It is worth", "", "Compare it with sold ones", path, "Not researched")
-    age = (today - value.valued_on).days
     parts = []
     if value.range_low_cents is not None and value.range_high_cents is not None:
         low, high = format_money(value.range_low_cents), format_money(value.range_high_cents)
         parts.append(f"Between {low} and {high}")
     parts.append(f"{value.label}, {value.valued_on}")
-    if age > STALE_VALUE_DAYS:
-        parts.append(f"{age} days old, so check it again")
+    if is_stale(value, today):
+        parts.append(f"{(today - value.valued_on).days} days old, so check it again")
     return Figure("It is worth about", format_money(value.value_cents), ". ".join(parts), path)
 
 
@@ -132,7 +131,7 @@ def _asking(active: Sequence[ListingRecord], price: int | None, page: str) -> Fi
             f"{format_money(listing.asking_price_cents)} on {listing.label}"
             for listing in active[1:]
         ]
-        note = f"On {active[0].label}{f', and {", ".join(others)}' if others else ''}"
+        note = f"On {active[0].label}{f', and {listed(others)}' if others else ''}"
         return Figure(
             "You ask", format_money(active[0].asking_price_cents), note, f"{page}/selling"
         )
@@ -252,8 +251,7 @@ def _with_returned(
     else:
         what = f"The returned sale{plural}"
     if back is None or whole is None:
-        needs = _without_result(sale, returned)
-        return Figure(what, "", needs or "Needs what you paid", path, "Not known yet")
+        return _without_result(what, [*returned, *(() if sale is None else (sale,))], path)
     if whole is back:
         question = f"{what} {_verb(back)} you"
         note = f"{names}. The other figures leave {'them' if plural else 'it'} out"
@@ -270,10 +268,13 @@ def _with_returned(
     )
 
 
-def _without_result(sale: SaleReportRow | None, returned: Sequence[SaleReportRow]) -> str:
-    rows = [*returned, *(() if sale is None else (sale,))]
-    names = [row.sale.sale_id for row in rows if row.economics is None]
-    return f"{listed(names)} {'have' if len(names) > 1 else 'has'} no result yet" if names else ""
+def _without_result(what: str, rows: Sequence[SaleReportRow], path: str) -> Figure:
+    """Name the sales that keep a sum from being known, and say whether that can still change."""
+    without = [row for row in rows if row.economics is None]
+    never = any(row.sale.currency != "USD" or _price_given_up(row.cost_basis) for row in without)
+    names = listed([row.sale.sale_id for row in without])
+    note = f"{names} {'have' if len(without) > 1 else 'has'} no result{'' if never else ' yet'}"
+    return Figure(what, "", note, path, "No result" if never else "Not known yet")
 
 
 def _selling_cost(row: SaleReportRow, path: str) -> Figure:
@@ -283,8 +284,12 @@ def _selling_cost(row: SaleReportRow, path: str) -> Figure:
     if unknown and not selling:
         # Nothing was recorded, which is not the same as a sale without costs.
         return Figure(question, "", f"Still unknown: {unknown}", path, "Unknown")
-    note = f"Without {unknown}, still unknown" if unknown else "Fees, shipping, and refunds"
-    return Figure(question, money(selling, row.sale.currency), note, path)
+    note = "Fees, shipping, and refunds"
+    if selling < 0:
+        question, note = "Selling it brought you", "You were credited more than it cost"
+    if unknown:
+        note = f"Without {unknown}, still unknown"
+    return Figure(question, money(abs(selling), row.sale.currency), note, path)
 
 
 _NO_LOSS_BECAUSE = {

@@ -59,7 +59,7 @@ def next_step(
     page = f"/inventory/{record.inventory_id}"
     active = [listing for listing in listings if listing.active]
     if active and record.status in ("sold", "archived"):
-        places = " and ".join(listing.label for listing in active)
+        places = listed([listing.label for listing in active])
         return NextStep(
             f"This item is {record.status}, but still listed on {places}. End what is online "
             "there, before somebody buys it.",
@@ -193,7 +193,7 @@ def _where_listed(active: Sequence[ListingRecord], today: date) -> str:
     ]
     days = max(listing.days_listed(today) for listing in active)
     since = "since today" if days == 0 else f"for {days} {'day' if days == 1 else 'days'}"
-    return f"Listed {' and '.join(places)}, {since}."
+    return f"Listed {listed(places)}, {since}."
 
 
 def _old_prices(

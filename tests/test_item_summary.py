@@ -1,6 +1,6 @@
 """What the overview of an item says: its figures, its next step, and its history in words."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -17,6 +17,7 @@ from marketplace.listings import MarketplaceListings
 from marketplace.offers import Offers
 from marketplace.pricing import ItemPricing, parse_pricing
 from reports.item_sales import load_item_sales
+from reports.portfolio import is_stale
 from research.evidence import Comparables, parse_comparable
 from research.values import ItemValues
 from sales.corrections import SaleCorrections, parse_return_facts
@@ -144,6 +145,37 @@ def test_the_next_step_follows_the_item_from_purchase_to_final_profit(store):
     SaleCorrections(store).record_return(sale.sale_id, back)
     assert _first_action(store) == ("Answer the offer", f"{page}/selling#offers")
     assert "USD 745.00 on Facebook Marketplace is waiting" in _facts(store)[1].text
+
+
+def test_the_steps_before_an_item_is_listed(store):
+    page = f"/inventory/{_add(store)}"
+    ItemDetailsRepository(store).save("Q0001", parse_details({"category": "gpu"}))
+    assert _first_action(store) == ("Describe the item", f"{page}/details")  # in what condition?
+
+    _describe(store, "used_tested")
+    ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "789.99"}))
+    step = _facts(store)[1]
+    assert step.text == ("Your asking price is USD 789.99. Next comes the text for the listing.")
+    listed_already = ("It is listed already", f"{page}/selling#listings")
+    assert step.actions == (("Prepare listing", f"{page}/listing"), listed_already)
+
+    ListingTexts(store).save("Q0001", "ebay", title="RTX 4080", body="Tested and working.")
+    step = _facts(store)[1]
+    assert step.text == (
+        "Ready to sell. Copy the text to a marketplace, then note where it is listed."
+    )
+    assert step.actions == (("Prepare listing", f"{page}/listing"), listed_already)
+
+
+def test_a_declined_offer_waits_for_nobody(store):
+    _add(store)
+    _describe(store, "used_tested")
+    offers = Offers(store)
+    offer = offers.receive("Q0001", amount="730", received_on="2026-12-21", platform="ebay")
+    offers.counter(offer.offer_id, amount="760", decided_on="2026-12-22")
+    offers.decide(offer.offer_id, "declined", decided_on="2026-12-22")
+
+    assert _first_action(store) == ("Research the price", "/inventory/Q0001/research")
 
 
 def test_a_price_that_stood_still_is_the_next_thing_to_look_at(store):
@@ -317,6 +349,55 @@ def test_an_item_is_judged_by_the_shipping_that_is_noted_with_its_listing(store)
     assert earn.path == "/inventory/Q0001/listings/L000001"
 
 
+def test_every_unknown_part_of_an_estimate_leads_to_the_page_that_asks_for_it(store):
+    """The listing only asks for its own shipping. The Pricing page asks for everything else."""
+    _add(store)
+    plan = {"asking_price": "700", "fee_rate_percent": "10", "fixed_fee": "0", "other_costs": "0"}
+    ItemPricing(store).save("Q0001", parse_pricing(plan))
+    listed = {"asking_price": "700", "listed_on": "2026-12-21"}
+    MarketplaceListings(store).start("Q0001", platform="ebay", **listed)
+
+    earn = _figure(store, "You would earn")
+    assert earn.note == "Needs shipping the buyer pays, shipping you pay"
+    assert earn.path == "/inventory/Q0001/pricing"
+
+
+def test_a_price_that_leaves_nothing_is_no_loss(store):
+    _add(store)
+    free = {"fee_rate_percent": "0", "fixed_fee": "0", "shipping_cost": "0", **NO_EXTRAS}
+    ItemPricing(store).save("Q0001", parse_pricing({"asking_price": "560", **free}))
+
+    earn = _figure(store, "You would earn")
+    assert (earn.amount, earn.tone) == ("USD 0.00", "")
+
+
+def test_every_place_where_it_is_listed_is_named(store):
+    _add(store)
+    places = (("ebay", "789.99"), ("mercari", "800"), ("facebook", "700"))
+    for platform, price in places:
+        MarketplaceListings(store).start(
+            "Q0001", platform=platform, asking_price=price, listed_on="2026-12-20"
+        )
+
+    asked = _figure(store, "You ask")
+    assert asked.amount == "USD 789.99"
+    assert asked.note == (
+        "On eBay, and USD 800.00 on Mercari and USD 700.00 on Facebook Marketplace"
+    )
+    assert _facts(store)[1].text == (
+        "Listed on eBay for USD 789.99, on Mercari for USD 800.00, and on Facebook Marketplace "
+        "for USD 700.00, for 2 days. No offer is waiting."
+    )
+
+    # Selling it on one of them leaves the others online.
+    sold = _sell(store, "2026-12-21", "700", ALL_KNOWN)
+    assert sold.sale_id == "S000001"
+    assert _facts(store)[1].text == (
+        "This item is sold, but still listed on eBay, Mercari, and Facebook Marketplace. End what "
+        "is online there, before somebody buys it."
+    )
+
+
 def test_what_was_paid_says_which_way_later_costs_and_refunds_moved_it(store):
     _add(store)
     assert _figure(store, "You paid").note == "Everything recorded so far"
@@ -390,6 +471,14 @@ def test_an_old_value_asks_to_be_checked_again(store):
     )
 
 
+@pytest.mark.parametrize(("days", "is_old"), [(90, False), (91, True)])
+def test_a_value_is_old_here_when_it_is_old_everywhere(store, days, is_old):
+    _add(store, acquired_on="2026-05-01")
+    value = ItemValues(store).set_own("Q0001", value="775", valued_on=TODAY - timedelta(days=days))
+    assert ("check it again" in _figure(store, "It is worth about").note) is is_old
+    assert is_stale(value, TODAY) is is_old
+
+
 def test_a_sold_item_shows_its_result_and_whether_it_is_final(store):
     _add(store, acquired_on="2026-11-02")
     ManualSales(store).record(
@@ -439,6 +528,47 @@ def test_selling_costs_that_nobody_recorded_are_unknown_and_not_zero(store):
     cost = _figure(store, "Selling it cost you")
     assert (cost.amount, cost.missing) == ("", "Unknown")
     assert cost.note.startswith("Still unknown: marketplace fees")
+
+
+@pytest.mark.parametrize(
+    ("costs", "question", "amount", "note"),
+    [
+        (
+            {"fees": "40", "shipping_cost": "10", "fee_credit": "8", "nothing_else": "yes"},
+            "Selling it cost you",
+            "USD 42.00",
+            "Fees, shipping, and refunds",
+        ),
+        (
+            {"fees": "40", "shipping_cost": ""},
+            "Selling it cost you",
+            "USD 40.00",
+            "Without shipping you paid, refunds, other costs and credits, still unknown",
+        ),
+    ],
+)
+def test_what_selling_cost_counts_what_came_back(store, costs, question, amount, note):
+    _add(store, acquired_on="2026-11-02")
+    _sell(store, "2026-12-01", "700", costs)
+    cost = _figure(store, question)
+    assert (cost.amount, cost.note, cost.missing) == (amount, note, "")
+
+
+def test_more_credit_than_costs_is_never_a_negative_cost(store):
+    """A marketplace can give back more than it charged, such as for a parcel that it lost."""
+    _add(store, acquired_on="2026-11-02")
+    sale = _sell(store, "2026-12-01", "700", {"fees": "", "shipping_cost": "5"})
+    credit = {"category": "other_adjustment", "effect": "increase", "amount": Decimal("25.00")}
+    store.add_sale_cost(sale.sale_id, **credit)
+
+    came = _figure(store, "Selling it brought you")
+    assert came.amount == "USD 20.00"
+    assert came.note.startswith("Without marketplace fees, refunds, other costs and credits")
+
+    for category in RECONCILIATION_CATEGORIES:
+        store.set_reconciliation_confirmation(sale.sale_id, category, confirmed=True)
+    came = _figure(store, "Selling it brought you")
+    assert (came.amount, came.note) == ("USD 20.00", "You were credited more than it cost")
 
 
 def test_a_sale_in_another_currency_shows_no_profit(store):
@@ -597,6 +727,38 @@ def test_what_a_returned_sale_cost_is_shown_while_the_item_is_in_stock(store):
         "USD 27.40",
         "S000001 and S000003. The other figures leave them out",
     )
+
+
+def test_sales_without_a_result_are_named_and_said_to_be_final_or_not(store):
+    """A refund can still be entered. What Flipper never converts will never have a result."""
+    _add(store, acquired_on="2026-11-02")
+    store.update("Q0001", marketplace="ebay", marketplace_sku="Q0001")
+    _take_back(store, _sell(store, "2026-12-01", "700", ALL_KNOWN), REFUNDED)
+    store.import_sale(
+        inventory_id="Q0001",
+        marketplace="ebay",
+        external_order_id="made-up-order",
+        external_line_item_id="1",
+        marketplace_sku="Q0001",
+        quantity=1,
+        gross_amount=Decimal("700.00"),
+        currency="CAD",
+        sold_at=datetime(2026, 12, 10, tzinfo=timezone.utc),
+    )
+    over_both = _figure(store, "Over both sales")
+    assert (over_both.amount, over_both.missing) == ("", "No result")
+    assert over_both.note == "S000002 has no result"
+    row = load_item_sales(store, store.get("Q0001")).current
+    assert result_in_words(row) == "No result, because Flipper does not convert CAD."
+
+    # A second return without its refund still waits for something.
+    _add(store, title="Cooler", acquired_on="2026-11-02")
+    _take_back(store, _sell(store, "2026-12-01", "60", ALL_KNOWN, "Q0002"), {})
+    waits = _figure(store, "The returned sale", "Q0002")
+    assert (waits.missing, waits.note) == ("Not known yet", "S000003 has no result yet")
+    _take_back(store, _sell(store, "2026-12-05", "60", ALL_KNOWN, "Q0002"), {})
+    waits = _figure(store, "The returned sales", "Q0002")
+    assert waits.note == "S000003 and S000004 have no result yet"
 
 
 def test_an_item_that_was_lost_after_it_came_back_adds_both_losses(store):
