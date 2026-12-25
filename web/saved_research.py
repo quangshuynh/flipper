@@ -338,6 +338,8 @@ def _why_there_is_none(outcome: DecisionOutcome) -> str:
                 f"There is no result, because {row.sale.sale_id} was sold in {row.sale.currency} "
                 "and the item bought in USD. Flipper never converts currencies."
             )
+    if outcome.inventory.cost_basis.price_given_up:
+        return "There is no result, because you will never know what you paid for the item."
     if outcome.inventory.cost_basis.recorded is None:
         return "There is no result yet, because the purchase price is unknown."
     open_refunds = listed([row.sale.sale_id for row in sales if row.awaits_refund])

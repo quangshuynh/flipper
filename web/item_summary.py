@@ -12,7 +12,7 @@ from datetime import date
 
 from inventory.amounts import format_money
 from inventory.archive import WRITE_OFF_REASONS, archive_reason_label
-from inventory.costs import COST_PARTS, CostBasis
+from inventory.costs import CostBasis
 from inventory.store import InventoryRecord
 from marketplace.fee_profiles import FeeProfile
 from marketplace.listings import ListingRecord
@@ -84,7 +84,7 @@ def _paid(record: InventoryRecord, sale: SaleReportRow | None, page: str) -> Fig
     path = f"{page}/costs"
     if basis.recorded is None:
         note = "Add the price to see any profit"
-        if _price_given_up(basis):
+        if basis.price_given_up:
             note = "You will never know the price"
         elif sale is not None and sale.sale.currency != "USD":
             # A price in US dollars gives this sale no profit either.
@@ -103,10 +103,6 @@ def _paid(record: InventoryRecord, sale: SaleReportRow | None, page: str) -> Fig
     if basis.missing:
         note = f"Still unknown: {', '.join(basis.missing)}"
     return Figure("You paid", money(paid), note, path)
-
-
-def _price_given_up(basis: CostBasis) -> bool:
-    return COST_PARTS["purchase_price"] in basis.given_up
 
 
 def _worth(value: ValueRecord | None, why_none: str, page: str, today: date) -> Figure:
@@ -227,7 +223,7 @@ def result_in_words(row: SaleReportRow) -> str:
         return "No result until you enter the refund."
     if row.sale.currency != "USD":
         return f"No result, because Flipper does not convert {row.sale.currency}."
-    if _price_given_up(row.cost_basis):
+    if row.cost_basis.price_given_up:
         return "No result, because you will never know what you paid for the item."
     return "No result until you enter what you paid for the item."
 
@@ -271,7 +267,7 @@ def _with_returned(
 def _without_result(what: str, rows: Sequence[SaleReportRow], path: str) -> Figure:
     """Name the sales that keep a sum from being known, and say whether that can still change."""
     without = [row for row in rows if row.economics is None]
-    never = any(row.sale.currency != "USD" or _price_given_up(row.cost_basis) for row in without)
+    never = any(row.sale.currency != "USD" or row.cost_basis.price_given_up for row in without)
     names = listed([row.sale.sale_id for row in without])
     note = f"{names} {'have' if len(without) > 1 else 'has'} no result{'' if never else ' yet'}"
     return Figure(what, "", note, path, "No result" if never else "Not known yet")
@@ -347,7 +343,7 @@ def cost_when_it_left(record: InventoryRecord) -> str:
             return "What it cost you was never recorded."
         parts = " Give its parts that cost when you add them." if reason == "split" else ""
         return f"What it cost you, {cost}, no longer counts in any total.{parts}" if cost else ""
-    if _price_given_up(basis):
+    if basis.price_given_up:
         return "How much you lost stays unknown, because you will never know what you paid."
     if basis.recorded is None:
         return "How much you lost is unknown until you enter what you paid."

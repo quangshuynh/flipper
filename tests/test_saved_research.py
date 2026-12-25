@@ -10,6 +10,7 @@ import pytest
 from inventory.archive import ARCHIVE_REASONS, archive_item
 from inventory.costs import PurchaseCosts
 from inventory.intake import NewItem, add_item
+from inventory.never_known import stop_asking
 from inventory.store import InventoryStore
 from research.buying_plan import BuyingPlans, parse_buying
 from research.evidence import Comparables, parse_comparable
@@ -179,6 +180,12 @@ def test_an_unknown_purchase_price_leaves_the_result_unknown(browser, store):
     assert table["What it costs you"] == ("USD 624.27", "Unknown", "")
     assert table["Profit"] == ("USD 31.29", "Unknown", "")
     assert table["Selling price"][1:] == ("USD 800.00", "USD 10.00 more")
+
+    unknown = "There is no result yet, because the purchase price is unknown."
+    assert unknown in _text(browser.get(copy))
+    stop_asking(store, "Q0001")
+    never = "There is no result, because you will never know what you paid for the item."
+    assert never in _text(browser.get(copy))
 
 
 def test_something_in_stock_has_no_result_yet(browser, store):

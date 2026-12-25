@@ -124,6 +124,11 @@ class CostBasis:
         return tuple(name for name in self.missing if name in self.never_known)
 
     @property
+    def price_given_up(self) -> bool:
+        """Whether the item can never have a result, because nobody will know its price."""
+        return COST_PARTS["purchase_price"] in self.given_up
+
+    @property
     def complete(self) -> bool:
         return not self.missing
 
