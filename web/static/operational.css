@@ -102,7 +102,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 .table-actions{align-items:center;margin:-.2rem 0 1rem}
 .deal-search{display:grid;grid-template-columns:2fr repeat(5,1fr) auto;gap:.7rem;align-items:end;padding:1rem;margin-bottom:1rem;border:var(--stroke) solid var(--line);border-radius:var(--radius);background:var(--paper)}
 .deal-search label{display:grid;gap:.3rem;color:var(--ink-2);font-size:.75rem;font-weight:750}
-.deal-search input{min-width:0}
+.deal-search :is(label,input,select){min-width:0}
 .result-head,.card-actions{display:flex;justify-content:space-between;align-items:center;gap:.7rem}
 .card-actions{flex-wrap:wrap;justify-content:flex-start}
 .result-head{flex-wrap:wrap;margin:1.2rem 0 .8rem}
@@ -379,7 +379,7 @@ details summary{color:var(--ink);font-weight:800;cursor:pointer}
 @media(max-width:520px){.item-header h1{max-width:none}.figures a{padding:.85rem .9rem}.timeline li{flex-direction:column;gap:.5rem}}
 
 @media(max-width:1360px){.deal-search{grid-template-columns:repeat(3,minmax(0,1fr))}.search-wide{grid-column:span 2}}@media(max-width:1100px){.deal-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:650px){.deal-search,.deal-grid{grid-template-columns:1fr}.search-wide{grid-column:auto}.card-actions{align-items:stretch;flex-direction:column}}
+@media(max-width:650px){.deal-search,.deal-grid{grid-template-columns:minmax(0,1fr)}.search-wide{grid-column:auto}.card-actions{align-items:stretch;flex-direction:column}}
 @media(min-width:1280px){.months td:nth-child(4){white-space:nowrap}}
 @media(max-width:1280px){.report :is(th,td){padding-inline:.6rem}}
 @media(max-width:1060px){.report :where(.table-rows) :is(th,td){padding-inline:.35rem}}

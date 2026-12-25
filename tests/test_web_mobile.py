@@ -201,6 +201,8 @@ def test_long_values_wrap_instead_of_widening_the_page():
     assert re.search(r"\.item-header h1\{[^}]*overflow-wrap:anywhere", OPERATIONAL_CSS)
     assert "main{overflow-wrap:break-word}" in APP_CSS
     assert "main :is(.two-col,.detail-grid){grid-template-columns:minmax(0,1fr)}" in APP_CSS
+    # eBay's longest category name must not decide how wide the search form is.
+    assert ".deal-search :is(label,input,select){min-width:0}" in OPERATIONAL_CSS
     assert ".attachment-grid img{display:block;max-width:100%;height:auto" in APP_CSS
 
 
